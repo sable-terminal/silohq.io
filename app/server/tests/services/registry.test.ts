@@ -177,7 +177,7 @@ describe('Silo\'s own blocks, through the registry (ENG-622)', () => {
     const chart = await run('silo.application.chart', {});
     assert.deepEqual([chart.outcome, chart.failure], ['refused', 'silo.application.chart runs only in an app: placed on a page in Studio and shown in the person\'s browser']);
     const failing = await run('silo.data.filter', { table: ORDERS }, { cel: 'nothing > 1' });
-    assert.deepEqual([failing.outcome, failing.failure], ['failed', 'the condition does not compile: the CEL expression does not type check'], 'a column it names that the table lacks fails it');
+    assert.deepEqual([failing.outcome, failing.failure], ['failed', 'the condition does not compile: the CEL expression does not type check (unknown variable)'], 'a column it names that the table lacks fails it');
     const filter = await r.gateway.call(rg.getBlock, { params: { ref: 'silo.data.filter' } }, asRoot());
     assert.ok(filter.runs.length >= 3);
     assert.ok(filter.runs.some((x) => x.outcome === 'ok') && filter.runs.some((x) => x.outcome === 'refused'));

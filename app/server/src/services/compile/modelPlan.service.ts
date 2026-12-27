@@ -32,7 +32,7 @@ import {
   type QueryPlanInput, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
 import { calculationAccess } from '../planner/calculation.service.ts';
-import type { PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
+import type { LinkAccess, PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { uuidv5 } from '../../utils/siloObjectId.util.ts';
 import { computeCheck, UNITS, type Computation } from '../../contracts/workspace/compute.contract.ts';
 import { pipelineStep } from '../../contracts/workspace/pipeline.contract.ts';
@@ -69,11 +69,15 @@ export const modelPlanSchema = z.object({
     period: modelPeriod.optional(),
     /** ENG-776: the parent keeps only objects linked to at least one here ("suppliers with a contract"). Not on the root. */
     required: z.boolean().optional(),
+    /** ENG-783: the parent keeps only records linked to none here ("customers never invoiced"). */
+    excluded: z.boolean().optional(),
   })).min(1).max(8),
   hops: z.array(z.object({
     from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional(),
     /** D424: conditions on the link's own properties (as the vocabulary lists them under the link): only pairs meeting them are linked. */
     where: z.array(modelFilter).max(5).optional(),
+    /** ENG-783: only for a link joining a type to itself, as its description says (forward or reverse); never otherwise. */
+    along: z.enum(['forward', 'reverse']).optional(),
   })).max(7).optional(),
   select: z.array(nodeRef).max(100).optional(),
   aggregate: z.object({
@@ -90,7 +94,11 @@ export const modelPlanSchema = z.object({
     shares: z.array(z.object({
       as: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/), of: z.string().max(63), per: z.string().max(63), name: z.string().min(1).max(100).optional(),
     })).max(10).optional(),
-  }).optional(),
+    /** ENG-783: only the groups whose measure (by its as) meets each: compared with a number, or a property grouped by. */
+    having: z.array(z.object({
+      measure: z.string().max(63), op: z.enum(['gt', 'gte', 'lt', 'lte', 'eq', 'ne']), value: z.number().optional(), property: z.string().max(200).optional(),
+    })).max(5).optional(),
+  }).nullable().optional(),
   sort: z.array(z.object({ property: z.string().max(200).optional(), measure: z.string().max(63).optional(), direction: z.enum(['asc', 'desc']) })).max(5).optional(),
   limit: z.int().min(1).max(100_000).optional(),
   /** How the root stood at a past moment (69.6): a date (YYYY-MM-DD) or a date and time with its offset, and the asker's words. */
@@ -279,6 +287,8 @@ export function presentationOf(question: string, plan: { aggregate?: { groupBy: 
 export const INSTRUCTIONS = [
   'Translate the question into a query plan over the vocabulary. Use only the names the vocabulary gives, exactly as written.',
   'nodes[0] is the object type the question is about. Each further node is reached by a hop along a named link type from an earlier node; give the route only when the link lists several.',
+  'A question asking which or who wants the records named: select their name or title, with aggregate null. One asking how many wants a count.',
+  'To keep only groups whose measure meets a condition ("carriers late more than 3 times", "customers invoiced above their credit limit"), add aggregate.having: the measure\'s as, the op, and a number or a property the plan groups by.',
   // Stage 6 (ENG-642): two links between the same types can both join and mean different things; never one for the other.
   'Each link means what its description says: which record names which, in what field, as what. Follow only a link that means the relationship the question asks about (the address an order was billed to is not the one it was delivered to; the ward a patient was admitted to is not the one they left from). Where no link means it, say so with a reason rather than follow one that means something else.',
   // D413: "each delivery of the aluminium housing" was planned as the housing with its deliveries beneath it.
@@ -292,10 +302,14 @@ export const INSTRUCTIONS = [
   'Late is days late gt 0; overdue is not done (its completion date is_null, or its status not a closed one) and days since the due date gt 0; "no activity for 60 days" is days since the last activity gt 60. Never compute dates or differences yourself.',
   // ENG-776: "orders raised without a contract even though we have a contract with that supplier" counted every order without one.
   'To keep only records that have at least one linked record ("suppliers with a contract", "orders whose supplier has a contract"), hop to that link\'s node and set required on it. Every condition in the question must narrow the plan: none is left out.',
+  // ENG-783: "customers never invoiced" listed every customer.
+  'To keep only records that have no linked record ("customers never invoiced", "suppliers without a contract", "vehicles with no service job in the last 180 days"), hop to that link\'s node, give it any condition or period the question puts on the linked records, and set excluded on it. Select, group and measure nothing on an excluded node.',
+  'Every number in the question (more than 10 days, over 5,000, the top 3) is used in the plan: as a filter\'s value, a calculation\'s number, a period\'s count or the limit.',
   // ENG-776: "open pipeline by stage" included won and lost.
   'Open, live, current or outstanding records (open opportunities, the open pipeline, live orders) exclude the closed values a property lists (won, lost, closed, cancelled, completed): filter them out with ne or in.',
   // D409: a coded column's meanings, as a person declared them while setting the system up.
   'A property listing values (an enum) holds only those: compare it with the one or ones that mean what the asker said ("refused" is "declined", "still pending" is "open"), written exactly as listed.',
+  'A property listing held gives every value its records hold: filter it with the one or ones that mean what the asker said, written exactly as held (a country asked by name is held as its code; "not yet sent" may be two held values, with in).',
   // D417: "Ryedale's jobs that are still open" was asked back, where jobs hold no status, only when each was completed.
   'Where nothing says whether a record is open but it has a date for when it was completed, closed or done, "still open", "outstanding" and "not done" are that date is_null; "done" and "completed" are is_not_null.',
   '"Spend" with a supplier is the value of what was received from them (goods received, invoiced) where the vocabulary holds it, else the value of what was ordered.',
@@ -374,7 +388,8 @@ export const COMPUTE_INSTRUCTIONS = [
   'Write the computation that answers the question (the documentation says what it needs), to be run at once and shown only if it passes its checks.',
   'inputs: one to five, each an object type by name, the properties it needs by name, and an id in lower snake case. Columns are the properties\' names',
   'exactly as the vocabulary writes them; a joined input\'s columns are prefixed with its id and an underscore.',
-  'steps: Silo\'s pipeline steps exactly as the schema gives them. Conditions and expressions are CEL over the columns. Use the plain steps where they suffice',
+  'steps: Silo\'s pipeline steps exactly as the schema gives them. Conditions and expressions are CEL over the columns, each named on its own',
+  '(on_hand < reorder_level, never r.on_hand); an empty value is null. Use the plain steps where they suffice',
   '(filter, compute, join, aggregate, window, series, sort, limit); optimise for a best choice under constraints (one decision per row or per group, its',
   'bounds, an objective and constraints, solved exactly); code where no step expresses it: main(rows) returning rows, in Python by default (numpy, SciPy,',
   'pandas, scikit-learn, statsmodels, OR-Tools, HiGHS, NetworkX and SimPy to hand), with no file, network or clock of its own. A block step runs one of',
@@ -464,6 +479,41 @@ function propertyByName(type: TypeAccess, name: string): PropertyAccess | undefi
     })();
 }
 
+/**
+ * ENG-783: the node a calculation is worked out on. The model's node when that node's type holds every property it is
+ * worked out from; otherwise (or when it named none) the node the plan uses its name on whose type holds them, else the
+ * only node whose type holds them ("days late" from a purchase order's dates, used in its filter, with the supplier as
+ * the root). Never a guess between two: with no single answer it stays where the model put it (or the root), and its
+ * properties are refused there as before.
+ */
+type ModelPlanShape = z.infer<typeof modelPlanSchema>;
+export function calculationNode(m: ModelPlanShape, c: NonNullable<ModelPlanShape['calculate']>[number], nodes: readonly TypeAccess[]): number {
+  // What it is worked out from, read as translate reads it (an arithmetic's or comparison's b may come under to or from).
+  const first = c.a ?? (c.b !== undefined ? c.from : undefined);
+  const other = c.b ?? (c.to !== undefined && c.to !== c.a ? c.to : c.from !== undefined && c.from !== c.a ? c.from : undefined);
+  const named = c.kind === 'days_between' ? [c.from, c.to] : c.kind === 'days_since' ? [c.from] : c.kind === 'days_until' ? [c.to]
+    : [first, other];
+  const inputs = named.filter((x): x is string => x !== undefined && x !== c.name);
+  const fits = (j: number) => nodes[j] !== undefined && inputs.every((name) => propertyByName(nodes[j]!, name) !== undefined);
+  if (c.node !== undefined && (inputs.length === 0 || fits(c.node))) return c.node;
+  if (inputs.length === 0) return 0;
+  // A model that names the type under to or from beside a and b ("to": "po_lines"): that type's node, where it fits.
+  if (c.a !== undefined && c.b !== undefined) {
+    const hinted = m.nodes.map((n, j) => (n.objectType === c.to || n.objectType === c.from ? j : -1)).filter((j) => j >= 0 && fits(j));
+    if (hinted.length === 1) return hinted[0]!;
+  }
+  const used = new Set<number>();
+  for (const [j, n] of m.nodes.entries()) if ((n.filters ?? []).some((f) => f.property === c.name)) used.add(j);
+  for (const r of [...(m.select ?? []), ...(m.aggregate?.groupBy ?? [])]) if (r.property === c.name) used.add(r.node);
+  for (const x of m.aggregate?.measures ?? []) if (x.property === c.name || (x.where ?? []).some((f) => f.property === c.name)) used.add(x.node);
+  const usedFits = [...used].filter(fits);
+  if (usedFits.length === 1) return usedFits[0]!;
+  const fitting = nodes.map((_, j) => j).filter(fits);
+  const types = new Set(fitting.map((j) => nodes[j]!.type.id));
+  if (types.size === 1) return fitting[0]!;
+  return c.node ?? 0;
+}
+
 /** A clarification answered: the element chosen (a time field or route is chosen here; types and properties narrow the vocabulary). */
 export interface Chosen { about: 'object_type' | 'time_field' | 'route' | 'property'; elementId: string }
 
@@ -475,6 +525,214 @@ export function bucketIn(question: string): (typeof CALENDAR_UNITS)[number] | un
   if (by !== null) return by[1] as (typeof CALENDAR_UNITS)[number];
   const ly = /\b(daily|weekly|monthly|quarterly|yearly|annually)\b/.exec(q);
   return ly === null ? undefined : ({ daily: 'day', weekly: 'week', monthly: 'month', quarterly: 'quarter', yearly: 'year', annually: 'year' } as const)[ly[1] as 'daily'];
+}
+
+/**
+ * ENG-783: a two-node plan grouped only by the linked node's properties ("invoiced amount by customer", started from the
+ * invoices) turned round to start from what is grouped: the groups are then the root's, the measures on the records linked
+ * to each, and every filter, period and calculation moves with its node. The same question, as the planner answers it.
+ */
+export function rooted(plan: z.infer<typeof modelPlanSchema>): z.infer<typeof modelPlanSchema> {
+  // Every group on one linked node ("units ordered for each product category", from the order lines): that node becomes the
+  // root, its hops turned to start there, so groups are root properties as the plan requires. A link joining a type to
+  // itself, followed the other way, says so (along flipped). Not with an excluded node, a past moment, history or extraction.
+  const groupBy = plan.aggregate?.groupBy ?? [];
+  const k = groupBy[0]?.node;
+  const hops = plan.hops ?? [];
+  const n = plan.nodes.length;
+  if (k === undefined || k === 0 || !groupBy.every((g) => g.node === k) || hops.length !== n - 1) return plan;
+  if (plan.nodes.some((x) => x.excluded === true) || plan.asOf !== undefined || plan.history !== undefined || (plan.extract ?? []).length > 0) return plan;
+  const reached = new Set<number>();
+  for (const h of hops) {
+    if (reached.has(h.to) || h.to === 0) return plan;
+    reached.add(h.to);
+  }
+  const edges = new Map<number, { other: number; hop: (typeof hops)[number]; reversed: boolean }[]>();
+  const edge = (at: number, e: { other: number; hop: (typeof hops)[number]; reversed: boolean }) => edges.set(at, [...(edges.get(at) ?? []), e]);
+  for (const h of hops) { edge(h.from, { other: h.to, hop: h, reversed: false }); edge(h.to, { other: h.from, hop: h, reversed: true }); }
+  const order = [k];
+  const parent = new Map<number, { from: number; hop: (typeof hops)[number]; reversed: boolean }>();
+  for (let i = 0; i < order.length; i++) {
+    for (const e of edges.get(order[i]!) ?? []) {
+      if (order.includes(e.other)) continue;
+      order.push(e.other);
+      parent.set(e.other, { from: order[i]!, hop: e.hop, reversed: e.reversed });
+    }
+  }
+  if (order.length !== n) return plan;
+  const at = (node: number) => order.indexOf(node);
+  // Unsaid is reverse (translate's default for a link from a type to itself; ignored for any other link).
+  const flip = (a: 'forward' | 'reverse' | undefined) => (a === 'forward' ? 'reverse' as const : 'forward' as const);
+  return {
+    ...plan,
+    nodes: order.map((old, i) => {
+      const node = plan.nodes[old]!;
+      if (i !== 0) return node;
+      const { required: _required, ...root } = node;
+      return root;
+    }),
+    hops: order.slice(1).map((old) => {
+      const p = parent.get(old)!;
+      const { along, ...hop } = p.hop;
+      const way = p.reversed ? flip(along) : along;
+      return { ...hop, from: at(p.from), to: at(old), ...(way === undefined ? {} : { along: way }) };
+    }),
+    ...(plan.select === undefined ? {} : { select: plan.select.map((x) => ({ ...x, node: at(x.node) })) }),
+    aggregate: {
+      ...plan.aggregate!,
+      groupBy: groupBy.map((g) => ({ ...g, node: 0 })),
+      ...(plan.aggregate!.measures === undefined ? {} : { measures: plan.aggregate!.measures.map((x) => ({ ...x, node: at(x.node) })) }),
+      ...(plan.aggregate!.metrics === undefined ? {} : { metrics: plan.aggregate!.metrics.map((x) => ({ ...x, node: at(x.node) })) }),
+    },
+    ...(plan.calculate === undefined ? {} : { calculate: plan.calculate.map((c) => (c.node === undefined ? c : { ...c, node: at(c.node) })) }),
+  };
+}
+
+/**
+ * ENG-783: a question asking which or who ("which clinics have not ordered", "who looks after Acme") names the records; a
+ * plan answering it with only a count of them, ungrouped, lists them by their title instead (the list's total is the count).
+ */
+export function named(plan: z.infer<typeof modelPlanSchema>, access: ReaderAccess, wording: string | undefined): z.infer<typeof modelPlanSchema> {
+  if (wording === undefined || !/^\s*(which|who|list|name)\b/i.test(wording) || (plan.select ?? []).length > 0) return plan;
+  const a = plan.aggregate;
+  if (a === undefined || a === null || (a.groupBy ?? []).length > 0 || (a.metrics ?? []).length > 0 || (a.shares ?? []).length > 0) return plan;
+  if (!(a.measures ?? []).every((m) => m.fn === 'count' && m.node === 0 && m.property === undefined && (m.where ?? []).length === 0)) return plan;
+  const root = typeByName(access, plan.nodes[0]!.objectType);
+  const title = root === undefined ? undefined : root.properties.get(root.type.titlePropertyIdentityId ?? '')?.property.apiName;
+  if (title === undefined) return plan;
+  return { ...plan, aggregate: null, select: [{ node: 0, property: title }], sort: (plan.sort ?? []).filter((x) => x.measure === undefined) };
+}
+
+/**
+ * ENG-783: a plan listing records that also counts them, ungrouped ("which engineers are apprentices": their names, and a
+ * count of them): the list, whose total is the count, so a question asking which is never answered with a number alone.
+ */
+export function listed(plan: z.infer<typeof modelPlanSchema>): z.infer<typeof modelPlanSchema> {
+  const a = plan.aggregate;
+  if ((plan.select ?? []).length === 0 || a === undefined || a === null || (a.groupBy ?? []).length > 0) return plan;
+  if ((a.metrics ?? []).length > 0 || (a.shares ?? []).length > 0) return plan;
+  const counts = (a.measures ?? []).every((m) => m.fn === 'count' && m.property === undefined && (m.where ?? []).length === 0);
+  if (!counts) return plan;
+  return { ...plan, aggregate: null, sort: (plan.sort ?? []).filter((x) => x.measure === undefined) };
+}
+
+/**
+ * ENG-783: a link's route as the model named it: by its name (route_0); or, where the model wrote the join in its own words
+ * ("shipment_no", "shipments.carrier_code = carriers.carrier_code"), the one route whose key fields those words name, or the
+ * link's only route. Undefined where that leaves it open.
+ */
+function routeNamed(link: LinkAccess, named: string): LinkAccess['routes'][number] | undefined {
+  const exact = link.routes.find((r) => routeName(r.position) === named);
+  if (exact !== undefined) return exact;
+  const words = named.toLowerCase();
+  const keyed = link.routes.filter((r) => words.includes(r.foreignKeyField.toLowerCase()) || words.includes(r.referencedField.toLowerCase()));
+  if (keyed.length === 1) return keyed[0];
+  return link.routes.length === 1 ? link.routes[0] : undefined;
+}
+
+/**
+ * ENG-783: a filter whose value names another property of the same record ("delivered_on gt promised_by") is the comparison
+ * of the two it means: written as a calculation, and the filter kept on its being true.
+ */
+/**
+ * ENG-783: a hop to the next node the model did not list (nodes: purchase_orders; a hop from 0 to 1 along
+ * purchase_orders_po_lines): the node added as the link's other end, where the link is named and that end is one type.
+ * Only the next node in order, so nothing the plan says is moved; anything else stays for translate to refuse.
+ */
+export function withHoppedNodes(plan: z.infer<typeof modelPlanSchema>, access: ReaderAccess): z.infer<typeof modelPlanSchema> {
+  const nodes = [...plan.nodes];
+  for (const h of plan.hops ?? []) {
+    if (h.to !== nodes.length || nodes[h.from] === undefined || nodes.length >= 8) continue;
+    const from = typeByName(access, nodes[h.from]!.objectType);
+    if (from === undefined) continue;
+    const ends = [...access.links.values()].filter((l) => l.link.apiName === h.link && (l.link.fromTypeId === from.type.id || l.link.toTypeId === from.type.id))
+      .map((l) => (l.link.fromTypeId === from.type.id ? l.link.toTypeId : l.link.fromTypeId));
+    const other = ends.length === 1 ? access.types.get(ends[0]!) : undefined;
+    if (other === undefined) continue;
+    nodes.push({ objectType: other.type.apiName });
+  }
+  return nodes.length === plan.nodes.length ? plan : { ...plan, nodes };
+}
+
+function asComparisons(plan: z.infer<typeof modelPlanSchema>, access: ReaderAccess): z.infer<typeof modelPlanSchema> {
+  // A filter comparing two properties of the same record (a node's, or a measure's condition: "on or before the promised
+  // date") becomes a comparison worked out per record, filtered on being true.
+  const calculate = [...(plan.calculate ?? [])];
+  type Filter = NonNullable<z.infer<typeof modelPlanSchema>['nodes'][number]['filters']>[number];
+  const compared = (i: number, f: Filter): Filter => {
+    const t = plan.nodes[i] === undefined ? undefined : typeByName(access, plan.nodes[i]!.objectType);
+    if (t === undefined || !['gt', 'gte', 'lt', 'lte', 'eq', 'ne'].includes(f.op) || typeof f.value !== 'string' || calculate.length >= 5) return f;
+    const other = propertyByName(t, f.value);
+    const self = propertyByName(t, f.property);
+    if (other === undefined || self === undefined || other.property.identityId === self.property.identityId) return f;
+    const name = `${f.property}_${f.op}_${f.value}`.toLowerCase().replace(/[^a-z0-9_]+/g, '_').slice(0, 63);
+    if (!calculate.some((c) => c.name === name)) {
+      calculate.push({ name, label: `${self.property.displayName} ${f.op} ${other.property.displayName}`.slice(0, 100), node: i, kind: 'compare', a: f.property, op: f.op as never, b: f.value });
+    }
+    return { property: name, op: 'eq' as const, value: true };
+  };
+  const nodes = plan.nodes.map((n, i) => ((n.filters ?? []).length === 0 ? n : { ...n, filters: (n.filters ?? []).map((f) => compared(i, f)) }));
+  const aggregate = plan.aggregate === undefined || plan.aggregate === null || plan.aggregate.measures === undefined ? plan.aggregate
+    : { ...plan.aggregate, measures: plan.aggregate.measures.map((m) => (m.where === undefined ? m : { ...m, where: m.where.map((f) => compared(m.node, f)) })) };
+  return calculate.length === (plan.calculate ?? []).length ? plan : { ...plan, nodes, aggregate, calculate };
+}
+
+/**
+ * ENG-783: what of the question a plan leaves out, said for the model to put back, or undefined. Every number the question
+ * holds (more than 10 days, the top 3, over 5,000) is in the plan somewhere: a value, a calculation's number, a period or
+ * the limit. A year is covered by a period or a date. And a question that says never, without or no needs a plan that
+ * says so (a node excluded, ne, not in, is_null); numbers are checked strictly, negation once (a positive value may say it).
+ */
+export function leftOut(question: string, plan: QueryPlan, parameters: PlanParameters): { numbers: string[]; negation: boolean; unused: string[]; share: boolean; unasked: string[] } | undefined {
+  const text = JSON.stringify({ parameters, limit: plan.limit ?? null, calculate: plan.calculate ?? [], periods: plan.nodes.map((n) => n.period ?? null), history: plan.history ?? null, asOf: plan.asOf ?? null });
+  const said = [...question.matchAll(/(?<![\w-])\d[\d,]*(?:\.\d+)?(?![\w-])/g)].map((m) => m[0].replace(/,/g, ''));
+  const numbers = said.filter((n) => {
+    if (text.includes(n)) return false;
+    const value = Number(n);
+    if (Object.values(parameters).some((v) => (typeof v === 'number' && v === value) || (Array.isArray(v) && v.includes(value)))) return false;
+    // A year, where the plan has a period or a date, is the period's.
+    if (/^(19|20)\d\d$/.test(n) && /\d{4}-\d{2}-\d{2}|"calendar"|"to_date"|"between"/.test(text)) return false;
+    return true;
+  });
+  const negated = /\b(never|without|none|no longer|not yet|not been|not ever|hasn'?t|haven'?t|didn'?t|isn'?t|aren'?t)\b|\bno\s+(?!more\b|less\b|later\b|earlier\b)\w+/i.test(question);
+  const negates = plan.nodes.some((n) => n.excluded === true || n.filters.some((f) => ['ne', 'is_null'].includes(f.op)))
+    || (plan.calculate ?? []).some((c) => c.recipe.kind === 'compare' && (c.recipe.op === 'ne'));
+  const negation = negated && !negates;
+  // A value worked out and then not used (counted everything, filtered on nothing) is a condition left out.
+  const uses = JSON.stringify({ filters: plan.nodes.map((n) => n.filters), aggregate: plan.aggregate ?? null, sort: plan.sort, select: plan.select });
+  const unused = (plan.calculate ?? []).filter((c) => !uses.includes(c.id)).map((c) => c.displayName);
+  // A share, rate or percentage asked for is a share in the answer, never a count.
+  // A number with a percent ("more than 70%") is a value to compare with, which the numbers check covers; a share asked for
+  // as the answer ("what percentage", "the proportion") is not.
+  const asksShare = !/\d\s*(%|percent\b|per cent\b)/i.test(question) && /\b(percent|percentage|per cent|proportion|what share|rate of)\b|%/i.test(question);
+  const share = asksShare && (plan.aggregate?.shares ?? []).length === 0 && !(plan.calculate ?? []).some((c) => c.recipe.kind === 'arithmetic' && c.recipe.op === 'percent');
+  // A share or ratio the question never asks for (a total value divided by a total quantity) answers another question.
+  const asksRatio = asksShare || /\b(ratio|per|average|each|rate|share)\b/i.test(question);
+  const unasked = asksRatio ? [] : (plan.aggregate?.shares ?? []).map((sh) => sh.name ?? sh.as);
+  return numbers.length === 0 && !negation && unused.length === 0 && !share && unasked.length === 0 ? undefined : { numbers, negation, unused, share, unasked };
+}
+
+/**
+ * ENG-783: the last resort before refusing a plan that works out a comparison and never uses it ("arrived later than
+ * expected" worked out, then every purchase order counted): the comparison applied as the condition it states, true, on
+ * the one node of its type. Only when every value left unused is a comparison with one such node; otherwise none.
+ */
+export function appliedComparisons(plan: QueryPlan, parameters: PlanParameters): { plan: QueryPlan; parameters: PlanParameters } | undefined {
+  const uses = JSON.stringify({ filters: plan.nodes.map((n) => n.filters), aggregate: plan.aggregate ?? null, sort: plan.sort, select: plan.select });
+  const unused = (plan.calculate ?? []).filter((c) => !uses.includes(c.id));
+  if (unused.length === 0) return undefined;
+  const nodes = plan.nodes.map((n) => ({ ...n, filters: [...n.filters] }));
+  const values: Record<string, PlanParameters[string]> = { ...parameters };
+  let next = Math.max(0, ...Object.keys(parameters).map((k) => Number(/^p(\d+)$/.exec(k)?.[1] ?? 0))) + 1;
+  for (const c of unused) {
+    if (c.recipe.kind !== 'compare') return undefined;
+    const at = nodes.map((n, j) => (n.objectTypeId === c.objectTypeId ? j : -1)).filter((j) => j >= 0);
+    if (at.length !== 1) return undefined;
+    const param = `p${next++}`;
+    values[param] = true;
+    nodes[at[0]!]!.filters.push({ property: c.id, op: 'eq', value: { param } } as QueryPlan['nodes'][number]['filters'][number]);
+  }
+  return { plan: { ...plan, nodes }, parameters: values as PlanParameters };
 }
 
 export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { outcome: 'edit' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
@@ -519,7 +777,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     return { clarification: { about: output.about, question: 'Which did you mean?', options: options.slice(0, 20) } };
   }
 
-  const m = output.plan;
+  const m = named(listed(rooted(asComparisons(withHoppedNodes(output.plan, access), access))), access, wording);
   const parameters: PlanParameters = {};
   let next = 1;
   const param = (value: z.infer<typeof literal> | z.infer<typeof literal>[]) => {
@@ -577,17 +835,25 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
   const calculate: PlanCalculation[] = [];
   for (const c of m.calculate ?? []) {
     if (iface !== undefined) return { refusal: refuse('compile.interface_plan', 'a value is worked out on one type, not across an interface', { element: { kind: 'interface', id: iface.type.id } }) };
-    const at = c.node ?? 0;
+    const at = calculationNode(m, c, nodes);
     const t = nodes[at];
     if (t === undefined) return { refusal: refuse('compile.plan_invalid', 'a calculation names a node the plan does not have', { element: { kind: 'plan' } }) };
     const id = (name: string | undefined): string | Refusal => {
-      if (name === undefined) return refuse('compile.calculation_incomplete', `${c.label} is missing a property it is worked out from`, { element: { kind: 'plan' } });
+      if (name === undefined) {
+        // ENG-783: said in the terms of its own output, so the model writes it again whole.
+        const given = (['a', 'b', 'from', 'to', 'number'] as const).filter((k) => c[k] !== undefined).join(', ') || 'none';
+        const shape = c.kind === 'arithmetic' || c.kind === 'compare' ? 'both properties, as a and b (b may be a number instead), and the op'
+          : c.kind === 'days_between' ? 'both dates, as from and to' : c.kind === 'days_since' ? 'the date, as from' : 'the date, as to';
+        return refuse('compile.calculation_incomplete', `${c.label} (${c.kind}) needs ${shape}; it gave ${given}`, { element: { kind: 'plan' } });
+      }
       return propertyByName(t, name)?.property.identityId
         ?? refuse('compile.property_unknown', `${t.type.displayName} has no property called ${name.slice(0, 100)}`, { element: { kind: 'property', name: name.slice(0, 200) } });
     };
     let recipe: CalculationRecipe | Refusal;
     const second = (): { b: string } | { number: number } | Refusal => {
-      if (c.b !== undefined) { const b = id(c.b); return typeof b === 'string' ? { b } : b; }
+      // ENG-783: the second property as the model sometimes names it (under to or from), for a comparison or a sum.
+      const other = c.b ?? (c.to !== undefined && c.to !== c.a ? c.to : c.from !== undefined && c.from !== c.a ? c.from : undefined);
+      if (other !== undefined) { const b = id(other); return typeof b === 'string' ? { b } : b; }
       if (c.number !== undefined) return { number: c.number };
       return refuse('compile.calculation_incomplete', `${c.label} needs another property or a number`, { element: { kind: 'plan' } });
     };
@@ -601,7 +867,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       const to = id(c.to);
       recipe = typeof to !== 'string' ? to : { kind: 'days_until', to };
     } else {
-      const a = id(c.a); const rest = second();
+      const a = id(c.a ?? (c.b !== undefined ? c.from : undefined)); const rest = second();
       const ops: readonly string[] = c.kind === 'arithmetic' ? ARITHMETIC_OPS : COMPARE_OPS;
       recipe = typeof a !== 'string' ? a : 'code' in rest ? rest as Refusal
         : c.op === undefined || !ops.includes(c.op) ? refuse('compile.calculation_incomplete', `${c.label} needs one of ${ops.join(', ')}`, { element: { kind: 'plan' } })
@@ -634,7 +900,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     if (!('filters' in conditions)) return conditions;
     planNodes.push({
       ...(iface === undefined ? { objectTypeId: nodes[i]!.type.id } : { interfaceId: iface.type.id }), filters: conditions.filters,
-      ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}),
+      ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}), ...(n.excluded === true && i > 0 ? { excluded: true } : {}),
     });
   }
 
@@ -646,7 +912,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     const link = [...access.links.values()].find((l) => l.link.apiName === h.link
       && ((l.link.fromTypeId === from.type.id && l.link.toTypeId === to.type.id) || (l.link.fromTypeId === to.type.id && l.link.toTypeId === from.type.id)));
     if (link === undefined) return { refusal: refuse('compile.link_type_unknown', `there is no link called ${h.link.slice(0, 100)} between ${from.type.displayName} and ${to.type.displayName} available to you`, { element: { kind: 'link_type', name: h.link.slice(0, 200) } }) };
-    let route = h.route === undefined ? undefined : link.routes.find((r) => routeName(r.position) === h.route);
+    let route = h.route === undefined ? undefined : routeNamed(link, h.route);
     if (h.route !== undefined && route === undefined) return { refusal: refuse('compile.route_unknown', `${link.link.apiName} has no route called ${h.route.slice(0, 50)}`, { element: { kind: 'route', name: h.route.slice(0, 200) } }) };
     route ??= (chosen?.about === 'route' ? link.routes.find((r) => r.id === chosen.elementId) : undefined)
       ?? (link.routes.length === 1 ? link.routes[0] : link.routes.find((r) => r.id === link.link.defaultRouteId));
@@ -672,7 +938,14 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       }
       where.push({ linkProperty: own.id, op: f.op, ...(f.value === undefined ? {} : { value: param(f.value) }) });
     }
-    hops.push({ from: h.from, to: h.to, linkTypeId: link.link.id, routeId: route.id, ...(where.length === 0 ? {} : { where }) });
+    // ENG-783: a link from a type to itself is followed the way the model said (by its forward or reverse name).
+    // Named by its forward or reverse name instead ("route": "has sites"), that is the way.
+    const selfLink = link.link.fromTypeId === link.link.toTypeId;
+    const said = (h.route ?? '').trim().toLowerCase();
+    const along = h.along ?? (said === '' ? undefined : said === link.link.forwardName.toLowerCase() ? 'forward' as const
+      : said === link.link.reverseName.toLowerCase() ? 'reverse' as const : undefined);
+    hops.push({ from: h.from, to: h.to, linkTypeId: link.link.id, routeId: route.id, ...(where.length === 0 ? {} : { where }),
+      ...(selfLink && along !== undefined ? { along } : {}) });
   }
 
   const select = [];
@@ -682,7 +955,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     select.push({ node: s.node, property: p.property.identityId });
   }
   let aggregate: QueryPlanInput['aggregate'];
-  if (m.aggregate !== undefined) {
+  if (m.aggregate !== undefined && m.aggregate !== null) {
     const groupBy = [];
     for (const g of m.aggregate.groupBy ?? []) {
       const p = prop(g.node, g.property);
@@ -739,7 +1012,24 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       }
     }
     if (measures.length === 0) return { refusal: refuse('compile.plan_invalid', 'the plan aggregates with no measure and no metric', { element: { kind: 'plan' } }) };
-    aggregate = { groupBy, measures, shares };
+    // ENG-783: a condition on a group's measure, with a number (a plan value) or a property it groups by.
+    const having: NonNullable<NonNullable<QueryPlanInput['aggregate']>['having']> = [];
+    for (const h of m.aggregate.having ?? []) {
+      if (!measures.some((x) => x.as === h.measure)) {
+        return { refusal: refuse('compile.plan_invalid', `a condition names ${h.measure.slice(0, 63)}, which is not one of the plan's measures`, { element: { kind: 'plan' } }) };
+      }
+      if (h.property !== undefined) {
+        const p = prop(0, h.property);
+        if (isRefusal(p)) return { refusal: p };
+        if (!groupBy.some((g) => g.property === p.property.identityId)) groupBy.push({ node: 0, property: p.property.identityId });
+        having.push({ measure: h.measure, op: h.op, key: p.property.identityId });
+      } else if (h.value !== undefined) {
+        having.push({ measure: h.measure, op: h.op, value: param(h.value) });
+      } else {
+        return { refusal: refuse('compile.plan_invalid', `the condition on ${h.measure.slice(0, 63)} compares with nothing: give a number or a property grouped by`, { element: { kind: 'plan' } }) };
+      }
+    }
+    aggregate = { groupBy, measures, shares, ...(having.length === 0 ? {} : { having }) };
   }
   const sort = [];
   for (const s of m.sort ?? []) {
@@ -915,7 +1205,7 @@ function translateChain(steps: readonly ModelStep[], access: ReaderAccess, chose
         const targetId = link.link.fromTypeId === from.type.id ? link.link.toTypeId : link.link.fromTypeId;
         const target = access.types.get(targetId);
         if (target === undefined) return fail('compile.link_type_unknown', `${link.link.apiName} leads to objects not available to you`, { element: { kind: 'link_type', id: link.link.id, name: link.link.apiName } });
-        let route = step.route === undefined ? undefined : link.routes.find((r) => routeName(r.position) === step.route);
+        let route = step.route === undefined ? undefined : routeNamed(link, step.route);
         if (step.route !== undefined && route === undefined) return fail('compile.route_unknown', `${link.link.apiName} has no route called ${step.route.slice(0, 50)}`, { element: { kind: 'route', name: step.route.slice(0, 200) } });
         route ??= (chosen?.about === 'route' ? link.routes.find((r) => r.id === chosen.elementId) : undefined)
           ?? (link.routes.length === 1 ? link.routes[0] : link.routes.find((r) => r.id === link.link.defaultRouteId));

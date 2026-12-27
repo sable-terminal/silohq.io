@@ -562,7 +562,7 @@ export interface AskInput {
 }
 
 // A run refused for a reason the asker can act on is a refusal, never an answer without a result (D400: a system unreachable).
-const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported', unavailable: 'source_unavailable' } as const;
+const RUN_REFUSALS = { bound_exceeded: 'bound_exceeded', capability_missing: 'capability_missing', unsupported: 'unsupported', unavailable: 'source_unavailable', no_match: 'no_match' } as const;
 
 // ----------------------------------------------------------------------------- computations (ENG-625)
 
@@ -864,6 +864,9 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       await recordEvent(db, me, ctx.correlationId, 'ask_refused', resource, { sequence, reason: compiled.reason });
     } else if (run?.outcome === 'refused' && run.reason in RUN_REFUSALS) {
       // Refused at execution (a bound only the data could show): a finished refusal.
+      if (run.reason === 'no_match') {
+        narrowing = `no record has the ${run.unmatchedProperty ?? 'value'} the question gave: ask with it as the system writes it (a code or another word)`;
+      }
       if (compiled.outcome === 'plan' && compiled.chain !== undefined) await recordChainSteps(db, me.organisationId, compiled.manifestId, compiled.chain);
       turn = await askTurnRepo.insert(db, {
         ...base, outcome: 'refusal', refusalReason: RUN_REFUSALS[run.reason as keyof typeof RUN_REFUSALS], manifestId: compiled.manifestId, tool: answeredWith,

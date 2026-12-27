@@ -107,7 +107,7 @@ export type CompileOutcome =
   | { outcome: 'pipeline_run'; pipeline: { id: string; name: string }; tokensCharged: number; rephraseUncharged: boolean }
   /** ENG-625: a question that needs working out: the computation, for Ask to run as the asker, check and repair. */
   | { outcome: 'computation'; computation: Computation; purpose: string; draft: Record<string, unknown>; tokensCharged: number; rephraseUncharged: boolean }
-  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable' | 'source_unavailable'; narrowing: string | null };
+  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable' | 'source_unavailable' | 'no_match'; narrowing: string | null };
 
 /** A stored plan with the binding of its values (the holder's id: a turn, a view), or a saved object set. */
 export type RunTarget = {
@@ -119,7 +119,7 @@ export type RunTarget = {
 /** Start a scenario (36.4): the failure the question states, or a refusal in Ask's closed set. */
 export type FailureOutcome =
   | { outcome: 'failure'; failure: CompiledFailure; tokensCharged: number }
-  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable' | 'source_unavailable'; narrowing: string | null };
+  | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable' | 'source_unavailable' | 'no_match'; narrowing: string | null };
 
 export interface QueryEngine {
   compile(request: CompileRequest, caller: EngineCaller): Promise<CompileOutcome>;

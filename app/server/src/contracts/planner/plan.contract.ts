@@ -139,6 +139,12 @@ export const planNode = z.strictObject({
    */
   required: z.boolean().optional(),
   /**
+   * ENG-783: a linked node the parent must not reach ("customers never invoiced", "vehicles with no service job in the last
+   * 180 days"): the parent keeps only the objects linked to none here that pass its filters and period. Nothing is selected,
+   * grouped or measured on it. Not on the root, nor with required, nor beneath another node.
+   */
+  excluded: z.boolean().optional(),
+  /**
    * D427, the root only: words each object holds in its text (every word, in any of the text properties the reader sees
    * in full, any case), so a search finds an object by anything written in it; the words are a parameter, as every value
    * is. Silo's own test: read within the bounds and matched after merge, never pushed to a system or answered from an
@@ -166,6 +172,12 @@ export const planHop = z.strictObject({
   linkTypeId: z.uuid(),
   routeId: z.uuid(),
   where: z.array(linkFilter).max(5).optional(),
+  /**
+   * ENG-783: which way a link joining a type to itself is followed: forward by its forward name (a site to the sites it
+   * has: the records whose key names this one), reverse by its reverse name (a site to the site it belongs to: the record
+   * its key names). Absent: reverse, as before. Meaningless for a link between two types, whose ends say the way.
+   */
+  along: z.enum(['forward', 'reverse']).optional(),
 });
 export type PlanHop = z.infer<typeof planHop>;
 
@@ -192,6 +204,18 @@ export const planMeasure = z.strictObject({
   where: z.array(planFilter).min(1).max(3).optional(),
 }).refine((m) => m.fn === 'count' || m.property !== undefined, 'every measure but count names a property');
 export type PlanMeasure = z.infer<typeof planMeasure>;
+
+/**
+ * ENG-783: a condition on a group's measure ("more than 3 late deliveries", "invoiced above their credit limit"): the
+ * measure (by its as) compared with a number (a plan value) or with a property the plan groups by, never both.
+ */
+export const planHaving = z.strictObject({
+  measure: alias,
+  op: z.enum(['gt', 'gte', 'lt', 'lte', 'eq', 'ne']),
+  value: paramRef.optional(),
+  key: z.uuid().optional(),
+}).refine((h) => (h.value === undefined) !== (h.key === undefined), 'a condition compares with a number or with a property grouped by');
+export type PlanHaving = z.infer<typeof planHaving>;
 
 /** D415: one measure's value as a percentage of another's, in each group (the share of a supplier's inspections that failed). */
 export const planShare = z.strictObject({
@@ -326,7 +350,11 @@ export const queryPlan = z.strictObject({
     measures: z.array(planMeasure).min(1).max(20),
     /** D415: shares of one measure in another, per group. */
     shares: z.array(planShare).max(10).default([]),
+    /** ENG-783: only the groups meeting each. Absent when there are none, so a plan's hash is as it was. */
+    having: z.array(planHaving).min(1).max(5).optional(),
   }).refine((a) => a.shares.every((s) => a.measures.some((m) => m.as === s.of) && a.measures.some((m) => m.as === s.per)), 'a share is of one of the measures, per another')
+    .refine((a) => (a.having ?? []).every((h) => a.measures.some((m) => m.as === h.measure) && (h.key === undefined || a.groupBy.some((g) => g.property === h.key && g.bucket === undefined))),
+      'a condition is on one of the measures, compared with a property grouped by')
     .refine((a) => new Set([...a.measures.map((m) => m.as), ...a.shares.map((s) => s.as)]).size === a.measures.length + a.shares.length, 'every measure and share has its own name')
     .optional(),
   sort: z.array(planSort).max(5).default([]),
@@ -373,6 +401,14 @@ export const queryPlan = z.strictObject({
     if ((n.objectTypeId === undefined) === (n.interfaceId === undefined)) issue(['nodes', i], 'a node names an object type or an interface');
     else if (n.interfaceId !== undefined && i > 0) issue(['nodes', i, 'interfaceId'], 'only the root names an interface');
     if (n.required === true && i === 0) issue(['nodes', 0, 'required'], 'the root has no parent to narrow');
+    if (n.excluded === true) {
+      if (i === 0) issue(['nodes', 0, 'excluded'], 'the root has no parent to narrow');
+      if (n.required === true) issue(['nodes', i, 'excluded'], 'a node is required or excluded, not both');
+      if (plan.hops.some((h) => h.from === i)) issue(['nodes', i, 'excluded'], 'nothing hangs beneath an excluded node');
+      if (plan.select.some((x) => x.node === i) || plan.aggregate?.groupBy.some((g) => g.node === i) || plan.aggregate?.measures.some((m) => m.node === i)) {
+        issue(['nodes', i, 'excluded'], 'nothing is selected, grouped or measured on an excluded node');
+      }
+    }
   });
   if (plan.nodes[0]?.interfaceId !== undefined) {
     if (plan.hops.length > 0) issue(['hops'], 'a plan over an interface has no hops: links join types, not interfaces');

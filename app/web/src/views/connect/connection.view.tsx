@@ -451,7 +451,16 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
   const connect = useTestAndConnect(connection);
   const [, setParams] = useParams();
   const carryOn = onSaved === undefined && settingUp(connection) && settingsIn(connection, setup);
+  // ENG-783: a database still described only by its catalogue (its first version) has its tables read first, through its
+  // agent and as the login just given, so it is tested and connected as the database it is, never as its catalogue.
+  const tables = useMutation('readDatabaseTables', { invalidates: ['getConnection', 'listConnections', 'getConnectorSetup'] });
+  const awaitingTables = setup.sourceRoute === 'database' && setup.objects.some((o) => o.name === 'catalogue_columns');
   const testAndConnect = async () => {
+    if (awaitingTables) {
+      const read = await tables.run({ params: { connectionId: connection.id }, body: {} });
+      if (!read.ok) return;
+      say(`Read ${read.data.tables} ${read.data.tables === 1 ? 'table' : 'tables'}${read.data.leftOut.length > 0 ? `; ${read.data.leftOut.length} left out` : ''}: testing it now`);
+    }
     if (await connect.run()) setParams({ tab: 'overview' });
   };
   const oauth = useMutation('startOAuthFlow');
@@ -482,6 +491,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
             </div>
           ) : null}
           {connect.error !== undefined ? <ErrorMessage error={connect.error} /> : null}
+          {tables.error !== undefined ? <ErrorMessage error={tables.error} /> : null}
         </div>
       </Section>
     );
@@ -554,7 +564,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
           {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
           {connect.error !== undefined ? <ErrorMessage error={connect.error} /> : null}
           <FormActions>
-            <Button type="submit" {...(carryOn ? { variant: 'primary' as const } : {})} pending={save.pending || connect.pending} blocked={save.blocked} disabled={Object.keys(given).length === 0}>{carryOn ? 'Save and connect' : 'Save credentials'}</Button>
+            <Button type="submit" {...(carryOn ? { variant: 'primary' as const } : {})} pending={save.pending || connect.pending} blocked={save.blocked} disabled={Object.keys(given).length === 0}>{carryOn ? (awaitingTables ? 'Save, read its tables and connect' : 'Save and connect') : 'Save credentials'}</Button>
           </FormActions>
         </form>
       ) : null}

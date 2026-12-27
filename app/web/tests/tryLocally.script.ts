@@ -213,6 +213,8 @@ if (vertexProject !== undefined) {
 const PRICES: Record<string, { inputPerMillion: string; outputPerMillion: string; cacheReadPerMillion?: string; cacheWritePerMillion?: string }> = {
   'gemini-2.5-flash': { inputPerMillion: '0.24', outputPerMillion: '2.00' },
   'gemini-2.5-pro': { inputPerMillion: '1.00', outputPerMillion: '8.00' },
+  // An estimate: Google's list price for it was not to hand (Gemini 3 Flash's, about $0.50 and $3).
+  'gemini-3.5-flash': { inputPerMillion: '0.40', outputPerMillion: '2.40' },
   'gemini-embedding-001': { inputPerMillion: '0.12', outputPerMillion: '0' },
   'claude-sonnet-5-5': { inputPerMillion: '1.60', outputPerMillion: '8.00', cacheReadPerMillion: '0.08', cacheWritePerMillion: '2.00' },
   'claude-opus-5-5': { inputPerMillion: '3.20', outputPerMillion: '16.00', cacheReadPerMillion: '0.16', cacheWritePerMillion: '4.00' },

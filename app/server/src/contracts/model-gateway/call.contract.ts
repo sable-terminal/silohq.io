@@ -56,6 +56,13 @@ const property = z.strictObject({
    * the organisation's words; never a record value, so "failed" can be asked as "rejected".
    */
   values: list(name, 50).optional(),
+  /**
+   * ENG-783, the planning-values case of 62.5's carve-out: a few of the values a category column's records hold (a status's
+   * new, picking and dispatched; a country's GB and FR), read as the asker, so a question's words become the values the
+   * system writes. Only in a call naming the connections they come from (recordValuesFrom), each one letting Silo's AI
+   * read its records, which the gateway checks itself; never a name, key or free text.
+   */
+  held: list(z.string().min(1).max(80), 25).optional(),
 });
 
 /** Spec 62.1: everything a prompt may contain about the reader's world, nothing more. */
@@ -168,6 +175,8 @@ export const callModel = defineContract({
      * next rounds send unchanged (a correction's notes come after them).
      */
     cache: z.union([z.literal('none'), z.strictObject({ documentationPages: z.int().min(1).max(100) })]).optional(),
+    /** ENG-783: the connections whose records' values the vocabulary holds (held), each letting Silo's AI read its records. */
+    recordValuesFrom: z.array(z.uuid()).min(1).max(20).optional(),
     /** AI FDE work: the engagement and task the call is for (spec 52.6). */
     engagementId: z.uuid().optional(),
     taskId: z.uuid().optional(),

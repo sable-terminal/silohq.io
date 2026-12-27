@@ -183,6 +183,29 @@ function writesOf(path: string, list: Node, record: { path: string; param: strin
   return Object.values(writes).every((w) => w === null) ? null : writes;
 }
 
+/** A name that reads as a key: id, code, number, reference, key, uuid, sku, registration (snake or camel case). */
+const KEY_LIKE = /(^|_)(id|code|no|nr|num|number|ref|reference|key|uuid|guid|sku|reg|registration)$|[a-z](Id|ID|Code|No|Nr|Num|Number|Ref|Key|Uuid|Guid|Sku)$/;
+const UNIQUE_SAID = /\b(unique|primary key|identifies|identifier)\b/i;
+const singular = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/ies$/, 'y').replace(/(ses|xes|ches|shes)$/, (m) => m.slice(0, -2)).replace(/s$/, '');
+
+/**
+ * ENG-783: the field that names each record where the document has no record path, no `id` and no `*_id`: one it describes
+ * as unique, or one named like a key, preferring the one named for the records themselves (carriers → carrier_code), then
+ * the first such field as written. Real systems key records by codes and numbers as often as by ids.
+ */
+export function keyField(object: string, properties: readonly { name: string; schema: Node | undefined }[]): string | null {
+  const scalar = properties.filter(({ schema }) => schema === undefined || ['string', 'integer', 'number'].includes(String(schema['type'] ?? 'string')));
+  const described = scalar.find(({ schema }) => typeof schema?.['description'] === 'string' && UNIQUE_SAID.test(schema['description'] as string)
+    && !/\bnot unique\b/i.test(schema['description'] as string));
+  if (described !== undefined) return described.name;
+  const keys = scalar.filter(({ name }) => KEY_LIKE.test(name));
+  const own = singular(object);
+  const named = keys.find(({ name }) => { const base = singular(name.replace(KEY_LIKE, '').replace(/_+$/, '')); return base !== '' && (own === base || own.endsWith(`_${base}`)); });
+  if (named !== undefined) return named.name;
+  // A bare code, number or reference names nothing in particular (a status code, a line number): never guessed alone.
+  return keys.find(({ name }) => !/^(code|no|nr|num|number|ref|reference)$/i.test(name))?.name ?? null;
+}
+
 export function draftFromOpenApi(root: Node): { draft: Draft; notes: string[] } {
   const resolve = resolver(root);
   const notes: string[] = [];
@@ -231,7 +254,8 @@ export function draftFromOpenApi(root: Node): { draft: Draft; notes: string[] } 
     objects.push({
       name: segment, label: labelOf(get['summary']), path, recordsPath: found.recordsPath,
       identifier: record !== undefined && fieldNames.has(record.param) ? record.param
-        : fieldNames.has('id') ? 'id' : fields.find((f) => /(^|_)id$/i.test(f.name))?.name ?? null,
+        : fieldNames.has('id') ? 'id' : keyField(segment, Object.entries(properties).map(([name, value]) => ({ name, schema: resolve(value) })))
+          ?? fields.find((f) => /(^|_)id$/i.test(f.name))?.name ?? null,
       fields, paging, filters: names.filter((n) => fieldNames.has(n)).map((n) => ({ field: n, param: n })),
       ...(writes === null ? {} : { writes }),
     });

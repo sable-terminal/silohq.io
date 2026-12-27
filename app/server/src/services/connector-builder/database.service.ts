@@ -28,7 +28,7 @@ type LeftOut = z.infer<typeof leftOutTable>;
 export interface DatabaseDeps { services: ServiceClient }
 
 /** How each engine is named to people, its usual port, and whether it takes an SSL mode: the SQL engine's own facts. */
-const facts = (engine: DatabaseEngine): { label: string; port: number; sslmode: boolean } => {
+const facts = (engine: DatabaseEngine): { label: string; port: number; sslmode: boolean; keysHidden?: string; systemSchemas: readonly string[] } => {
   if (!isAgentDialect(engine)) {
     throw new AppError('validation', 'Silo connects PostgreSQL, MySQL, SQL Server and Oracle databases this way', { code: 'build.database_engine_unknown' });
   }
@@ -73,7 +73,10 @@ const objectName = (raw: string): string => {
  * The connector's objects from what the database declares: each table with a primary key and columns, its columns as
  * fields read from the column, its declared single-column foreign keys to tables kept as links. Pure.
  */
-export function tablesOf(inferred: readonly InferredObject[]): { objects: Record<string, unknown>[]; leftOut: LeftOut[]; links: number; schemas: string[] } {
+export function tablesOf(all: readonly InferredObject[], systemSchemas: readonly string[] = []): { objects: Record<string, unknown>[]; leftOut: LeftOut[]; links: number; schemas: string[] } {
+  // ENG-783: the database's own catalogue (pg_catalog and the like) is not the company's, so neither kept nor said.
+  const system = new Set(systemSchemas.map((s) => s.toLowerCase()));
+  const inferred = all.filter((o) => o.table?.schema == null || !system.has(o.table.schema.toLowerCase()));
   const leftOut: LeftOut[] = [];
   const kept: InferredObject[] = [];
   for (const o of inferred) {
@@ -96,11 +99,18 @@ export function tablesOf(inferred: readonly InferredObject[]): { objects: Record
     const relationships = o.relationships.filter((r) => names.has(r.targetObject)).slice(0, 100)
       .map((r) => ({ field: r.field, targetObject: names.get(r.targetObject)!, targetField: r.targetField, kind: 'foreign_key' }));
     links += relationships.length;
+    // ENG-783: a primary key of several columns becomes one identifier worked out from them (row_key), so no two of the
+    // table's rows are taken for one; a single column is the identifier as it is.
+    const columns = o.fields.map((f) => ({ name: f.name, type: f.type, nullable: f.nullable, column: f.path.slice(0, 128), provenance: 'observed' }));
+    const parts = o.identifier!.fields;
+    let keyName = 'row_key';
+    for (let i = 2; o.fields.some((f) => f.name === keyName); i++) keyName = `row_key_${i}`;
+    const composite = parts.length > 1 && parts.length <= 8;
     return {
       name: names.get(o.name)!,
       label: (o.table?.table ?? o.name).slice(0, 200),
-      identifier: o.identifier!.fields,
-      fields: o.fields.map((f) => ({ name: f.name, type: f.type, nullable: f.nullable, column: f.path.slice(0, 128), provenance: 'observed' })),
+      identifier: composite ? [keyName] : parts,
+      fields: composite ? [...columns, { name: keyName, type: 'string', nullable: false, key: parts, provenance: 'observed' }] : columns,
       source: { kind: 'sql', ...(o.table?.schema == null ? {} : { schema: o.table.schema }), table: o.table?.table ?? o.name },
       relationships,
     };
@@ -195,11 +205,17 @@ export function createDatabases(deps: DatabaseDeps) {
         throw unread(isAppError(error) ? error.code ?? 'source.upstream' : 'source.upstream');
       }
       if (inferred.schema.objects.length === 0 && inferred.failures.length > 0) throw unread(inferred.failures[0]!.code);
-      const found = tablesOf(inferred.schema.objects);
+      const found = tablesOf(inferred.schema.objects, facts(engine).systemSchemas);
       if (found.objects.length === 0) {
-        throw new AppError('conflict', found.leftOut.length === 0 ? 'the login sees no tables in the database' : 'no table has a primary key Silo can tell its records apart by', {
-          code: 'build.database_no_tables', details: { leftOut: found.leftOut.length },
-        });
+        // ENG-783: every table seen and none with a key is, as often as not, a login the database hides keys from (PostgreSQL
+        // shows a read-only login no constraint on a table it holds only SELECT on): said, with what lets Silo see them.
+        const allKeyless = found.leftOut.length > 0 && found.leftOut.every((t) => t.why === 'no_key');
+        throw new AppError('conflict', found.leftOut.length === 0 ? 'the login sees no tables in the database'
+          : allKeyless && facts(engine).keysHidden !== undefined
+            ? `the login sees ${found.leftOut.length} tables but none of their keys: ${facts(engine).keysHidden}`
+            : 'no table has a primary key Silo can tell its records apart by', {
+            code: 'build.database_no_tables', details: { leftOut: found.leftOut.length },
+          });
       }
       const version = nextRelease(await versionsOf(ctx, connector.id));
       const saved = await deps.services.call(createManifestVersion, {

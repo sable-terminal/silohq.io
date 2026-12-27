@@ -70,6 +70,12 @@ export function protocolIssues(manifest: Manifest): ProtocolIssue[] {
       });
     }
   });
+  // ENG-783: a key worked out from several columns is the SQL engine's alone.
+  if (manifest.protocol.kind !== 'sql') {
+    manifest.objects.forEach((o, i) => o.fields.forEach((f, j) => {
+      if (f.key !== undefined) issues.push({ path: `objects.${i}.fields.${j}.key`, code: 'manifest.key_unsupported', message: 'only a SQL table\'s key is worked out from several columns' });
+    }));
+  }
   if (manifest.protocol.kind === 'sql') issues.push(...sqlChecks(manifest));
   if (manifest.protocol.kind === 'graphql') issues.push(...graphqlChecks(manifest));
   if (manifest.protocol.kind === 'soap') issues.push(...soapChecks(manifest));

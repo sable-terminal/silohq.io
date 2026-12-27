@@ -191,7 +191,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     assert.equal(await dialog.getByLabel('Port').getAttribute('placeholder'), '5432', 'its usual port, unless told otherwise');
     await dialog.getByLabel('Database name').fill('erp');
     await dialog.getByText('Which login should Silo use?').click();
-    await dialog.getByText(/GRANT SELECT ON ALL TABLES IN SCHEMA public TO silo_reader/).waitFor();
+    await dialog.getByText(/GRANT SELECT, REFERENCES ON ALL TABLES IN SCHEMA public TO silo_reader/).waitFor();
     await shot(page, 'connect-database');
     await dialog.getByRole('button', { name: 'Create the connection' }).click();
     await page.waitForURL(/\/connect\/connections\/\?connection=[0-9a-f-]{36}&tab=setup/);

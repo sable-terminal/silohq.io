@@ -104,7 +104,8 @@ const SUBJECTS_OF: Readonly<Record<(typeof SUBJECT_TOOLS)[number], readonly Tool
 /** model_unavailable (D387): the AI model could not be reached, or refused Silo's credentials. */
 // source_unavailable: a system the plan reads could not be read just now (D400): said so, never an empty answer.
 /** computation_failed (ENG-625): a question worked out by a computation that failed its checks or could not be repaired. */
-export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable', 'computation_failed'] as const;
+// ENG-783: no_match, a value the question gave that no record holds ("suppliers in Great Britain" where they hold GB).
+export const REFUSAL_REASONS = ['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable', 'computation_failed', 'no_match'] as const;
 
 const ok = computeOutcome.options[0].shape;
 /**
@@ -523,7 +524,7 @@ export const rerunTurn = defineContract({
   params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
   response: z.object({
     resultRef: z.string().nullable(),
-    refusalReason: z.enum(['bound_exceeded', 'capability_missing', 'unsupported', 'invalid_manifest', 'unavailable']).nullable(),
+    refusalReason: z.enum(['bound_exceeded', 'capability_missing', 'unsupported', 'invalid_manifest', 'unavailable', 'no_match']).nullable(),
     incompleteSources: z.array(z.string()).max(50),
     ranAt: z.string(),
   }),

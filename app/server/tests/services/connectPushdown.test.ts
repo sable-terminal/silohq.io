@@ -10,6 +10,7 @@ import { selectStatement } from '../../src/services/connect-runtime/protocols/sq
 import { applyResidual } from '../../src/services/connect-runtime/engine.service.ts';
 import { objectOf, restPatches, splitPushdown, withoutFailing } from '../../src/services/pushdown-compiler/compile.service.ts';
 import { runSuite } from '../../src/services/conformance/suite.service.ts';
+import { protocolIssues } from '../../src/services/connect-runtime/protocols/checks.protocol.ts';
 
 const sqlManifest = (dialect: string): Manifest => manifestSchema.parse({
   schemaVersion: '1', identity: { name: 'Orders', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: true },
@@ -329,5 +330,33 @@ describe('time windows: by the source where it declares them, else in Silo, the 
       .find((t) => t.id === 'filter_pushdown.aggregate.readings.window')?.outcome;
     assert.equal(await outcome(honest), 'passed');
     assert.equal(await outcome(local), 'failed');
+  });
+});
+
+describe('a table keyed by several columns (ENG-783)', () => {
+  const keyed = (extra: Record<string, unknown> = {}): Manifest => manifestSchema.parse({
+    schemaVersion: '1', identity: { name: 'Visits', provider: 'Example', version: '1.0.0' }, transport: { viaAgent: true },
+    protocol: { kind: 'sql', dialect: 'postgres' }, auth: { strategy: 'none' },
+    objects: [{
+      name: 'visit_part', identifier: ['row_key'],
+      fields: [{ name: 'visit_ref', type: 'string' }, { name: 'part_no', type: 'string' }, { name: 'qty', type: 'integer' },
+        { name: 'row_key', type: 'string', nullable: false, key: ['visit_ref', 'part_no'] }],
+      source: { kind: 'sql', schema: 'fieldops', table: 'visit_part' }, ...extra,
+    }],
+  });
+  test('read as its columns, never asked of the database itself', () => {
+    const m = keyed();
+    const o = objectOf(m, 'visit_part');
+    const s = selectStatement('postgres', o, splitPushdown(m, o, planStep.parse({ object: 'visit_part' })).native, [o.fields[3]!, o.fields[2]!], 10);
+    assert.equal(s.text, 'select "qty" as "qty", "visit_ref" as "visit_ref", "part_no" as "part_no" from "fieldops"."visit_part" limit $1');
+    assert.deepEqual(protocolIssues(m), []);
+  });
+  test('its parts are the object\'s own columns; it is never pushed down; only SQL has one', () => {
+    const bad = keyed();
+    bad.objects[0]!.fields[3] = { ...bad.objects[0]!.fields[3]!, key: ['visit_ref', 'nothing'] };
+    assert.deepEqual(protocolIssues(bad).map((i) => i.code), ['manifest.key_fields_unknown']);
+    const pushed = keyed({ pushdown: { filters: [{ field: 'row_key', ops: ['eq'] }], sort: [] } });
+    assert.ok(protocolIssues(pushed).some((i) => i.code === 'manifest.key_pushdown'));
+    assert.throws(() => manifestSchema.parse({ ...keyed(), objects: [{ ...keyed().objects[0]!, fields: [...keyed().objects[0]!.fields.slice(0, 3), { name: 'row_key', type: 'integer', key: ['visit_ref', 'part_no'] }] }] }));
   });
 });

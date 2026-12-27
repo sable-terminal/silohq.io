@@ -781,19 +781,31 @@ interface PostOptions {
   maxResponseBytes: number;
 }
 
+/** ENG-783: the most times a busy or failing endpoint is asked again, and the longest wait between, within the call's limit. */
+const PROVIDER_RETRIES = 2;
+const PROVIDER_RETRY_WAIT_MS = 5_000;
+
 async function postJson(url: URL, body: unknown, callerSignal: AbortSignal, options: PostOptions): Promise<JsonReply> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(new TimedOut(options.timeoutMs)), options.timeoutMs);
   const signal = AbortSignal.any([callerSignal, timeout.signal]);
   try {
-    const token = await options.auth();
     const payload = Buffer.from(JSON.stringify(body), 'utf8');
-    const reply = await send(url, 'POST', {
-      'content-type': 'application/json', accept: 'application/json', 'content-length': String(payload.length),
-      ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
-    }, payload, signal, options.ca, options.maxResponseBytes);
-    if (reply.status >= 200 && reply.status < 300) return reply;
-    throw statusError(reply);
+    for (let attempt = 0; ; attempt++) {
+      const token = await options.auth();
+      const reply = await send(url, 'POST', {
+        'content-type': 'application/json', accept: 'application/json', 'content-length': String(payload.length),
+        ...(token === undefined ? {} : { authorization: `Bearer ${token}` }),
+      }, payload, signal, options.ca, options.maxResponseBytes);
+      if (reply.status >= 200 && reply.status < 300) return reply;
+      const error = statusError(reply);
+      // A busy endpoint (it says how long to wait) or one that failed is asked again, as nothing was done or charged.
+      const again = (error.code === 'model.provider_capacity' || error.code === 'model.provider_error') && attempt < PROVIDER_RETRIES && !signal.aborted;
+      if (!again) throw error;
+      const waitMs = Math.min(PROVIDER_RETRY_WAIT_MS, (error.retryAfterSeconds ?? 1) * 1_000);
+      await new Promise<void>((resolve) => { const t = setTimeout(resolve, waitMs); signal.addEventListener('abort', () => { clearTimeout(t); resolve(); }, { once: true }); });
+      if (signal.aborted) throw error;
+    }
   } finally {
     clearTimeout(timer);
   }

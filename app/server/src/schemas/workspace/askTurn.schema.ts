@@ -18,7 +18,7 @@ const columns = {
   documentContext: column.json({ type: 'object' }).nullable(),
   outcome: z.enum(['answer', 'refusal', 'clarification', 'proposal', 'reply', 'edit']),
   manifestId: column.uuid().nullable(),
-  refusalReason: z.enum(['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable', 'computation_failed']).nullable(),
+  refusalReason: z.enum(['no_plan', 'bound_exceeded', 'capability_missing', 'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable', 'computation_failed', 'no_match']).nullable(),
   computation: column.bytes().nullable(),
   clarificationOptions: column.json().nullable(),
   proposal: column.json().nullable(),

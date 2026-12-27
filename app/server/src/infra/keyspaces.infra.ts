@@ -271,6 +271,21 @@ export const compilePlanKeys = defineKeyspace({
 });
 
 /**
+ * ENG-783: the few values each category column holds, as one person reads them (their policies applied by the executor),
+ * for the planning-values case of 62.5's carve-out: by type and property, at most 25 values each (an empty list: more
+ * than that, or none to say). Kept an hour, then read again. Written by compile. Not in the design doc's tables.
+ */
+export const compileValuesKeys = defineKeyspace({
+  pattern: 'res:{org}:<membershipId>:<ontologyVersion>:values',
+  instance: 'data',
+  kind: 'value',
+  values: true,
+  schema: recordValue(z.record(z.string(), z.array(z.string().max(80)).max(25))),
+  ttlSeconds: { max: 2 * HOUR, default: HOUR },
+  maxBytes: 256 * KB,
+});
+
+/**
  * A keyed compile's whole outcome (the plan, its parameters, the answer's first page), so a
  * retry under the same Idempotency-Key gets the same reply without a second model call or
  * charge. Values, so it lives as long as a result page. Written by compile. Not in the

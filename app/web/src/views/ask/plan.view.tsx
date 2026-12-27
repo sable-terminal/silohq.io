@@ -61,8 +61,13 @@ export function planWords(plan: Plan, lookup: Lookup | undefined, values?: Value
     const link = lookup?.links.get(hop.linkTypeId);
     // The link said the way it was followed (7 Dec 2026: a work order to its spare part read "has work orders").
     const from = plan.nodes[hop.from]?.objectTypeId;
-    const name = link === undefined ? undefined : from === undefined || link.fromTypeId === from ? link.forwardName : link.reverseName;
+    // ENG-783: a link from a type to itself says its way itself (along), its ends being the same type.
+    const name = link === undefined ? undefined
+      : link.fromTypeId === link.toTypeId ? (hop.along === 'forward' ? link.forwardName : link.reverseName)
+        : from === undefined || link.fromTypeId === from ? link.forwardName : link.reverseName;
     lines.push(`Followed ${name === undefined ? 'a link' : `“${name}”`} to ${nodeName(hop.to)}.`);
+    // ENG-783: a node excluded keeps only the records linked to none of it.
+    if (plan.nodes[hop.to]?.excluded === true) lines.push(`Kept only ${nodeName(hop.from)} with no ${nodeName(hop.to).toLowerCase()} (as limited here).`);
   });
   plan.nodes.forEach((node, i) => {
     for (const f of node.filters) {
@@ -76,6 +81,10 @@ export function planWords(plan: Plan, lookup: Lookup | undefined, values?: Value
     const groups = plan.aggregate.groupBy.map((g) => prop(g.property));
     const measures = plan.aggregate.measures.map((m) => (m.fn === 'count' ? `counted ${nodeName(m.node)}` : `${FNS[m.fn] ?? m.fn} ${prop(m.property)}`));
     lines.push(`${measures.join(' and ').replace(/^./, (c) => c.toUpperCase())}${groups.length > 0 ? `, for each ${groups.join(' and ')}` : ''}.`);
+    // ENG-783: only the groups meeting a condition on their measure.
+    for (const h of plan.aggregate.having ?? []) {
+      lines.push(`Kept only those where ${h.measure.replaceAll('_', ' ')} ${OPS[h.op] ?? h.op}${h.key !== undefined ? ` ${prop(h.key)}` : valueOf(h.value)}.`);
+    }
   } else if (plan.select.length > 0) {
     lines.push(`Showed ${plan.select.map((s) => prop(s.property)).join(', ')}.`);
   }

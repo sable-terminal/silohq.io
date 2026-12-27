@@ -12,11 +12,18 @@ export const isDialect = (value: string): value is Dialect => (DIALECTS as reado
  * ENG-768: the databases the Silo Agent runs statements on, which a person connects from the app by their tables; how
  * each is named to people, the port it listens on unless told otherwise, and whether its connection takes an SSL mode.
  */
-export const AGENT_DIALECT_FACTS: Readonly<Partial<Record<Dialect, { label: string; port: number; sslmode: boolean }>>> = {
-  postgres: { label: 'PostgreSQL', port: 5432, sslmode: true },
-  mysql: { label: 'MySQL', port: 3306, sslmode: false },
-  sqlserver: { label: 'SQL Server', port: 1433, sslmode: false },
-  oracle: { label: 'Oracle', port: 1521, sslmode: false },
+/**
+ * systemSchemas (ENG-783): the database's own catalogue, never a company's tables, so never offered or said as left out
+ * (compared without case).
+ */
+export const AGENT_DIALECT_FACTS: Readonly<Partial<Record<Dialect, { label: string; port: number; sslmode: boolean; keysHidden?: string; systemSchemas: readonly string[] }>>> = {
+  // ENG-783: PostgreSQL shows a login a table's constraints only where it holds more than SELECT on the table.
+  postgres: { label: 'PostgreSQL', port: 5432, sslmode: true, systemSchemas: ['pg_catalog', 'information_schema', 'pg_toast'],
+    keysHidden: 'PostgreSQL hides a table\'s keys from a login that may only read it. Ask your database administrator to run GRANT REFERENCES ON ALL TABLES IN SCHEMA public TO the login (it lets Silo see the keys, never change anything), then read its tables again' },
+  mysql: { label: 'MySQL', port: 3306, sslmode: false, systemSchemas: ['mysql', 'information_schema', 'performance_schema', 'sys'] },
+  sqlserver: { label: 'SQL Server', port: 1433, sslmode: false, systemSchemas: ['sys', 'information_schema'] },
+  oracle: { label: 'Oracle', port: 1521, sslmode: false,
+    systemSchemas: ['sys', 'system', 'outln', 'dbsnmp', 'appqossys', 'audsys', 'ctxsys', 'dvsys', 'gsmadmin_internal', 'lbacsys', 'mdsys', 'ojvmsys', 'olapsys', 'ordsys', 'ordplugins', 'si_informtn_schema', 'wmsys', 'xdb', 'dvf', 'gsmcatuser', 'remote_scheduler_agent', 'sysbackup', 'sysdg', 'syskm', 'sysrac'] },
 };
 /** Whether a person may connect a database of this dialect through the Silo Agent from the app. */
 export const isAgentDialect = (value: string): value is Dialect => isDialect(value) && AGENT_DIALECT_FACTS[value] !== undefined;
@@ -75,7 +82,15 @@ export function sqlChecks(manifest: Manifest): ProtocolIssue[] {
   manifest.objects.forEach((o, i) => {
     if (o.source.kind !== 'sql') return;
     quotable(`objects.${i}.source.table`, ...(o.source.schema === undefined ? [o.source.table] : [o.source.schema, o.source.table]));
-    o.fields.forEach((f, j) => quotable(`objects.${i}.fields.${j}.column`, f.column ?? f.name));
+    o.fields.forEach((f, j) => {
+      if (f.key === undefined) { quotable(`objects.${i}.fields.${j}.column`, f.column ?? f.name); return; }
+      // ENG-783: a key of several columns, made of the object's own column fields, and never asked of the database.
+      if (!f.key.every((k) => o.fields.some((g) => g.name === k && g.key === undefined))) {
+        issues.push({ path: `objects.${i}.fields.${j}.key`, code: 'manifest.key_fields_unknown', message: 'a key is made of the object\'s own column fields' });
+      }
+      const pushed = o.pushdown.filters.some((p) => p.field === f.name) || o.pushdown.sort.some((p) => p.field === f.name);
+      if (pushed) issues.push({ path: `objects.${i}.pushdown`, code: 'manifest.key_pushdown', message: 'a key worked out once read is never filtered or sorted in the database' });
+    });
     // Writes are declared by operation only; the statements are generated (protocols/sql/write.protocol.ts).
   });
   return issues;

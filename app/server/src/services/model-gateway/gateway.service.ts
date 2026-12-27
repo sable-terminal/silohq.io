@@ -349,8 +349,23 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
         role: input.role, instructions: input.instructions, vocabulary: input.vocabulary, question: input.question,
         context: input.context, findingsSummary: input.findingsSummary, output: input.output, cache: input.cache,
       });
+      // ENG-783: a vocabulary holding records' values (held) names where they come from, each letting Silo's AI read its
+      // records: checked here, whatever the caller says, and recorded as its own kind of call.
+      const holds = (input.vocabulary.objectTypes ?? []).some((t) => t.properties.some((p) => (p.held ?? []).length > 0));
+      if (holds && (input.recordValuesFrom === undefined || input.recordValuesFrom.length === 0)) {
+        throw new AppError('validation', 'refused: the vocabulary holds records\' values and names no system they come from; nothing was sent', { code: 'model.record_values_undeclared' });
+      }
+      if (holds) {
+        const off = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+          for (const id of input.recordValuesFrom!) if ((await connectionRepo.findById(db, id))?.aiReadsText !== true) return id;
+          return undefined;
+        }, { readOnly: true });
+        if (off !== undefined) {
+          throw new AppError('forbidden', 'refused: Silo\'s AI is not to read this system\'s records (its super admin switched it off); nothing was sent', { code: 'model.ai_text_off' });
+        }
+      }
       const base: Base = {
-        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: input.role, requestType: 'vocabulary',
+        callId: uuidv7(), correlationId: ctx.correlationId, request: ctx.request, caller, role: input.role, requestType: holds ? 'planning_values' : 'vocabulary',
         route: provider.route, model: provider.route.model, promptHash: prompt.hash, engagementId: input.engagementId, taskId: input.taskId,
       };
       const tokens = tokensBound(provider, input.maxOutputTokens);

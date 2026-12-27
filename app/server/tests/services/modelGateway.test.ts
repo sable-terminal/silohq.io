@@ -576,15 +576,23 @@ describe('output and endpoint failures (spec 62.3)', () => {
   });
 
   test('an endpoint at capacity is a capacity refusal with retry-after; a failing one is upstream', async () => {
-    vertex.reply = () => ({ status: 429, headers: { 'retry-after': '7' }, json: { error: { message: 'echo of the prompt: Which customers' } } });
+    vertex.reply = () => ({ status: 429, headers: { 'retry-after': '1' }, json: { error: { message: 'echo of the prompt: Which customers' } } });
     try {
+      const sent = vertex.received.length;
       const busy = await refusal(client('compile').call(callModel, { body: compileBody() }, asMember()));
+      assert.equal(vertex.received.length - sent, 3, 'asked again twice after the wait it gave (ENG-783), then refused');
+      vertex.reply = () => ({ status: 429, headers: { 'retry-after': '7' }, json: { error: { message: 'echo of the prompt: Which customers' } } });
+      const longer = await refusal(client('compile').call(callModel, { body: compileBody() }, asMember()));
+      assert.equal(longer.retryAfterSeconds, 7, 'its own wait said back');
       assert.equal(busy.code, 'model.provider_capacity');
-      assert.equal(busy.retryAfterSeconds, 7);
       assert.ok(!busy.message.includes('Which customers'), 'the endpoint\'s body is never read into an error');
       vertex.reply = () => ({ status: 500, json: {} });
       const failed = await refusal(client('compile').call(callModel, { body: compileBody() }, asMember()));
       assert.equal(failed.code, 'model.provider_error');
+      let flaky = 0;
+      vertex.reply = () => (flaky++ === 0 ? { status: 503, json: {} } : vertexReply(plan));
+      const recovered = await client('compile').call(callModel, { body: compileBody() }, asMember());
+      assert.ok(recovered.output !== undefined, 'a failure once, then an answer: answered');
       assert.equal(failed.category, 'upstream');
     } finally {
       vertex.reply = () => vertexReply(plan);

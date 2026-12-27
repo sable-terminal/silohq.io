@@ -54,6 +54,7 @@ export function sayRefusal(refusal: { code: string; reason: string }): string {
 export function askRefusalOf(refusal: Refusal): AskRefusal {
   const code = refusal.code;
   if (code.startsWith('metering.')) return 'daily_limit';
+  if (code === 'query.value_unmatched') return 'no_match';
   if (code === 'compile.model_unavailable') return 'model_unavailable';
   if (code === 'query.source_unavailable') return 'source_unavailable';
   if (code.startsWith('query.bound_')) return 'bound_exceeded';
@@ -65,6 +66,7 @@ export function askRefusalOf(refusal: Refusal): AskRefusal {
 /** A run refusal for a saved view or a re-run. */
 export function runRefusalOf(refusal: Refusal): RunRefusal {
   const code = refusal.code;
+  if (code === 'query.value_unmatched') return 'no_match';
   if (code.startsWith('query.bound_') || code === 'analysis.step_bound' || code === 'analysis.traversals') return 'bound_exceeded';
   if (code === 'plan.manifest_mismatch' || code === 'plan.ontology_version_unknown' || code === 'compile.plan_not_found') return 'invalid_manifest';
   if (code.includes('capability') || code.includes('pushdown')) return 'capability_missing';
@@ -204,6 +206,9 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
       }, options);
       if (out.outcome === 'refusal') {
         const reason = runRefusalOf(out.refusal);
+        if (reason === 'no_match') {
+          return { outcome: 'refused', reason, invalidSinceVersionId: null, ...(out.refusal.element?.name === undefined ? {} : { unmatchedProperty: out.refusal.element.name }) };
+        }
         if (reason !== 'invalid_manifest') return { outcome: 'refused', reason, invalidSinceVersionId: null };
         const stored = await services.call(getCompiledPlan, { params: { planId: target.manifestId } }, options).catch(() => undefined);
         return { outcome: 'refused', reason, invalidSinceVersionId: stored?.ontologyVersionId ?? null };

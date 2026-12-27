@@ -32,6 +32,7 @@ import { createActionsService } from '../../src/routes/actions/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { LOCAL } from '../infra/services.helper.ts';
 import { createConnectCell, doc, type CellKeys, type ConnectCell, type EmailedLink, type Signed } from './connect.helper.ts';
+import { asSchemaSays } from './modelReply.helper.ts';
 
 export const SUPPLIERS = [
   // id, name, registration, rating, email, region
@@ -171,7 +172,7 @@ export async function startRecognitionCell(services: {
       const output = typeof next === 'function' ? (next as (request: unknown) => unknown)(body) : next ?? { ranking: [] };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
-        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(output) }, finish_reason: 'stop' }],
+        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(asSchemaSays(output)) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 100, completion_tokens: 40 },
       }));
     });

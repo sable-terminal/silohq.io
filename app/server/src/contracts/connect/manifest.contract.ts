@@ -450,9 +450,16 @@ const field = z.strictObject({
   value: jsonataExpression.optional(),
   /** SQL: the column (default: the name). An identifier, quoted by the dialect. */
   column: z.string().min(1).max(128).optional(),
+  /**
+   * SQL (ENG-783): a table's primary key of several columns as one identifier: these fields' values joined with "|",
+   * worked out once the row is read. Never a column, never filtered, sorted or grouped in the database.
+   */
+  key: z.array(name).min(2).max(8).optional(),
   format: z.string().max(40).optional(),
   provenance: z.enum(['observed', 'documented', 'both']).default('documented'),
-}).refine((f) => f.path === undefined || f.value === undefined, 'a field has a path or a value, not both');
+}).refine((f) => f.path === undefined || f.value === undefined, 'a field has a path or a value, not both')
+  .refine((f) => f.key === undefined || (f.column === undefined && f.path === undefined && f.value === undefined && f.type === 'string'),
+    'a key worked out from other fields is text, and has no column, path or value of its own');
 
 /**
  * D362: a request path's placeholders other than a connection parameter: {vars.x} (a value a

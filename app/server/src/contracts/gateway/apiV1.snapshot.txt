@@ -31630,6 +31630,16 @@ op POST /api/v1/ontology/object-sets/{objectSetId}/runs runOntologyObjectSet 200
         reduced boolean!
         subjectTypeId string:uuid
         total integer!
+        unmatched array
+          [] object!
+            connectionId string:uuid
+            heldIn array
+              [] string!
+            property string!
+            spelt string
+            value string!
+            values array
+              [] string!
     |outcome=refusal object!
       outcome const:%22refusal%22!
       refusal object!
@@ -38031,6 +38041,13 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
             bucket string enum=day|financial_quarter|financial_year|month|quarter|week|year
             node integer!
             property string:uuid!
+        having array
+          [] object!
+            key string:uuid
+            measure string!
+            op string! enum=eq|gt|gte|lt|lte|ne
+            value object
+              param string!
         measures array!
           [] object!
             as string!
@@ -38161,6 +38178,7 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
               param string!
       hops array
         [] object!
+          along string enum=forward|reverse
           from integer!
           linkTypeId string:uuid!
           routeId string:uuid!
@@ -38174,6 +38192,7 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
       limit integer
       nodes array!
         [] object!
+          excluded boolean
           filters array
             [] object!
               op string! enum=contains|eq|gt|gte|in|in_bbox|intersects|is_not_null|is_null|lt|lte|ne|search|starts_with|within|within_distance
@@ -38494,6 +38513,16 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
         reduced boolean!
         subjectTypeId string:uuid
         total integer!
+        unmatched array
+          [] object!
+            connectionId string:uuid
+            heldIn array
+              [] string!
+            property string!
+            spelt string
+            value string!
+            values array
+              [] string!
     |outcome=plan object!
       explanation object!
         aggregate object
@@ -38843,6 +38872,16 @@ op POST /api/v1/plans/named runNamedPlan 200 query:read
         reduced boolean!
         subjectTypeId string:uuid
         total integer!
+        unmatched array
+          [] object!
+            connectionId string:uuid
+            heldIn array
+              [] string!
+            property string!
+            spelt string
+            value string!
+            values array
+              [] string!
     |outcome=refusal object!
       outcome const:%22refusal%22!
       refusal object!
@@ -38880,6 +38919,13 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
             bucket string enum=day|financial_quarter|financial_year|month|quarter|week|year
             node integer!
             property string:uuid!
+        having array
+          [] object!
+            key string:uuid
+            measure string!
+            op string! enum=eq|gt|gte|lt|lte|ne
+            value object
+              param string!
         measures array!
           [] object!
             as string!
@@ -39010,6 +39056,7 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
               param string!
       hops array!
         [] object!
+          along string enum=forward|reverse
           from integer!
           linkTypeId string:uuid!
           routeId string:uuid!
@@ -39023,6 +39070,7 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
       limit integer
       nodes array!
         [] object!
+          excluded boolean
           filters array!
             [] object!
               op string! enum=contains|eq|gt|gte|in|in_bbox|intersects|is_not_null|is_null|lt|lte|ne|search|starts_with|within|within_distance
@@ -39688,6 +39736,13 @@ op POST /api/v1/questions compileQuestion 200 query:read
               bucket string enum=day|financial_quarter|financial_year|month|quarter|week|year
               node integer!
               property string:uuid!
+          having array
+            [] object!
+              key string:uuid
+              measure string!
+              op string! enum=eq|gt|gte|lt|lte|ne
+              value object
+                param string!
           measures array!
             [] object!
               as string!
@@ -39818,6 +39873,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
                 param string!
         hops array!
           [] object!
+            along string enum=forward|reverse
             from integer!
             linkTypeId string:uuid!
             routeId string:uuid!
@@ -39831,6 +39887,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
         limit integer
         nodes array!
           [] object!
+            excluded boolean
             filters array!
               [] object!
                 op string! enum=contains|eq|gt|gte|in|in_bbox|intersects|is_not_null|is_null|lt|lte|ne|search|starts_with|within|within_distance
@@ -40147,6 +40204,16 @@ op POST /api/v1/questions compileQuestion 200 query:read
         reduced boolean!
         subjectTypeId string:uuid
         total integer!
+        unmatched array
+          [] object!
+            connectionId string:uuid
+            heldIn array
+              [] string!
+            property string!
+            spelt string
+            value string!
+            values array
+              [] string!
       subject string
     |outcome=plan object!
       charge union!
@@ -40247,6 +40314,13 @@ op POST /api/v1/questions compileQuestion 200 query:read
               bucket string enum=day|financial_quarter|financial_year|month|quarter|week|year
               node integer!
               property string:uuid!
+          having array
+            [] object!
+              key string:uuid
+              measure string!
+              op string! enum=eq|gt|gte|lt|lte|ne
+              value object
+                param string!
           measures array!
             [] object!
               as string!
@@ -40377,6 +40451,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
                 param string!
         hops array!
           [] object!
+            along string enum=forward|reverse
             from integer!
             linkTypeId string:uuid!
             routeId string:uuid!
@@ -40390,6 +40465,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
         limit integer
         nodes array!
           [] object!
+            excluded boolean
             filters array!
               [] object!
                 op string! enum=contains|eq|gt|gte|in|in_bbox|intersects|is_not_null|is_null|lt|lte|ne|search|starts_with|within|within_distance
@@ -43845,6 +43921,16 @@ op GET /api/v1/results/{queryId} readResult 200 actions:read
     reduced boolean!
     subjectTypeId string:uuid
     total integer!
+    unmatched array
+      [] object!
+        connectionId string:uuid
+        heldIn array
+          [] string!
+        property string!
+        spelt string
+        value string!
+        values array
+          [] string!
 op POST /api/v1/results/{queryId}/narratives narrateResult 200 actions:read
   path.queryId string:uuid!
   body object!
@@ -48151,6 +48237,16 @@ op POST /api/v1/studio/apps/{appId}/variables/{variable}/runs runAppVariable 200
         reduced boolean!
         subjectTypeId string:uuid
         total integer!
+        unmatched array
+          [] object!
+            connectionId string:uuid
+            heldIn array
+              [] string!
+            property string!
+            spelt string
+            value string!
+            values array
+              [] string!
     |outcome=refusal object!
       outcome const:%22refusal%22!
       refusal object!
@@ -51920,10 +52016,11 @@ op POST /api/v1/workspace/views/{viewId}/runs runWorkspaceView 200 workspace:rea
           observed number
         invalidSinceVersionId string:uuid!?
         outcome const:%22refused%22!
-        reason string! enum=bound_exceeded|capability_missing|invalid_manifest|unavailable|unsupported
+        reason string! enum=bound_exceeded|capability_missing|invalid_manifest|no_match|unavailable|unsupported
         step object
           operation string!
           position integer!
+        unmatchedProperty string
     view object!
       access string! enum=copy|owner|run|view
       archivedAt string!?

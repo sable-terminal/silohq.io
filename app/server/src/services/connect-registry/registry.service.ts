@@ -53,6 +53,7 @@ import { checkManifestExpressions } from '../expression-evaluator/evaluator.serv
 import { recordConnectEvent } from './connectEvents.service.ts';
 import { INLINE_CLIENT_MESSAGE, inlineClientCredentials } from './inlineClients.service.ts';
 import { checkParameters, missingParameters, parameterIssues, usedParameters } from './parameters.service.ts';
+import { CATALOGUE_OBJECTS } from '../../contracts/schema-inference/inference.contract.ts';
 
 export interface RegistryDeps {
   databases: Databases;
@@ -453,13 +454,19 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
   parameters?: ConnectionParameters | undefined; credentialCustody?: 'cell' | 'agent' | undefined;
 }): Promise<ConnectionView> {
   const { organisationId, membershipId, servicePrincipalId, owner } = await builderOf(deps, ctx);
-  // ENG-762: no team named: the maker's own, as the page offers it.
+  // ENG-762: no team named: the maker's own, as the page offers it. One a person names is one the page would offer: a
+  // super admin's any team, anyone else's one of their own (holding connection.create organisation-wide, as a Member does
+  // since ENG-777, is not a team of theirs).
+  const teams = await connectionTeam(deps, ctx);
   if (input.owningScopeId === undefined) {
-    const chosen = (await connectionTeam(deps, ctx)).default;
+    const chosen = teams.default;
     if (chosen === null) {
       throw new AppError('forbidden', 'you may not add connections here: ask an admin of your organisation', { code: 'connect.not_permitted', details: { permission: 'connection.create' } });
     }
     input = { ...input, owningScopeId: chosen.scopeId };
+  } else if (membershipId !== undefined && servicePrincipalId === undefined && !teams.superAdmin && !teams.choices.some((t) => t.scopeId === input.owningScopeId)) {
+    // A person, not a service principal (the AI FDE's, acting for its engaging administrator, holds what its engagement gives).
+    throw new AppError('forbidden', 'you may add connections only to your own teams: ask a super admin to give it to another', { code: 'connect.not_permitted', details: { permission: 'connection.create' } });
   }
   const owningScopeId = input.owningScopeId!;
   await demand(deps, ctx, 'connection.create', owningScopeId);
@@ -892,6 +899,16 @@ export async function changeConnectionStatus(deps: RegistryDeps, ctx: Context, c
           : `its last tests did not pass (${failed}): Tests and writes says what to do; run them again, and confirm it once they pass`, {
           code: 'connection.conformance_required',
           details: { ...(run === undefined ? { run: 'none' } : { runId: run.id, failedClasses: gate!.failedClasses.join(',') }) },
+        });
+      }
+    }
+    // ENG-783: a database described only by its catalogue (the first version, before its tables are read) is never
+    // confirmed or made live as that: Silo would make object types of its catalogue views, not of its tables.
+    if (input.move === 'confirm' || input.move === 'activate') {
+      const objects = (await manifestOf(deps, ctx, connection)).objects.map((o) => o.name);
+      if (objects.includes(CATALOGUE_OBJECTS.columns)) {
+        throw new AppError('conflict', 'its tables have not been read yet: read its tables, then test and connect it', {
+          code: 'connection.tables_unread',
         });
       }
     }

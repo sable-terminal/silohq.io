@@ -27,7 +27,7 @@ import { grantAllowance } from '../../src/contracts/metering/allowance.contract.
 import { putFunction, putInterface, putLinkType, putMetric, putObjectType, putSharedProperty } from '../../src/contracts/ontology/element.contract.ts';
 import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { approveProposal, mergeProposal, openBranch, submitProposal } from '../../src/contracts/ontology/proposal.contract.ts';
-import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
+import { queryPlan, type QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { applyMarking, createFieldPolicy, createMarking, grantClearance, grantConnection } from '../../src/contracts/policy/governance.contract.ts';
 import { addScopeMember, createScope, createScopeType } from '../../src/contracts/policy/admin.contract.ts';
 import { DEFAULT_ADMIN_URL, urlFor } from '../../src/db/scripts/bootstrapLocal.script.ts';
@@ -65,6 +65,7 @@ import { SourceSqlError, type AgentChannel } from '../../src/services/connect-ru
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { LOCAL } from '../infra/services.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
+import { asSchemaSays } from './modelReply.helper.ts';
 
 const SOURCE_ROWS = 50;
 const RESULT_ROWS = 25;
@@ -188,7 +189,7 @@ before(async () => {
       const output = modelReplies.shift() ?? { outcome: 'unanswerable', reason: 'not_a_question' };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
-        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(output) }, finish_reason: 'stop' }],
+        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(asSchemaSays(output)) }, finish_reason: 'stop' }],
         usage: { prompt_tokens: 100, completion_tokens: 40 },
       }));
     });
@@ -770,6 +771,31 @@ describe('joins (spec 26.11, 27.5)', () => {
       sort: [{ property: prop('invoice', 'status'), direction: 'asc' }],
     })));
     assert.deepEqual(out.page.groups.map((g) => [g.key['status'], g.measures['n'], Math.round(g.measures['mean']!)]), [['open', 3, 157], ['paid', 3, 118]]);
+  });
+
+  test('ENG-783: only the groups whose measure meets a condition, with a number given or a property grouped by', async () => {
+    const counted = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id }],
+      aggregate: {
+        groupBy: [{ node: 0, property: prop('invoice', 'supplier_ref') }],
+        measures: [{ fn: 'count', node: 0, as: 'n' }],
+        having: [{ measure: 'n', op: 'gte', value: { param: 'p1' } }],
+      },
+      sort: [{ property: prop('invoice', 'supplier_ref'), direction: 'asc' }],
+    }), { p1: 2 }));
+    assert.deepEqual(counted.page.groups.map((g) => [g.key['supplier_ref'], g.measures['n']]), [['s1', 2], ['s3', 2]], 'suppliers with two invoices or more');
+    const byStatus = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id }],
+      aggregate: {
+        groupBy: [{ node: 0, property: prop('invoice', 'status') }, { node: 0, property: prop('invoice', 'total') }],
+        measures: [{ fn: 'sum', node: 0, property: prop('invoice', 'total'), as: 'spent' }],
+        having: [{ measure: 'spent', op: 'gte', key: prop('invoice', 'total') }],
+      },
+    })));
+    assert.ok(byStatus.page.groups.length > 0 && byStatus.page.groups.every((g) => g.measures['spent']! >= Number(g.key['total'])), 'compared with the group\'s own value');
+    await assert.rejects(Promise.resolve().then(() => queryPlan.parse({ ...plan({ nodes: [{ objectTypeId: type('invoice').id }],
+      aggregate: { groupBy: [], measures: [{ fn: 'count', node: 0, as: 'n' }], having: [{ measure: 'm', op: 'gt', value: { param: 'p1' } }] } }) })),
+      /condition is on one of the measures/, 'a condition on a measure the plan does not have is refused');
   });
 
   test('D415: a measure with a condition, and a share of one measure in another, per group, sorted by the share', async () => {

@@ -4186,8 +4186,9 @@ create table platform.model_calls (
   -- record_embedding (D389): an Object Index entry's text embedded, to search by meaning.
   -- result_narrative (2026-12-02): an answer's first page, put into words for the person who asked.
   -- field_naming (D409): a system's column names and short code lists, named for a person to confirm at setup.
+  -- planning_values (ENG-783): a question's vocabulary carrying a few of a category column's values, where its system lets Silo's AI read its records.
   request_type     text not null check (request_type in ('vocabulary', 'document_extraction', 'embedding', 'transcription', 'record_extraction',
-                                                         'record_embedding', 'result_narrative', 'field_naming')),
+                                                         'record_embedding', 'result_narrative', 'field_naming', 'planning_values')),
   model            text not null,
   model_route      text not null,
   input_tokens     integer not null check (input_tokens >= 0),
@@ -12742,7 +12743,7 @@ create table workspace.ask_turns (
   -- computation_failed (ENG-625): a computation that did not pass its checks or could not be repaired: what was tried, said.
   refusal_reason        text check (refusal_reason in ('no_plan', 'bound_exceeded', 'capability_missing',
                                                        'unsupported', 'daily_limit', 'model_unavailable', 'source_unavailable',
-                                                       'computation_failed')),
+                                                       'computation_failed', 'no_match')),
   -- ENG-625: a question worked out by a computation: what it ran (its inputs, steps and code, checks and units), each
   -- attempt and why one failed, sealed as the question is (the asker's values may be in it). Never its result rows.
   computation           bytea,

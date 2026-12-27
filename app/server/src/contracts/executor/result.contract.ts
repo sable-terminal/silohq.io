@@ -229,6 +229,22 @@ export const queryResult = z.object({
   distinct: z.object({ properties: z.array(z.string()), repeated: z.int().min(0) }).optional(),
   /** Root objects after filtering and merge, before any limit. */
   population: z.int(),
+  /**
+   * ENG-783: where the answer is empty, the values the question gave that no record holds at all (a name, a category, a
+   * country as written), each with the property it was compared with: the answer is then "nothing is called that", never a
+   * count of none. Absent where every value matches something, or the answer is not empty.
+   */
+  unmatched: z.array(z.object({
+    property: z.string(), value: z.string(),
+    /** The connection read, so compile may ask whether Silo's AI may read its text before saying the values to it. */
+    connectionId: z.uuid().optional(),
+    /** The value as the property itself writes the same words ("in_transit" for "in transit"), where it does. */
+    spelt: z.string().max(200).optional(),
+    /** The type's other text properties holding the value (whatever its case or a plural's s): names only. */
+    heldIn: z.array(z.string()).max(5).optional(),
+    /** The property's values, where it holds few (at most 40): the asker may read them. */
+    values: z.array(z.string().max(80)).max(40).optional(),
+  })).optional(),
   /** Objects or groups in the answer, after the limit. */
   total: z.int(),
   page: z.object({

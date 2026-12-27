@@ -38,7 +38,7 @@ import { service as ontologyService } from '../../src/routes/ontology/index.rout
 import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
 import { service as inferenceService } from '../../src/routes/schema-inference/index.route.ts';
 import { compileDraft, type Draft } from '../../src/services/connector-builder/draft.service.ts';
-import { draftFromOpenApi, labelOf, parseOpenApi } from '../../src/services/connector-builder/openapi.service.ts';
+import { draftFromOpenApi, keyField, labelOf, parseOpenApi } from '../../src/services/connector-builder/openapi.service.ts';
 import { withoutFailingOptions } from '../../src/services/connector-builder/builder.service.ts';
 import { toWritten } from '../../src/services/connector-builder/writtenManifest.service.ts';
 import { fullIssues } from '../../src/services/visual-builder/draft.service.ts';
@@ -336,6 +336,21 @@ const noValuesIn = async (connectionId: string, values: readonly string[]) => {
 // ----------------------------------------------------------------------------- tests
 
 describe('parse, in memory', () => {
+  test('ENG-783: records keyed by a code, number or reference are drafted with it, the one named for them first', () => {
+    const fields = (...names: string[]) => names.map((name) => ({ name, schema: { type: 'string' } as Record<string, unknown> }));
+    assert.equal(keyField('carriers', fields('carrier_code', 'name', 'mode')), 'carrier_code');
+    assert.equal(keyField('shipments', fields('customer_ref', 'carrier_code', 'shipment_no', 'status')), 'shipment_no', 'its own, not a reference to another');
+    assert.equal(keyField('invoices', fields('invoiceNumber', 'customerRef', 'amount')), 'invoiceNumber', 'camel case');
+    assert.equal(keyField('vehicles', fields('reg', 'depot_code', 'mileage')), 'reg');
+    assert.equal(keyField('products', fields('sku', 'name', 'unit_cost')), 'sku');
+    assert.equal(keyField('customers', fields('account_no', 'company', 'sector')), 'account_no', 'the first key-like field where none is named for them');
+    assert.equal(keyField('notes', [{ name: 'body', schema: { type: 'string' } }, { name: 'slug', schema: { type: 'string', description: 'Unique for each note' } }]), 'slug',
+      'one the document says is unique');
+    assert.equal(keyField('notes', fields('body', 'author')), null, 'nothing key-like: none');
+    assert.equal(keyField('events', fields('code', 'when')), null, 'a bare code names nothing in particular');
+    assert.equal(keyField('countries', fields('code', 'name')), null, 'not even where it may be the key: the probe and a person decide');
+  });
+
   test('D371: an optional part that still fails its checks is left out, not the connector; anything else is not touched', () => {
     const doc = {
       objects: [

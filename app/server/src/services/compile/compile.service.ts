@@ -16,7 +16,7 @@
 // Plans are kept in ontology.compiled_manifests as structure with placeholders, one row per
 // manifest hash and policy version.
 
-import { fieldAliasRepo } from '../../repos/ontology/index.repo.ts';
+import { fieldAliasRepo, fieldProfileRepo } from '../../repos/ontology/index.repo.ts';
 import { narrowFor, WIDEN_ON } from './narrowing.service.ts';
 import { z } from 'zod';
 import type {
@@ -39,7 +39,7 @@ import {
 } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { compileOutcomeKeys, compilePlanKeys } from '../../infra/keyspaces.infra.ts';
+import { compileOutcomeKeys, compilePlanKeys, compileValuesKeys } from '../../infra/keyspaces.infra.ts';
 import { inTransaction, type Databases, type Queryable } from '../../infra/postgres.infra.ts';
 import type { RedisStore } from '../../infra/redis.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
@@ -47,18 +47,21 @@ import type { ExecutorBounds } from '../../config/limits.config.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { organisationRepo, policyVersionRepo } from '../../repos/iam/index.repo.ts';
 import { compiledManifestRepo, planBindingRepo } from '../../repos/ontology/index.repo.ts';
+import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { recordQueryEvent, recordQueryEvents } from '../executor/events.service.ts';
 import { reportLineageWriteFailure, writeLineage, type LineageActor } from '../lineage/writer.service.ts';
-import { isRefusal, readerAccess, type ReaderAccess } from '../planner/access.service.ts';
+import { isRefusal, readerAccess, type PropertyAccess, type ReaderAccess, type TypeAccess } from '../planner/access.service.ts';
 import type { PlanCall } from '../planner/deps.service.ts';
 import { activeVersion, manifestOf } from '../planner/manifests.service.ts';
 import { pipelineDocument, type PipelineDocument } from '../../contracts/workspace/pipeline.contract.ts';
 import { localToday } from '../planner/period.service.ts';
 import {
+  appliedComparisons,
+  leftOut,
   CHAIN_INSTRUCTIONS, COMPUTE_CHOICE_INSTRUCTIONS, COMPUTE_INSTRUCTIONS, computationFrom, modelComputationSchema, type ModelComputation, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
@@ -86,12 +89,49 @@ export interface CompileDeps {
   keepPlans?: boolean;
 }
 
-const MODEL_OUTPUT = outputSpec('QueryPlan', modelOutputSchema);
+/**
+ * ENG-783: a plan's aggregate as the model must decide it, every time: required in what it is sent (null for none), so a
+ * plan that ranks or totals ("which depot has the most vehicles") is never written without the measures it sorts by. Gemini
+ * left the optional aggregate out of such plans, sorting by a count no aggregate defined. Silo's own check still takes a
+ * plan without one.
+ */
+function decidingAggregate<T extends { schema: Record<string, unknown> }>(spec: T): T {
+  const walk = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(walk);
+    if (node === null || typeof node !== 'object') return node;
+    const n = Object.fromEntries(Object.entries(node as Record<string, unknown>).map(([k, v]) => [k, walk(v)]));
+    const properties = n['properties'] as Record<string, unknown> | undefined;
+    if (properties !== undefined && properties['nodes'] !== undefined && properties['aggregate'] !== undefined) {
+      properties['aggregate'] = { anyOf: [properties['aggregate'], { type: 'null' }] };
+      n['required'] = [...new Set([...((n['required'] as string[] | undefined) ?? []), 'aggregate'])];
+    }
+    // A value worked out for the question names what each kind is worked out from, so none is written half (an
+    // arithmetic with one property under "to"): one shape per kind. Silo's own check still reads the looser forms.
+    const kinds = (properties?.['kind'] as { enum?: unknown } | undefined)?.enum;
+    if (properties !== undefined && Array.isArray(kinds) && kinds.includes('days_between') && kinds.includes('arithmetic')) {
+      const shape = (kind: string[], keep: string[], needs: string[]) => ({
+        type: 'object', additionalProperties: false, required: ['name', 'label', 'kind', ...needs],
+        properties: Object.fromEntries([
+          ...['name', 'label', 'node'].filter((k) => properties[k] !== undefined).map((k) => [k, properties[k]]),
+          ['kind', { type: 'string', enum: kind }], ...keep.filter((k) => properties[k] !== undefined).map((k) => [k, properties[k]]),
+        ]),
+      });
+      return { anyOf: [
+        shape(['days_between'], ['from', 'to'], ['from', 'to']), shape(['days_since'], ['from'], ['from']), shape(['days_until'], ['to'], ['to']),
+        shape(['arithmetic', 'compare'], ['a', 'op', 'b', 'number'], ['a', 'op']),
+      ] };
+    }
+    return n;
+  };
+  return { ...spec, schema: walk(spec.schema) as Record<string, unknown> };
+}
+
+const MODEL_OUTPUT = decidingAggregate(outputSpec('QueryPlan', modelOutputSchema));
 /** Where a change may be asked for (Ask, 42.9): a plan, or an intent. */
-const MODEL_OUTPUT_WITH_INTENT = outputSpec('QueryPlanOrIntent', modelOutputWithIntentSchema);
+const MODEL_OUTPUT_WITH_INTENT = decidingAggregate(outputSpec('QueryPlanOrIntent', modelOutputWithIntentSchema));
 /** Where a chain may be the answer too (Ask's harder question, 37.8). */
-const MODEL_OUTPUT_WITH_CHAIN = outputSpec('QueryPlanOrAnalysis', modelOutputWithChainSchema);
-const MODEL_OUTPUT_WITH_INTENT_AND_CHAIN = outputSpec('QueryPlanIntentOrAnalysis', modelOutputWithIntentAndChainSchema);
+const MODEL_OUTPUT_WITH_CHAIN = decidingAggregate(outputSpec('QueryPlanOrAnalysis', modelOutputWithChainSchema));
+const MODEL_OUTPUT_WITH_INTENT_AND_CHAIN = decidingAggregate(outputSpec('QueryPlanIntentOrAnalysis', modelOutputWithIntentAndChainSchema));
 /** D386: each of them with a reply in words besides, where the caller converses. */
 const withReply = (schema: { options: readonly z.ZodType[] }) => z.discriminatedUnion('outcome', [...schema.options, replyOutcome] as never);
 const REPLY_SCHEMAS = {
@@ -99,24 +139,40 @@ const REPLY_SCHEMAS = {
   both: withReply(modelOutputWithIntentAndChainSchema),
 };
 const REPLY_OUTPUTS = {
-  plain: outputSpec('QueryPlanOrReply', REPLY_SCHEMAS.plain), intent: outputSpec('QueryPlanIntentOrReply', REPLY_SCHEMAS.intent),
-  chain: outputSpec('QueryPlanAnalysisOrReply', REPLY_SCHEMAS.chain), both: outputSpec('QueryPlanIntentAnalysisOrReply', REPLY_SCHEMAS.both),
+  plain: decidingAggregate(outputSpec('QueryPlanOrReply', REPLY_SCHEMAS.plain)), intent: decidingAggregate(outputSpec('QueryPlanIntentOrReply', REPLY_SCHEMAS.intent)),
+  chain: decidingAggregate(outputSpec('QueryPlanAnalysisOrReply', REPLY_SCHEMAS.chain)), both: decidingAggregate(outputSpec('QueryPlanIntentAnalysisOrReply', REPLY_SCHEMAS.both)),
 };
 /** D419: where something Ask made is open, each of those with an edit besides, and a plan that may replace one of its answers. */
 const OPEN_SCHEMAS = {
   plain: withOpen(REPLY_SCHEMAS.plain), intent: withOpen(REPLY_SCHEMAS.intent), chain: withOpen(REPLY_SCHEMAS.chain), both: withOpen(REPLY_SCHEMAS.both),
 };
 const OPEN_OUTPUTS = {
-  plain: outputSpec('QueryPlanReplyOrEdit', OPEN_SCHEMAS.plain), intent: outputSpec('QueryPlanIntentReplyOrEdit', OPEN_SCHEMAS.intent),
-  chain: outputSpec('QueryPlanAnalysisReplyOrEdit', OPEN_SCHEMAS.chain), both: outputSpec('QueryPlanIntentAnalysisReplyOrEdit', OPEN_SCHEMAS.both),
+  plain: decidingAggregate(outputSpec('QueryPlanReplyOrEdit', OPEN_SCHEMAS.plain)), intent: decidingAggregate(outputSpec('QueryPlanIntentReplyOrEdit', OPEN_SCHEMAS.intent)),
+  chain: decidingAggregate(outputSpec('QueryPlanAnalysisReplyOrEdit', OPEN_SCHEMAS.chain)), both: decidingAggregate(outputSpec('QueryPlanIntentAnalysisReplyOrEdit', OPEN_SCHEMAS.both)),
 };
 /** D386: refusals of a model's plan for a name or shape it got wrong: it is told what and asked once more. */
+/**
+ * ENG-783: what to say to the model about a plan that did not hold together, in the terms of its own output: a measure it
+ * sorted by and never defined is named, with how such a question is aggregated ("which depot has the most vehicles").
+ */
+function correctionFor(reason: string, output: unknown): string {
+  const plan = (output as { plan?: { sort?: { measure?: string }[]; aggregate?: unknown; hops?: { to: number }[] } } | undefined)?.plan;
+  const missing = (plan?.sort ?? []).map((x) => x.measure).filter((m): m is string => m !== undefined);
+  if (plan !== undefined && /a measure sorts only with an aggregate/.test(reason) && missing.length > 0 && plan.aggregate === undefined) {
+    const linked = plan.hops?.[0]?.to;
+    return `the plan sorts by ${missing.join(', ')} but defines no aggregate: add an aggregate whose groupBy is what is ranked (its name, on node 0) and whose measures define ${missing.join(', ')} (as), such as a count${linked === undefined ? '' : ` on node ${linked} to count the linked records per group`}, then sort by that measure and limit for the top N`;
+  }
+  return reason;
+}
+
 const CORRECTABLE: ReadonlySet<string> = new Set([
   // D423: a metric named that the vocabulary does not list, or on a node of another type.
   'compile.metric_unknown', 'compile.metric_node',
   'compile.property_unknown', 'compile.unknown_property', 'compile.plan_invalid', 'compile.property_twice', 'compile.unknown_object_type',
   'compile.object_type_unknown', 'compile.link_type_unknown', 'compile.route_unknown', 'compile.period_field', 'compile.no_time_field',
   'compile.filter_value_missing', 'compile.interface_plan',
+  // ENG-783: a calculation the model left half-written.
+  'compile.calculation_incomplete',
   // D424: a link property named that the link does not hold on its route.
   'compile.link_property_unknown',
 ]);
@@ -342,6 +398,11 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     // D393: the person's pipelines, by name, where a change may be asked for.
     ...(intents && talk.pipelines !== undefined && talk.pipelines.length > 0 ? [{ title: 'Pipelines the person may run', text: talk.pipelines.join('\n') }] : []),
   ];
+  // ENG-783: what category columns hold, where their systems let Silo's AI read them (the planning-values carve-out).
+  const values = await heldValues(deps, ctx, access);
+  if (values.held.size > 0) {
+    await recordQueryEvent(deps.databases, ctx.request, ctx.correlationId, 'compile_values_shown', { columns: values.held.size, connections: values.from.length });
+  }
   // C.H.A.O.S (D441): which inferred links already stand as fact, so the model knows which are proven.
   const proven = await provenRoutes(deps, ctx, access);
   // CH-79: the routes proven end to end the reader may follow, so they are reused rather than found again.
@@ -352,7 +413,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     ...(effort === 'medium' ? {} : { effort }),
     vocabulary: {
       // The asker's own model is laid over access (compileQuestion): a question in their words means what they named.
-      ...modelVocabulary(access, columns, undefined, proven.proven, provenEndToEnd, proven.hierarchies, proven.meanings),
+      ...modelVocabulary(access, columns, undefined, proven.proven, provenEndToEnd, proven.hierarchies, proven.meanings, values.held),
       ...(documentation.length === 0 ? {} : { documentation }),
     },
     question,
@@ -365,6 +426,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     output: open !== undefined ? OPEN_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
       : talk.replies ? REPLY_OUTPUTS[chains ? (intents ? 'both' : 'chain') : intents ? 'intent' : 'plain']
       : chains ? (intents ? MODEL_OUTPUT_WITH_INTENT_AND_CHAIN : MODEL_OUTPUT_WITH_CHAIN) : intents ? MODEL_OUTPUT_WITH_INTENT : MODEL_OUTPUT,
+    ...(values.from.length === 0 ? {} : { recordValuesFrom: values.from.slice(0, 20) }),
   };
   // D413: a question asked on its own (no thread, no correction) is planned once for all it was shown: asked again, the
   // same plan, so the same answer. Best effort: a cache that cannot be read or written plans afresh.
@@ -839,10 +901,10 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   }
   // D386: a plan refused for a name or a shape the model got wrong is sent back once, saying what was refused (D399: to the
   // strongest model).
-  if ('refusal' in translated && CORRECTABLE.has(translated.refusal.code)) {
+  for (let round = 0; round < 1 && 'refusal' in translated && CORRECTABLE.has(translated.refusal.code); round++) {
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
-      translated.refusal.reason.slice(0, 600), strongestRole, false, effort);
+      correctionFor(translated.refusal.reason, output).slice(0, 600), strongestRole, false, effort);
     if (!isRefusal(again)) {
       if (again.outcome === 'reply') return replied(again.text);
       if (again.outcome === 'edit') return edited(again.ops);
@@ -868,6 +930,50 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       }
     }
   }
+  // ENG-783: a plan that leaves out what the question said (a number, a "never") goes back once to the strongest, saying
+  // what; a number still left out is refused, never answered as a different question.
+  if ('plan' in translated) {
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    const missing = leftOut(input.question, translated.plan, translated.parameters);
+    if (missing !== undefined) {
+      const what = [
+        missing.numbers.length > 0 ? `the plan does not use ${missing.numbers.join(', ')} from the question: use each as a filter's value, a calculation's number, a period's count or the limit` : null,
+        missing.negation ? 'the question asks for records with none (never, without, no): hop to the linked node and set excluded, or filter with ne or is_null' : null,
+        missing.unused.length > 0 ? `the plan works out ${missing.unused.join(', ')} and then does not use it: filter on it (eq true for a comparison, or gt a number), measure, group or sort by it` : null,
+        missing.share ? 'the question asks for a share or percentage: count the part with a measure whose where holds its condition, count the whole, and add a share of the part per the whole' : null,
+        missing.unasked.length > 0 ? `the plan works out ${missing.unasked.join(', ')}, a share the question does not ask for: answer what it asks (a value per record, such as quantity times unit price, is a calculation measured with sum)` : null,
+      ].filter((x): x is string => x !== null).join('; ');
+      const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+        what.slice(0, 600), strongestRole, false, effort);
+      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
+      const still = retried !== undefined && 'plan' in retried ? leftOut(input.question, retried.plan, retried.parameters) : missing;
+      // Numbers, a value worked out and a share are strict: a plan still without one answers another question. A negation
+      // may be said by a value ("unpaid"), so it is asked for once.
+      const strict = (x: typeof missing | undefined) => x !== undefined && (x.numbers.length > 0 || x.unused.length > 0 || x.share || x.unasked.length > 0);
+      await event('compile_corrected', { code: 'compile.condition_left_out', corrected: !strict(still) });
+      // The last resort for a comparison worked out and still unused: applied as it states (appliedComparisons).
+      const onlyUnused = (x: typeof missing | undefined) => x !== undefined && x.numbers.length === 0 && !x.share && !x.negation && x.unasked.length === 0 && x.unused.length > 0;
+      const fromRetry = retried !== undefined && 'plan' in retried && onlyUnused(still) ? appliedComparisons(retried.plan, retried.parameters) : undefined;
+      const fromFirst = fromRetry === undefined && onlyUnused(missing) ? appliedComparisons(translated.plan, translated.parameters) : undefined;
+      if (retried !== undefined && 'plan' in retried && !strict(still)) {
+        output = again as typeof output;
+        translated = retried;
+      } else if (fromRetry !== undefined && retried !== undefined && 'plan' in retried) {
+        await event('compile_corrected', { code: 'compile.comparison_applied', corrected: true });
+        output = again as typeof output;
+        translated = { ...retried, ...fromRetry };
+      } else if (fromFirst !== undefined) {
+        await event('compile_corrected', { code: 'compile.comparison_applied', corrected: true });
+        translated = { ...translated, ...fromFirst };
+      } else if (strict(missing)) {
+        const named = [...missing.numbers, ...missing.unused, ...(missing.share ? ['the share asked for'] : []), ...missing.unasked.map((x) => `only what was asked (not ${x})`)].join(', ');
+        return refused({
+          code: 'compile.condition_left_out', reason: `Silo could not apply ${named} from the question, so it gave no answer rather than one to a different question`,
+          remedy: 'ask it again with that condition said another way, or in two questions',
+        });
+      }
+    }
+  }
   // C.H.A.O.S (D441): the AI followed the map; each inferred link the plan crosses is tested now against its source
   // records. One that does not hold goes back to the model once, saying what was found, to try another route.
   if ('plan' in translated) {
@@ -889,6 +995,42 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     // A plan that follows a found link carries its definition, so the planner and executor follow the same link.
     const carried = carriedFound(translated.plan, access);
     if (carried !== undefined) translated = { ...translated, plan: { ...translated.plan, found: carried } };
+  }
+  // ENG-783: a value the question gave that no record holds ("Great Britain" where suppliers hold GB, "gloves" asked of a
+  // product's name where its category holds it) is found before the plan is kept: the plan is run (its answer then comes
+  // from the cache) and, where it matched nothing, the model is told once where the value is held and, only where the
+  // system lets Silo's AI read its text, the values the property holds. A value still unmatched is refused, never "none".
+  if ('plan' in translated && givesText(translated.plan, translated.parameters)) {
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    let probe = await execute(deps, ctx, translated.plan, translated.parameters, uuidv7(), 'authored', input.purposeSessionIds);
+    let unmatched = 'result' in probe ? probe.result.unmatched ?? [] : [];
+    // The same words as the system writes them ("in transit" kept as in_transit): asked again with its spelling, no model.
+    const respelt = unmatched.length > 0 && unmatched.every((u) => u.spelt !== undefined) ? respell(translated.parameters, unmatched) : undefined;
+    if (respelt !== undefined) {
+      const again = await execute(deps, ctx, translated.plan, respelt, uuidv7(), 'authored', input.purposeSessionIds);
+      if ('result' in again && (again.result.unmatched ?? []).length === 0) {
+        await event('compile_value_unmatched', { values: unmatched.length, respelt: true, corrected: true });
+        translated = { ...translated, parameters: respelt };
+        probe = again;
+        unmatched = [];
+      }
+    }
+    if (unmatched.length > 0) {
+      const hints = await valueHints(deps, ctx, unmatched);
+      const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+        hints.text, strongestRole, false, effort);
+      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
+      const rerun = retried !== undefined && 'plan' in retried && leftOut(input.question, retried.plan, retried.parameters) === undefined
+        ? await execute(deps, ctx, retried.plan, retried.parameters, uuidv7(), 'authored', input.purposeSessionIds) : undefined;
+      const matched = rerun !== undefined && 'result' in rerun && (rerun.result.unmatched ?? []).length === 0;
+      await event('compile_value_unmatched', { values: unmatched.length, held_elsewhere: unmatched.filter((u) => (u.heldIn ?? []).length > 0).length, values_shown: hints.shown, corrected: matched });
+      if (matched && retried !== undefined && 'plan' in retried) {
+        output = again as typeof output;
+        translated = retried;
+      } else {
+        return refused(unmatchedRefusal((probe as { result: z.output<typeof queryResult> }).result)!);
+      }
+    }
   }
   const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
   if ('refusal' in translated) return refused(translated.refusal);
@@ -1073,6 +1215,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   if (!input.execute) return { outcome: 'plan', planId, plan, parameters, compileClass, charge: charged, explanation, ...noted, ...narrowedTo, ...named };
   const ran = await execute(deps, ctx, plan, parameters, planId, 'authored', input.purposeSessionIds);
   if ('refusal' in ran) return refused(ran.refusal);
+  const unmatched = unmatchedRefusal(ran.result);
+  if (unmatched !== undefined) return refused(unmatched);
   return { outcome: 'answer', planId, plan, parameters, compileClass, charge: charged, result: ran.result, ...noted, ...narrowedTo, ...named };
 }
 
@@ -1157,6 +1301,137 @@ export async function compileStructured(deps: CompileDeps, ctx: HandlerContext, 
   return 'refusal' in ran ? { outcome: 'refusal', refusal: ran.refusal } : { outcome: 'answer', planId, result: ran.result };
 }
 
+/**
+ * ENG-783: no record holds a value the question gave (it holds "GB", the question said "Great Britain"): refused, so the
+ * answer is never a count of none. It names the property, never the value (a refusal names elements, never values).
+ */
+export function unmatchedRefusal(result: z.output<typeof queryResult>): Refusal | undefined {
+  const unmatched = result.unmatched ?? [];
+  if (unmatched.length === 0) return undefined;
+  const properties = [...new Set(unmatched.map((u) => u.property))];
+  return {
+    code: 'query.value_unmatched',
+    reason: `no record has the ${properties.join(' or ')} the question gave, so Silo gave no answer rather than a wrong one`,
+    remedy: 'ask with the value as the system writes it (a code or another word), or about another property',
+    element: { kind: 'property', name: properties[0]!.slice(0, 200) },
+  };
+}
+
+/** ENG-783: the most category columns read for one vocabulary, the most values each, and the reads at once. */
+const MAX_HELD_COLUMNS = 30;
+const MAX_HELD_VALUES = 25;
+const HELD_READS_AT_ONCE = 4;
+
+/**
+ * ENG-783, the planning-values case of 62.5's carve-out: the few values each category column holds, so the model writes
+ * a question's "waiting to be dispatched" as the system's new and picking, and "outside the UK" as not GB. A column is a
+ * category where its profile counts few distinct short values among more records, it is not the type's key or a link's
+ * field, and its system lets Silo's AI read its records. Read as the asker through the executor (their policies
+ * applied), kept an hour per person and ontology version; a column with a value shaped like personal data is never said.
+ */
+async function heldValues(deps: CompileDeps, ctx: HandlerContext, access: ReaderAccess): Promise<{ held: Map<string, string[]>; from: string[] }> {
+  const none = { held: new Map<string, string[]>(), from: [] };
+  const who = ctx.request.membershipId ?? ctx.request.servicePrincipalId;
+  const versionId = access.manifest.version.id;
+  if (who === undefined) return none;
+  const keyFields = new Set([...access.links.values()].flatMap((l) => l.routes.flatMap((r) => [
+    `${r.connectionId}/${r.sourceObject}/${r.foreignKeyField}`, `${r.referencedConnectionId ?? r.connectionId}/${r.referencedObject ?? ''}/${r.referencedField}`])));
+  const connections = [...new Set([...access.types.values()].flatMap((t) => [...t.properties.values()].flatMap((p) => p.property.mappings.map((m) => m.connectionId))))].slice(0, 50);
+  const { readable, profiles } = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const readable = new Set<string>();
+    const profiles = new Map<string, { rows: number; distinct: number | null; longest: number | null }>();
+    for (const id of connections) {
+      if ((await connectionRepo.findById(db, id))?.aiReadsText !== true) continue;
+      readable.add(id);
+      for (const f of await fieldProfileRepo.latestForConnection(db, id)) {
+        profiles.set(`${id}/${f.sourceObject}/${f.fieldPath}`, { rows: Number(f.rowCount), distinct: f.distinctCount === null ? null : Number(f.distinctCount), longest: f.maxLength });
+      }
+    }
+    return { readable, profiles };
+  }, { readOnly: true }).catch(() => ({ readable: new Set<string>(), profiles: new Map<string, { rows: number; distinct: number | null; longest: number | null }>() }));
+  if (readable.size === 0) return none;
+  const candidates: { key: string; type: TypeAccess; property: PropertyAccess; connectionId: string }[] = [];
+  for (const t of access.types.values()) {
+    for (const p of t.properties.values()) {
+      if (candidates.length >= MAX_HELD_COLUMNS) break;
+      if (p.effect !== 'allow' || p.property.dataType !== 'string' || p.property.computedFunctionVersionId !== null || p.property.mappings.length !== 1) continue;
+      // A title may itself be a category (an order with no name is titled by its status): the profile decides, not the role.
+      if (p.property.identityId === t.type.primaryKeyPropertyIdentityId) continue;
+      const m = p.property.mappings[0]!;
+      const where = `${m.connectionId}/${m.sourceObject}/${m.fieldPath}`;
+      const profile = profiles.get(where);
+      if (!readable.has(m.connectionId) || keyFields.has(where) || profile === undefined || profile.distinct === null) continue;
+      const category = profile.distinct >= 1 && profile.distinct <= MAX_HELD_VALUES && (profile.longest ?? 0) <= 80 && (profile.distinct < profile.rows || profile.rows <= 12);
+      if (category) candidates.push({ key: `${t.type.id}:${p.property.identityId}`, type: t, property: p, connectionId: m.connectionId });
+    }
+  }
+  if (candidates.length === 0) return none;
+  const cacheKey = compileValuesKeys.key(ctx.request.organisationId!, { membershipId: who, ontologyVersion: versionId });
+  const kept: Record<string, string[]> = { ...((await deps.data.read(compileValuesKeys, cacheKey).catch(() => undefined)) ?? {}) };
+  const missing = candidates.filter((c) => kept[c.key] === undefined);
+  for (let i = 0; i < missing.length; i += HELD_READS_AT_ONCE) {
+    await Promise.all(missing.slice(i, i + HELD_READS_AT_ONCE).map(async (c) => {
+      const plan = {
+        schemaVersion: '1', ontologyVersionId: versionId, nodes: [{ objectTypeId: c.type.type.id, filters: [] }], hops: [], select: [], sort: [], extract: [], distinct: [],
+        aggregate: { groupBy: [{ node: 0, property: c.property.property.identityId }], measures: [{ fn: 'count', node: 0, as: 'n' }], shares: [] }, limit: MAX_HELD_VALUES + 1,
+      } as unknown as QueryPlan;
+      const ran = await execute(deps, ctx, plan, {}, uuidv7(), 'structured').catch(() => undefined);
+      if (ran === undefined || !('result' in ran)) { kept[c.key] = []; return; }
+      const values = ran.result.page.groups.map((g) => g.key[c.property.property.apiName]).filter((v): v is string => typeof v === 'string' && v.trim() !== '' && v.length <= 80);
+      // More than a category holds, or anything shaped like personal data: never said.
+      kept[c.key] = ran.result.page.groups.length > MAX_HELD_VALUES || values.some((v) => findValuePatterns(v).length > 0) ? [] : [...new Set(values)].sort();
+    }));
+  }
+  if (missing.length > 0) await deps.data.put(compileValuesKeys, cacheKey, kept).catch(() => undefined);
+  const held = new Map(candidates.filter((c) => (kept[c.key] ?? []).length > 0).map((c) => [c.key, kept[c.key]!]));
+  const from = [...new Set(candidates.filter((c) => held.has(c.key)).map((c) => c.connectionId))];
+  return { held, from };
+}
+
+/** ENG-783: the plan's values with each unmatched one written as the system writes the same words; none where one is not found. */
+function respell(parameters: PlanParameters, unmatched: NonNullable<z.output<typeof queryResult>['unmatched']>): PlanParameters | undefined {
+  const out: Record<string, PlanParameters[string]> = { ...parameters };
+  for (const u of unmatched) {
+    const name = Object.keys(out).find((k) => out[k] === u.value || (Array.isArray(out[k]) && (out[k] as unknown[]).includes(u.value)));
+    if (name === undefined) return undefined;
+    const v = out[name];
+    out[name] = Array.isArray(v) ? (v as unknown[]).map((x) => (x === u.value ? u.spelt! : x)) as PlanParameters[string] : u.spelt!;
+  }
+  return out as PlanParameters;
+}
+
+/** ENG-783: whether a plan holds a value the question gave as text, in an equality or an exclusion (checked against the records). */
+function givesText(plan: QueryPlan, parameters: PlanParameters): boolean {
+  const text = (v: unknown) => typeof v === 'string' || (Array.isArray(v) && v.some((x) => typeof x === 'string'));
+  return plan.nodes.some((n) => n.filters.some((f) => (f.op === 'eq' || f.op === 'in' || f.op === 'ne') && f.value !== undefined && 'param' in f.value
+    && text(parameters[(f.value as { param: string }).param])));
+}
+
+/**
+ * ENG-783: what the model is told of a value no record holds: where it is held (properties' names) and, where its system
+ * lets Silo's AI read its records, that the vocabulary lists the property's values. Names only: never a record value.
+ */
+async function valueHints(deps: CompileDeps, ctx: HandlerContext, unmatched: NonNullable<z.output<typeof queryResult>['unmatched']>): Promise<{ text: string; shown: number }> {
+  const ids = [...new Set(unmatched.flatMap((u) => (u.connectionId === undefined || u.values === undefined ? [] : [u.connectionId])))];
+  const readable = ids.length === 0 ? new Set<string>() : await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const out = new Set<string>();
+    for (const id of ids) if ((await connectionRepo.findById(db, id))?.aiReadsText === true) out.add(id);
+    return out;
+  }, { readOnly: true });
+  let shown = 0;
+  const parts = unmatched.map((u) => {
+    const said = [`no record has "${u.value.slice(0, 100)}" in ${u.property}`];
+    if ((u.heldIn ?? []).length > 0) said.push(`${u.heldIn!.join(' or ')} holds it, so filter that property instead`);
+    // The values themselves reach the model only in the vocabulary, under the planning-values carve-out (heldValues).
+    if (u.values !== undefined && u.connectionId !== undefined && readable.has(u.connectionId)) {
+      shown += 1;
+      said.push(`the vocabulary lists the values ${u.property} holds (held): use the one the question means`);
+    }
+    return said.join('; ');
+  });
+  return { text: `${parts.join('. ')}. Plan again with the value as the system writes it, or say it cannot be answered`.slice(0, 1_500), shown };
+}
+
 /** A stored plan run with its bound values, under the caller's access now. Never metered. */
 export async function runCompiled(deps: CompileDeps, ctx: HandlerContext, planId: string, input: z.output<typeof runCompiledPlan.body>)
   : Promise<z.output<typeof runCompiledPlan.response>> {
@@ -1174,7 +1449,10 @@ export async function runCompiled(deps: CompileDeps, ctx: HandlerContext, planId
   const parameters = await boundParameters(deps, ctx, planId, input.bindingId);
   if (isRefusal(parameters)) return { outcome: 'refusal', refusal: parameters };
   const ran = await execute(deps, ctx, stored.plan, parameters, planId, input.trigger, input.purposeSessionIds);
-  return 'refusal' in ran ? { outcome: 'refusal', refusal: ran.refusal } : { outcome: 'answer', result: ran.result };
+  if ('refusal' in ran) return { outcome: 'refusal', refusal: ran.refusal };
+  // A question's own run (Ask plans, then runs): a value it gave that nothing holds is said, as when compile runs it.
+  const unmatched = input.trigger === 'authored' ? unmatchedRefusal(ran.result) : undefined;
+  return unmatched === undefined ? { outcome: 'answer', result: ran.result } : { outcome: 'refusal', refusal: unmatched };
 }
 
 /** D405: what a type holding money is, by its name: what people spend. */

@@ -262,7 +262,9 @@ function codeOf(error: unknown): string {
 }
 
 function invalid(error: unknown, stage: 'parse' | 'type'): AppError {
-  return new AppError('validation', `the CEL expression does not ${stage === 'parse' ? 'parse' : 'type check'}`, {
+  // ENG-783: what is wrong, by the library's code (unknown_variable, no_matching_overload), so whoever writes it again knows.
+  const code = codeOf(error);
+  return new AppError('validation', `the CEL expression does not ${stage === 'parse' ? 'parse' : 'type check'}${code === 'error' ? '' : ` (${code.replaceAll('_', ' ')})`}`, {
     code: 'expression.invalid', details: { language: 'cel', stage, reason: codeOf(error) },
   });
 }

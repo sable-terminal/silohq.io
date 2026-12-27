@@ -1767,3 +1767,64 @@ From the walk of 27 December 2026 (ENG-774): five people of one organisation (a 
 - A question's plan may work out its own figures (days between dates, days since or until one, arithmetic, comparisons) per object and filter or sort on them. They are marked as the question's own (`origin: 'question'`) and never become the organisation's.
 - How an answer was worked out shows the values the person gave, to them alone (`readAskTurnValues`).
 - A refusal says what to do in words, never the planner's internals.
+
+## Ask and the mapping proved on systems Silo had never seen (ENG-783, 2026-12-27)
+
+Tommy asked for Ask and the mapping to be proved reliable on clean systems and databases, and fixed until they are. The proof ran on three invented companies on the local Silo:
+- Harlow Freight: three REST systems.
+- Ashby Medical Supplies: a PostgreSQL database through a real Silo Agent.
+- Kestrel Building Services: a PostgreSQL database in its own schema, with timestamps, a site's parent site, a key not named for its table and a two-column key.
+
+Each company has questions written in a person's words, with true answers from the data. Questions written after the fixes, and never used to make one, test that they generalise. What changed:
+
+**An answer is never "none" for a value nothing holds.**
+- A question giving a value that no record holds is refused (`query.value_unmatched`, Ask's `no_match`), rather than answered with a count of none. "Suppliers in Great Britain" where the records hold GB is one such question.
+- So is a question excluding a value nothing holds ("outside the UK"), which would exclude nothing.
+- The refusal names the property, never the value.
+
+**Compile checks a question's text values before keeping its plan.**
+- The plan is run, and its answer then comes from the result cache.
+- Where a value matches nothing, the model is told once where the value is held instead ("gloves" asked of a product's name, which its category holds: property names only), and plans again.
+- The same words written another way ("in transit" where the system keeps `in_transit`) are asked again as the system writes them, with no model involved, so the filter still goes to the system.
+- A value still unmatched is refused.
+- The executor's `unmatched` says, for each value, how the property itself writes the same words, the type's other text properties holding it, and the property's values where it holds few (at most 40, which the asker may read).
+
+**62.5's carve-out gains a third case: planning values (request type `planning_values`).**
+- A question's vocabulary may list a few of the values a category column holds (`held`). Examples: a status's new, picking and dispatched; a country's GB and FR. The model can then write "waiting to be dispatched" or "outside the UK" as the system writes them.
+- A column qualifies only where all of these hold:
+  - its profile counts at most 25 distinct values, none longer than 80 characters, among more records;
+  - it is not the type's key or a link's field;
+  - its system lets Silo's AI read its records (`connect.connections.ai_reads_text`).
+- The values are read as the asker, through the executor, so their policies apply.
+- A column holding anything shaped like personal data is never listed.
+- Values are kept an hour per person and ontology version.
+- The model gateway refuses a vocabulary holding values that names no system they come from (`recordValuesFrom`), or names one whose super admin switched Silo's AI reading its records off. It records each such call as `planning_values`. Compile records `compile_values_shown` with counts, never the values.
+- **For Tommy to confirm.** This extends the 1 December decision (record text to the AI, on by default per connection) from reading values to planning with them. With the switch off, only names reach the model, as before.
+
+**Plans hold together more often.**
+- A value worked out for the question goes on the node whose type holds what it is worked out from, when the model names none or the wrong one.
+- A comparison worked out and still unused after a correction is applied as the condition it states, on the one node of its type.
+- A hop to a node the plan did not list adds the link's other end.
+- A calculation missing an input is corrected in the terms of the model's own output.
+- A count over nothing is 0, never an empty answer.
+
+**A link from a type to itself is followed either way.** For example, a site and its parent site.
+- A plan's hop may say `along`: forward by the link's forward name (a campus to the sites under it), or reverse by its reverse name (a site to the one it belongs to).
+- Before, every such hop went from the record holding the key to the one it named, so "sites under Northgate Campus" could not be asked.
+
+**Databases.**
+- A table keyed by several columns is identified by all of them: `row_key`, a SQL field worked out from its columns once read (manifest `key`), never pushed down. Before, it was identified by its first column alone, which merged a visit's part lines into one.
+- A database's own catalogue (`pg_catalog`, `information_schema` and the like, by engine) is neither offered nor said as left out.
+- A connection still declaring the catalogue views is never confirmed or made live (`connection.tables_unread`): its tables are read first.
+- PostgreSQL's statements for a read-only login add REFERENCES, without which it hides a table's keys from the login.
+- Types made from a database's tables are named in sentence case without underscores ("Purchase order").
+
+**Computations.** A computation's expression that does not check says why ("unknown variable"), so whoever writes it again knows.
+
+**Connections stay in their makers' teams (ENG-777 with ENG-762).** Since joining by a team's invitation gives Member organisation-wide, the permission to add connections is held everywhere. A connection named for a team is therefore made only in a team the page would offer: any team for a super admin, one of their own for anyone else.
+
+## A pilot paid by card can buy tokens (ENG-784, 2026-12-27)
+
+- A self-serve pilot's checkout keeps the card on its customer for later charges made without them (`setup_future_usage`).
+- Tokens bought, and an auto top-up, are charged to the live subscription's customer, else to the customer of a pilot running now that was paid by card. A pilot paid by invoice has no one to charge, and the refusal says to choose a plan or a pilot paid by card.
+- A one-off charge pays with the customer's default for invoices, else the card kept on them. A subscription's card is attached to its customer but is not the customer's default, so this holds for subscriptions too. A customer with neither is refused before any invoice is made.

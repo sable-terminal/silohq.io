@@ -127,7 +127,10 @@ export const runOutcome = z.discriminatedUnion('outcome', [
   }),
   z.object({
     outcome: z.literal('refused'),
-    reason: z.enum(['bound_exceeded', 'capability_missing', 'unsupported', 'invalid_manifest', 'unavailable']),
+    /** no_match (ENG-783): a question's own run only, when no record holds a value it gave; never a saved view's. */
+    reason: z.enum(['bound_exceeded', 'capability_missing', 'unsupported', 'invalid_manifest', 'unavailable', 'no_match']),
+    /** For no_match: the property no record holds the question's value in (its name, never the value). */
+    unmatchedProperty: z.string().max(200).optional(),
     /** For invalid_manifest: the ontology version since which the plan no longer validates. */
     invalidSinceVersionId: z.uuid().nullable(),
     /** An analysis (37.8): the step it stopped at; the steps before it remain valid and viewable. */

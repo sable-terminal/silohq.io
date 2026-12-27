@@ -35,7 +35,8 @@ export interface ModelCall {
     | 'record_extraction'
     | 'record_embedding'
     | 'result_narrative'
-    | 'field_naming';
+    | 'field_naming'
+    | 'planning_values';
   model: string;
   modelRoute: string;
   /**
@@ -97,7 +98,8 @@ export interface NewModelCall {
     | 'record_extraction'
     | 'record_embedding'
     | 'result_narrative'
-    | 'field_naming';
+    | 'field_naming'
+    | 'planning_values';
   model: string;
   modelRoute: string;
   inputTokens: number;

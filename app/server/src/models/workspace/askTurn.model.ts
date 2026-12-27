@@ -33,6 +33,7 @@ export interface AskTurn {
     | 'model_unavailable'
     | 'source_unavailable'
     | 'computation_failed'
+    | 'no_match'
     | null;
   /**
    * Record value (ENG-625): AES-256-GCM under the organisation data key, as the question. Never
@@ -74,6 +75,7 @@ export interface NewAskTurn {
     | 'model_unavailable'
     | 'source_unavailable'
     | 'computation_failed'
+    | 'no_match'
     | null;
   computation?: Buffer | null;
   clarificationOptions?: JsonValue | null;

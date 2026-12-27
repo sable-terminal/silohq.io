@@ -1315,17 +1315,19 @@ export class Run {
       this.population[0] = await this.extractValues(nodes[0]!, this.population[0]);
     }
     // A filtered linked node narrows its parent to the objects that reach it, deepest first.
+    // ENG-783: an excluded node narrows its parent the other way: to the objects that reach none of it.
     const narrows = nodes.map((n) => n.restricted);
     for (const hop of [...hops].sort((a, b) => b.index - a.index)) {
       if (narrows[hop.to]) narrows[hop.from] = true;
     }
     for (const hop of [...hops].sort((a, b) => b.index - a.index)) {
       const alive = new Set(this.population[hop.to]!.map((o) => o.id));
+      const excluded = nodes[hop.to]?.excluded === true;
       this.population[hop.from] = this.population[hop.from]!.filter((o) => {
         const mine = this.links.get(o.id);
         const linked = (mine?.get(hop.index) ?? []).filter((t) => alive.has(t.id));
-        mine?.set(hop.index, linked);
-        return !narrows[hop.to] || linked.length > 0;
+        mine?.set(hop.index, excluded ? [] : linked);
+        return excluded ? linked.length === 0 : !narrows[hop.to] || linked.length > 0;
       });
     }
     // One thing recorded more than once counted once: of the root's objects naming the same thing, the first (by
@@ -1538,6 +1540,8 @@ export class Run {
       bucket.roots.push(o);
       buckets.set(id, bucket);
     }
+    // ENG-783: measured over nothing, ungrouped, is one answer (a count of 0), never no answer at all.
+    if (keyProps.length === 0 && buckets.size === 0 && this.excludedByDispute === 0) buckets.set('[]', { key: {}, roots: [] });
     return [...buckets.values()].map(({ key, roots }) => {
       const measures: Record<string, number | null> = {};
       const excluded: Record<string, number> = {};
@@ -1610,6 +1614,72 @@ export class Run {
     });
   }
 
+  /**
+   * ENG-783: of the text values the question compared with equality (a name, a category, a code as written), those no record
+   * of their type holds at all, each read on its own (the system's filter, or within the bounds), with its property's name.
+   */
+  /**
+   * ENG-783: the text values a question gave that no record of its type holds, each with what would let it be asked
+   * again: the type's other text properties holding it (names only), and, where the property holds few values, those
+   * values (the asker may read them; compile passes them to Silo's AI only where the system lets it read its text).
+   */
+  /** Whether a node excludes a text value (ne) the question gave. */
+  excludesText(): boolean {
+    return this.program.nodes.some((n) => n.hidden !== true && n.excluded !== true
+      && n.filters.some((f) => f.op === 'ne' && f.property.property.dataType === 'string'));
+  }
+
+  async unmatchedValues(exclusionsOnly = false): Promise<Unmatched[]> {
+    const out: Unmatched[] = [];
+    for (const node of this.program.nodes) {
+      if (node.hidden === true || node.excluded === true || node.sources.length !== 1) continue;
+      const step = node.sources[0]!;
+      const fieldOf = (p: PropertyAccess) => p.property.mappings.find((m) => m.connectionId === step.source.connectionId && m.sourceObject === step.source.sourceObject)?.fieldPath;
+      const texts = (v: unknown): string[] | undefined => {
+        const list = Array.isArray(v) ? v : [v];
+        return list.length > 0 && list.every((x) => typeof x === 'string') ? list as string[] : undefined;
+      };
+      // The type's text properties the asker may read in full, read once for every value checked.
+      const readable = [...node.access.properties.values()].filter((p) => p.effect === 'allow' && p.property.dataType === 'string' && fieldOf(p) !== undefined).slice(0, 20);
+      let rows: Row[] | undefined | null = null;
+      const all = async () => (rows === null
+        ? (rows = await this.readStep({ ...step, native: [], fields: [...new Set([step.source.identifierFieldPath, ...readable.map((p) => fieldOf(p)!)])] }, undefined).catch(() => undefined))
+        : rows);
+      const hinted = async (property: PropertyAccess | undefined, field: string, value: string): Promise<Unmatched> => {
+        const read = await all();
+        const named = property?.property.displayName ?? field;
+        if (read === undefined) return { property: named, value, connectionId: step.source.connectionId };
+        const heldIn = readable.filter((p) => fieldOf(p) !== field && read.some((r) => sameWords(String(r[fieldOf(p)!] ?? ''), value))).map((p) => p.property.displayName);
+        // The same words as the property itself writes them ("in transit" kept as in_transit), for compile to ask again with.
+        const spelt = read.map((r) => r[field]).find((x): x is string => typeof x === 'string' && x !== value && sameWords(x, value));
+        const held = property?.effect === 'allow' ? [...new Set(read.map((r) => r[field]).filter((x): x is string => typeof x === 'string' && x.length > 0))] : [];
+        const values = held.length > 0 && held.length <= MAX_UNMATCHED_VALUES && held.every((x) => x.length <= 80) ? held.sort() : undefined;
+        return { property: named, value, connectionId: step.source.connectionId, ...(spelt === undefined ? {} : { spelt }),
+          ...(heldIn.length === 0 ? {} : { heldIn: heldIn.slice(0, 5) }), ...(values === undefined ? {} : { values }) };
+      };
+      for (const f of exclusionsOnly ? [] : step.native) {
+        const values = (f.op === 'eq' || f.op === 'in') ? texts((f as { value?: unknown }).value) : undefined;
+        if (values === undefined) continue;
+        const found = await this.readStep({ ...step, native: [] }, f).catch(() => undefined);
+        if (found !== undefined && found.length === 0) {
+          const property = [...node.access.properties.values()].find((p) => fieldOf(p) === f.field);
+          out.push(await hinted(property, f.field, values[0]!));
+        }
+      }
+      for (const f of node.filters) {
+        const ops = exclusionsOnly ? ['ne'] : ['eq', 'in', 'ne'];
+        const values = ops.includes(f.op) && f.property.property.dataType === 'string' ? texts(f.value) : undefined;
+        const field = fieldOf(f.property);
+        if (values === undefined || field === undefined) continue;
+        const read = await this.readStep({ ...step, native: [], fields: [...new Set([step.source.identifierFieldPath, field])] }, undefined).catch(() => undefined);
+        // A value excluded is checked one by one: excluding a value nothing holds excludes nothing.
+        const unheld = read === undefined ? [] : values.filter((v) => !read.some((r) => String(r[field] ?? '') === v));
+        if (f.op === 'eq' || f.op === 'in' ? unheld.length === values.length : unheld.length > 0) out.push(await hinted(f.property, field, unheld[0] ?? values[0]!));
+      }
+    }
+    return out;
+  }
+
   build(queryId: string, planHash: string): { header: Omit<QueryResult, 'page' | 'cached'>; items: (ResultObject | ResultGroup)[] } {
     const { plan, nodes } = this.program;
     const root = nodes[0]!.access;
@@ -1622,6 +1692,24 @@ export class Run {
     if (plan.aggregate !== undefined) {
       kind = 'groups';
       let groups = this.groups();
+      // ENG-783: only the groups whose measures meet the plan's conditions (a number given, or the group's own key value).
+      const having = this.program.having ?? [];
+      if (having.length > 0) {
+        groups = groups.filter((g) => having.every((h) => {
+          const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : undefined);
+          const measured = num(g.measures[h.measure]);
+          const against = h.value ?? (h.key === undefined ? undefined : num(g.key[h.key]));
+          if (measured === undefined || against === undefined) return false;
+          switch (h.op) {
+            case 'gt': return measured > against;
+            case 'gte': return measured >= against;
+            case 'lt': return measured < against;
+            case 'lte': return measured <= against;
+            case 'eq': return measured === against;
+            case 'ne': return measured !== against;
+          }
+        }));
+      }
       const keyType = (property: string) => root.properties.get(property)!.property;
       groups = orderBy(groups, plan.sort.map((s) => s.property !== undefined
         ? { get: (g: ResultGroup) => ({ value: g.key[keyType(s.property!).apiName] ?? null, undecided: false }), type: keyType(s.property).dataType, desc: s.direction === 'desc' }
@@ -1986,6 +2074,12 @@ export async function runPlan(deps: ExecutorDeps, call: PlanCall & { signal: Abo
         });
       }
       built = run.build(queryId, planHash);
+      // ENG-783: an empty answer to a question naming a value no record holds says so, never "none"; so does one excluding
+      // a value no record holds (ne), which excluded nothing.
+      if (built.header.population === 0 || run.excludesText()) {
+        const unmatched = await run.unmatchedValues(built.header.population !== 0);
+        if (unmatched.length > 0) built = { ...built, header: { ...built.header, unmatched } };
+      }
       // D388: a property that points at another object is shown by that object's title, read as the asker.
       if (input.names !== false) {
         await nameReferences(program.manifest, program.nodes.map((n) => n.access.type.id), built.header, built.items, async ({ plan, parameters, references }) => {
@@ -2038,4 +2132,14 @@ export async function readPage(deps: ExecutorDeps, call: PlanCall, queryId: stri
     objects: read.header.kind === 'objects' ? read.items as ResultObject[] : [],
     groups: read.header.kind === 'groups' ? read.items as ResultGroup[] : [],
   };
+}
+
+/** ENG-783: the most values of a property an unmatched value is answered with; more, and only where it is held is said. */
+const MAX_UNMATCHED_VALUES = 40;
+type Unmatched = NonNullable<QueryResult['unmatched']>[number];
+/** The same words, whatever their case, separators or a plural's s ("gloves", "Gloves", "glove"). */
+export function sameWords(a: string, b: string): boolean {
+  const w = (x: string) => x.toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const x = w(a); const y = w(b);
+  return x.length > 0 && (x === y || `${x}s` === y || x === `${y}s` || `${x}es` === y || x === `${y}es`);
 }

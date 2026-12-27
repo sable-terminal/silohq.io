@@ -83,7 +83,9 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
   /** ENG-641: proven routes between records of the same kind, measured as hierarchies, by route id. */
   hierarchies: ReadonlyMap<string, { levels: number; deeper: boolean; cycles: number }> = new Map(),
   /** Stage 6 (ENG-642): what each inferred route means on the map, by route id; the rest are read from their names. */
-  meanings: ReadonlyMap<string, LinkMeaningView> = new Map()): z.input<typeof vocabulary> {
+  meanings: ReadonlyMap<string, LinkMeaningView> = new Map(),
+  /** ENG-783: a category column's values, by `${type id}:${property identity id}` (the planning-values carve-out). */
+  held: ReadonlyMap<string, readonly string[]> = new Map()): z.input<typeof vocabulary> {
   const types = [...access.types.values()];
   const nameOf = new Map(types.map((t) => [t.type.id, t.type.apiName]));
   return {
@@ -99,7 +101,12 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         // CH-79: routes proven end to end from these, so a question needing them reuses the route rather than finding it.
         const routes = chains.get(t.type.id) ?? [];
         const proven = routes.length === 0 ? '' : ` Routes Silo has proven from these, each record still checked: ${routes.join('; ')}.`;
-        return describe(`${theirData}${said}${t.type.displayName}`, t.type.description === null && proven === '' ? t.type.description : `${t.type.description ?? ''}${proven}`.trim());
+        // ENG-783: the usual date, so "in 2026" with no date named is on it ("spend in 2026": when ordered, not when received).
+        const usual = t.type.timeFields.find((f) => f.isDefault && t.properties.has(f.propertyIdentityId));
+        const dated = usual === undefined || t.type.timeFields.length < 2 ? ''
+          : ` Their usual date is ${t.properties.get(usual.propertyIdentityId)!.property.apiName}: a period the question puts on them without naming a date is on it.`;
+        const told = `${proven}${dated}`;
+        return describe(`${theirData}${said}${t.type.displayName}`, t.type.description === null && told === '' ? t.type.description : `${t.type.description ?? ''}${told}`.trim());
       })(),
       properties: [...t.properties.values()].map((p) => ({
         name: p.property.apiName, type: p.property.dataType,
@@ -130,8 +137,14 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
           const values = [...new Set(p.property.mappings.flatMap((m) => Object.values(m.valueMap ?? {})))].filter((v) => v.length > 0 && v.length <= 200).slice(0, 50);
           return values.length === 0 ? {} : { values };
         })(),
+        // ENG-783: what a category column's records hold, where its system lets Silo's AI read them.
+        ...(() => {
+          const values = held.get(`${t.type.id}:${p.property.identityId}`) ?? [];
+          return values.length === 0 ? {} : { held: [...values] };
+        })(),
       })),
-      timeFields: t.type.timeFields.filter((f) => t.properties.has(f.propertyIdentityId))
+      // The usual date first (ENG-783).
+      timeFields: [...t.type.timeFields].sort((a, b) => Number(b.isDefault) - Number(a.isDefault)).filter((f) => t.properties.has(f.propertyIdentityId))
         .map((f) => t.properties.get(f.propertyIdentityId)!.property.apiName),
     })),
     linkTypes: [...access.links.values()].flatMap((l: LinkAccess) => {
@@ -149,8 +162,18 @@ export function modelVocabulary(access: ReaderAccess, columns: ColumnAliases = n
         const said = routeMeaning(access, l, r, meanings.get(r.id));
         return said === undefined ? '' : ` ${said}.`;
       };
+      // ENG-783: a link from a type to itself says which way each name goes, so a hop's along can choose.
+      const self = (() => {
+        if (l.link.fromTypeId !== l.link.toTypeId) return '';
+        const t = access.types.get(l.link.fromTypeId)?.type;
+        const one = t?.displayName.toLowerCase() ?? 'record';
+        const many = t?.pluralName.toLowerCase() ?? 'records';
+        const key = l.routes[0]?.foreignKeyField.replace(/_+/g, ' ') ?? 'key';
+        return ` (joins ${one} to ${one}, by ${key}. A hop along forward goes from a ${one} to the ${many} whose ${key} is it ("${l.link.forwardName}": the ${many} under or belonging to it). `
+          + `A hop along reverse goes from a ${one} to the ${one} its own ${key} names ("${l.link.reverseName}": the one it is under))`;
+      })();
       const base = { name: l.link.apiName, from: nameOf.get(l.link.fromTypeId)!, to: nameOf.get(l.link.toTypeId)!,
-        description: `${said}${l.link.forwardName} / ${l.link.reverseName}`.slice(0, 2_000) };
+        description: `${said}${l.link.forwardName} / ${l.link.reverseName}${self}`.slice(0, 2_000) };
       // ENG-641: records of the same kind within each other: a question follows one level per hop, as deep as it says.
       const hierarchy = (r: (typeof l.routes)[number]) => {
         const h = hierarchies.get(r.id);

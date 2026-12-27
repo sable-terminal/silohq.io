@@ -232,4 +232,24 @@ describe('the connector from what the database declares (ENG-768, pure)', () => 
     assert.deepEqual(out.leftOut, [{ table: 'sales.notes', why: 'no_key' }]);
     assert.deepEqual(out.objects.map((o) => o['relationships']), [[]], 'no link to a table left out');
   });
+
+  test('a table keyed by several columns is identified by all of them, never its first alone (ENG-783)', () => {
+    const field = (name: string) => ({ name, path: name, type: 'string' as const, nullable: false, format: null, confidence: 1, evidence: { sampled: 0, present: 0, nulls: 0, distinct: 0, types: {} } });
+    const out = tablesOf([{ name: 'visit_part', object: 'catalogue_columns', recordsPath: null, table: { schema: 'fieldops', table: 'visit_part' }, sampled: 0, paging: [], declared: [],
+      typeMismatches: 0, identifier: { fields: ['visit_ref', 'part_no'], confidence: 1, evidence: { unique: 0, nonNull: 0 } }, fields: [field('visit_ref'), field('part_no'), field('row_key')], relationships: [] }] as never);
+    const o = out.objects[0]!;
+    assert.deepEqual(o['identifier'], ['row_key_2'], 'named apart from a column of that name');
+    assert.deepEqual((o['fields'] as { name: string; key?: string[] }[]).find((f) => f.name === 'row_key_2')?.key, ['visit_ref', 'part_no']);
+  });
+
+  test('the database\'s own catalogue is neither kept nor said as left out (ENG-783)', () => {
+    const field = (name: string) => ({ name, path: name, type: 'string' as const, nullable: true, format: null, confidence: 1, evidence: { sampled: 0, present: 0, nulls: 0, distinct: 0, types: {} } });
+    const table = (schema: string, name: string, keyed: boolean) => ({ name: `${schema}_${name}`, object: 'catalogue_columns', recordsPath: null, table: { schema, table: name }, sampled: 0, paging: [],
+      declared: [], typeMismatches: 0, identifier: keyed ? { fields: ['id'], confidence: 1, evidence: { unique: 0, nonNull: 0 } } : null, fields: [field('id')], relationships: [] });
+    const out = tablesOf([table('public', 'orders', true), table('pg_catalog', 'pg_class', false), table('INFORMATION_SCHEMA', 'tables', false)] as never,
+      ['pg_catalog', 'information_schema']);
+    assert.deepEqual(out.objects.map((o) => o['label']), ['orders']);
+    assert.deepEqual(out.leftOut, []);
+    assert.deepEqual(out.schemas, ['public']);
+  });
 });

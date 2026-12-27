@@ -25,7 +25,9 @@ type Engine = 'postgres' | 'mysql' | 'sqlserver' | 'oracle';
 /** Each engine's name, its usual port, and a read-only login a database administrator can make for Silo. */
 export const ENGINES: Record<Engine, { label: string; port: number; login: string }> = {
   postgres: { label: 'PostgreSQL', port: 5432,
-    login: 'CREATE ROLE silo_reader LOGIN PASSWORD \'…\';\nGRANT USAGE ON SCHEMA public TO silo_reader;\nGRANT SELECT ON ALL TABLES IN SCHEMA public TO silo_reader;' },
+    // ENG-783: PostgreSQL shows a login a table's keys only where it holds more than SELECT on it; REFERENCES shows them and
+    // changes nothing.
+    login: 'CREATE ROLE silo_reader LOGIN PASSWORD \'…\';\nGRANT USAGE ON SCHEMA public TO silo_reader;\nGRANT SELECT, REFERENCES ON ALL TABLES IN SCHEMA public TO silo_reader;' },
   mysql: { label: 'MySQL or MariaDB', port: 3306,
     login: 'CREATE USER \'silo_reader\'@\'%\' IDENTIFIED BY \'…\';\nGRANT SELECT, SHOW VIEW ON your_database.* TO \'silo_reader\'@\'%\';' },
   sqlserver: { label: 'SQL Server', port: 1433,

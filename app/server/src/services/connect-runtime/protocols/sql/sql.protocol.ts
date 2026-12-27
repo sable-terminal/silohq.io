@@ -106,12 +106,21 @@ export const sqlEngine: ProtocolEngine = {
     const measures = new Map<string, FieldType | 'json'>((native.aggregate?.measures ?? []).map((m) => [m.as,
       m.fn === 'count' ? 'integer' as const : m.fn === 'sum' || m.fn === 'avg' ? 'number' as const : types.get(m.field!) ?? 'json']));
     if (window !== undefined) measures.set(window.as, 'number');
+    const keyed = fields.filter((f) => f.key !== undefined);
     return rows.map((source): Row => {
       const row: Row = {};
       for (const name of columns) {
         const value = source[name];
         // A database may return a count or sum as text (a numeric beyond a double); coerce reads it.
         row[name] = coerce(value, measures.get(name) ?? types.get(name) ?? 'json', ctx.stats);
+      }
+      // ENG-783: a key of several columns, its columns' values joined; none where any of them is empty.
+      if (native.aggregate === null) {
+        for (const f of keyed) {
+          const parts = f.key!.map((k) => source[k]);
+          row[f.name] = parts.some((x) => x === null || x === undefined) ? null
+            : parts.reduce<string>((key, x, i) => `${i === 0 ? '' : `${key}|`}${x instanceof Date ? x.toISOString() : String(x)}`, '');
+        }
       }
       return row;
     });

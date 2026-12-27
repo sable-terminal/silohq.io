@@ -62,6 +62,8 @@ const REFUSALS: Record<string, string> = {
   model_unavailable: 'Silo\'s AI model could not be reached, so nothing was asked of it.',
   source_unavailable: 'A system it reads could not be read just now, so there is no answer yet: ask again in a moment. Its connection\'s Health tab says more.',
   computation_failed: 'Silo could not work that out, so it shows no answer.',
+  // ENG-783: a value the question gave that no record holds.
+  no_match: 'No record holds a value in the question as it was written, so Silo gave no answer rather than a wrong one.',
 };
 
 /** Every tool Ask knows, worded: a new one cannot be left out. */

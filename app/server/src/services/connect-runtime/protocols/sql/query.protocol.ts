@@ -168,8 +168,12 @@ export function selectStatement(dialect: Dialect, object: ManifestObject, native
   const column = (name: string): SqlFragment => {
     const field = byName.get(name);
     if (field === undefined) throw new AppError('validation', 'the step names a field the object does not have', { code: 'step.field_unknown', details: { field: name } });
+    if (field.key !== undefined) throw new AppError('integrity', 'a key of several columns is worked out once read, never in the database', { code: 'step.key_native' });
     return sql`${ident(field.column ?? field.name)}`;
   };
+  // ENG-783: a key of several columns is read as its columns, and worked out from them (sql.protocol.ts).
+  const read = [...new Map([...fields.filter((f) => f.key === undefined), ...fields.flatMap((f) => (f.key ?? []).map((k) => byName.get(k)!))]
+    .filter((f) => f !== undefined).map((f) => [f.name, f])).values()];
 
   const table = source.schema === undefined ? ident(source.table) : ident(source.schema, source.table);
   // A table that refuses an unfiltered scan is read from the start of time on its partition column.
@@ -212,7 +216,7 @@ export function selectStatement(dialect: Dialect, object: ManifestObject, native
       : sql`${keyword(m.fn)}(${column(m.field)}) as ${ident(m.as)}`));
     selected = sql.join([...groups, ...measures], sql`, `);
   } else {
-    selected = sql.join(fields.map((f) => sql`${selectColumn(dialect, column(f.name), f)} as ${ident(f.name)}`), sql`, `);
+    selected = sql.join(read.map((f) => sql`${selectColumn(dialect, column(f.name), f)} as ${ident(f.name)}`), sql`, `);
   }
   let statement = where(sql`select ${selected} from ${table}`);
   if (native.aggregate !== null && native.aggregate.groupBy.length > 0) {

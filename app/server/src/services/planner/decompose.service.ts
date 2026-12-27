@@ -70,6 +70,10 @@ export interface NodeFilter {
   period?: boolean;
 }
 
+/** Words, as a person or a system may write them: a phrase of letters only (a value with digits is an identifier, kept exact). */
+const WORDS = /^\p{L}+(?:[\s_-]+\p{L}+){0,5}$/u;
+
+
 export interface SourceStep {
   node: number;
   source: ContributingObjectView;
@@ -97,6 +101,8 @@ export interface NodeProgram {
   text?: { words: string[]; properties: string[] } | undefined;
   /** Added to read a computed property's linked objects (21.11): never shown, never narrowing. */
   hidden?: boolean | undefined;
+  /** ENG-783: the parent keeps only objects linked to none of this node's (that pass its filters and period). */
+  excluded?: boolean | undefined;
   /** For each link a computed property of this node reads: the hidden hop that reads it. */
   linkedHops?: Map<string, number> | undefined;
   /**
@@ -368,6 +374,8 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
   if (hop.from !== 0 || hop.to !== 1 || hop.junction !== undefined || hop.route.id !== defaultRoute || (hop.linkWhere ?? []).length > 0
     || hop.keyTransform !== undefined || hop.extraKeys !== undefined || hop.asOf !== undefined) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
+  // A node that narrows by being reached, or by not being reached (ENG-783), is the engine's to apply.
+  if (plan.nodes[1]?.required === true || plan.nodes[1]?.excluded === true) return undefined;
   return { hop, target: nodes[1]! };
 }
 
@@ -479,6 +487,8 @@ export interface Program {
   leadPaths?: number[][] | undefined;
   /** D415: each measure's condition, by its place in the aggregate (absent where it has none). */
   measureWhere?: (NodeFilter[] | undefined)[] | undefined;
+  /** ENG-783: the conditions a group's measures meet, each with its number or the grouped property's name. */
+  having?: { measure: string; op: 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'ne'; value?: number; key?: string }[] | undefined;
 }
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -716,6 +726,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   const nodeFilters: NodeFilter[][] = plan.nodes.map(() => []);
   /** D415: each measure's condition, by its place in the aggregate. */
   const measureWhere: NodeFilter[][] = [];
+  const having: NonNullable<Program['having']> = [];
   const periods: PeriodResolution[] = [];
   const defaults: Program['defaults'] = { timeFields: [], routes: [] };
 
@@ -815,6 +826,20 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       }
       reads[0]!.add(p.property.identityId);
     }
+    // ENG-783: a condition on a group's measure, with a number given or a property grouped by.
+    for (const h of plan.aggregate.having ?? []) {
+      if (h.value !== undefined) {
+        const given = parameters[h.value.param];
+        if (typeof given !== 'number' || !Number.isFinite(given)) {
+          return refuse('plan.parameter_missing', `the plan's value ${h.value.param} for ${h.measure} is not a number`, { element: { kind: 'parameter', name: h.value.param } });
+        }
+        having.push({ measure: h.measure, op: h.op, value: given });
+      } else {
+        const p = propertyOf(0, h.key!, 'computed');
+        if (isRefusal(p)) return p;
+        having.push({ measure: h.measure, op: h.op, key: p.property.apiName });
+      }
+    }
     for (const [index, m] of plan.aggregate.measures.entries()) {
       // D415: a measure's condition is a filter on its own node, typed and checked as a node's filters are.
       for (const f of m.where ?? []) {
@@ -856,7 +881,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   }
 
   // A hop's program: the right ends, and the key on each side.
-  const planHop = async (index: number, from: number, to: number, link: LinkAccess, route: LinkRouteView): Promise<HopProgram | Refusal> => {
+  const planHop = async (index: number, from: number, to: number, link: LinkAccess, route: LinkRouteView, along?: 'forward' | 'reverse'): Promise<HopProgram | Refusal> => {
     const fromType = nodeTypes[from]!.type;
     const toType = nodeTypes[to]!.type;
     const forward = fromType.id === link.link.fromTypeId && toType.id === link.link.toTypeId;
@@ -869,8 +894,9 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     }
     const inConnection = (t: typeof fromType) => t.contributingObjects.filter((c) => c.connectionId === route.connectionId);
     const holdsKey = (t: typeof fromType) => inConnection(t).find((c) => c.sourceObject === route.sourceObject);
-    // The foreign key lives in the route's source object; for a self link, on the far (many) side going forward.
-    const fkOnFrom = fromType.id === toType.id ? reverse : holdsKey(fromType) !== undefined;
+    // The foreign key lives in the route's source object; for a self link, on the far (many) side going forward, so the
+    // hop's way (ENG-783) says which end it starts from: forward from the record named, reverse (as before) from the one naming.
+    const fkOnFrom = fromType.id === toType.id ? along !== 'forward' && reverse : holdsKey(fromType) !== undefined;
     const fkType = fkOnFrom ? fromType : toType;
     const refType = fkOnFrom ? toType : fromType;
     const fkSource = holdsKey(fkType);
@@ -927,7 +953,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
         element: { kind: 'route', id: hop.routeId, name: link.link.apiName },
       });
     }
-    const planned = await planHop(index, hop.from, hop.to, link, route);
+    const planned = await planHop(index, hop.from, hop.to, link, route, hop.along);
     if (isRefusal(planned)) return planned;
     // D424: the link's own properties on this route, and any conditions on them, typed as a property's filter is.
     const linkProperties = (link.link.properties ?? []).flatMap((p) => {
@@ -1098,10 +1124,11 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     nodes.push({
       node: i, access: type, mode, sources, filters, period: periods.find((p) => p.node === i),
       // D424: a hop with conditions on the link's own properties narrows its from side as a filter on this node would.
-      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
+      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || plan.nodes[i]?.excluded === true || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
         || (i === 0 && words !== undefined), reads: needed,
       ...(i === 0 && words !== undefined ? { text: { words, properties: textProperties } } : {}),
       ...(i >= planNodeCount ? { hidden: true } : {}), ...(linkedHops.has(i) ? { linkedHops: linkedHops.get(i) } : {}),
+      ...(plan.nodes[i]?.excluded === true ? { excluded: true } : {}),
     });
   }
 
@@ -1126,7 +1153,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     };
     // Every filtered node's path, the deepest first: the first leads; the others are the executor's further ways, tried
     // in turn where a way carries more keys than a hop may (two filtered branches: the bolt, or the builds in October).
-    const paths = nodes.filter((n) => n.node !== 0 && n.hidden !== true && nodeFilters[n.node]!.length > 0)
+    // An excluded node never leads: the parents linked to none of it would never be read.
+    const paths = nodes.filter((n) => n.node !== 0 && n.hidden !== true && n.excluded !== true && nodeFilters[n.node]!.length > 0)
       .map((n) => pathTo(n.node))
       .filter((path): path is HopProgram[] => path !== undefined && path.every((h) => h.junction === undefined && nodes[h.from]!.mode === 'single_source' && nodes[h.to]!.mode === 'single_source'))
       .sort((a, b) => b.length - a.length);
@@ -1216,6 +1244,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     plan, parameters, manifest, access, nodes, hops, periods, asOf, history, calendar, defaults, aggregatePushdown, warehouseAggregate,
     ...(leadPaths === undefined ? {} : { leadPaths }),
     ...(measureWhere.length === 0 ? {} : { measureWhere }),
+    ...(having.length === 0 ? {} : { having }),
     bounds: {
       rowsPerSource: deps.bounds.maxRowsPerSourceStep,
       keysPerHop: Math.min(deps.bounds.fanOutPerHop, 10_000),

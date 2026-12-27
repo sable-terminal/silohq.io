@@ -69,7 +69,7 @@ const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $
 const title = (name: string): string => words(name).replace(/\b\w/g, (c) => c.toUpperCase());
 /** ENG-779: a type's name in one case whatever its source wrote ("Work Order" beside "Purchase order"): sentence case, acronyms kept. */
 const ACRONYMS = /^(id|po|sku|vat|url|api|uk|us|eu|crm|erp|hr|it|kpi|sla|rma|gl|ap|ar)$/i;
-const sentence = (name: string): string => name.split(' ').map((w, i) => (ACRONYMS.test(w) || (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w.toUpperCase()
+const sentence = (name: string): string => name.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').map((w, i) => (ACRONYMS.test(w) || (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w.toUpperCase()
   : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
 /**
  * Words whose plural is not made with -s (7 Dec 2026: a system's "people" became the type People, linked as "has peoples";
