@@ -92,3 +92,20 @@ describe('a link\'s meaning', () => {
     assert.equal(valueNotKey({ object: 'parts', field: 'drawing', declaredKey: false, dataType: undefined, money: false }), undefined, 'untyped: left to the values');
   });
 });
+
+describe('a meaning read by Silo\'s AI (ENG-788)', () => {
+  const ai = { role: 'approver', reasons: 'An approver of an order is a person on the staff.' };
+  test('settles a field named for a role, its values having held, and says so', () => {
+    const m = meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], null, ai);
+    assert.deepEqual([m.authority, m.role, m.established, m.reasons], ['ai', 'approver', true, ai.reasons]);
+  });
+  test('never stands above a person, documentation, a declaration or the field\'s own name', () => {
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', true, 'signs it off', [], null, ai).authority, 'person');
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false, null, [], 'The approving employee', ai).authority, 'documented');
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'declared_key', false, null, [], null, ai).authority, 'declared');
+    assert.equal(meaningOf(ends('batches', 'part_no', 'parts', 'part_number'), 'value_overlap', false, null, [], null, ai).authority, 'names');
+  });
+  test('without it, a field named for a role still waits for a person', () => {
+    assert.equal(meaningOf(ends('orders', 'approved_by', 'people', 'employee_id'), 'value_overlap', false).established, false);
+  });
+});

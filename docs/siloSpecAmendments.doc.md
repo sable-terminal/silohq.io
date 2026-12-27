@@ -1861,3 +1861,12 @@ Tommy, 27 December: "i think we should auto select models based on task complexi
   | Model cost for the 64 | £0.69 | £1.05 |
 
   32 questions went to the strongest route first, and 2 were sent on. Faster, same accuracy, about 0.6p a question more.
+
+## A link's meaning read by Silo's AI, put right in one press (ENG-788, 2026-12-27)
+
+Tommy, 27 December, on letting Silo's AI read what a link's field name means: "okay but we need to let a user fix it if its wrong make the fix easy and not treat it as 100% unchangable fact". This amends his 19 December rule for C.H.A.O.S ("AI interpreting a field name is not evidence by itself"): the values must still hold first, and the reading is never the only evidence.
+
+- **What is read.** Links whose values hold (validated) and whose meaning nothing else establishes. After each background pass, Silo's AI is asked, on the harder-questions route (`compile_advanced`, now callable by the ontology service), what each such field name means in its kind of record: whether it holds that kind of record, the role, why, and whether it is sure. Names and kinds of record only are sent, never a value.
+- **Only a sure reading is used.** Sure: the name has no other sensible reading in that kind of record. Read surely, the link's meaning is established with authority `ai` (after declared, a person, documentation and the name itself). Otherwise it waits for a person, the AI's reading shown with the question.
+- **Put right in one press.** "What Silo understands" lists what the AI read and used under "Read by Silo's AI", with Right (confirmed in the person's name) and Wrong (rejected, no longer used, not read again). An answer using such a link says so in its lineage. Each reading is evidence of kind `ai` (the `relationship_evidence` kind check gains `ai`) and audited (`relationship_meaning_read`).
+- **Measured on 27 December** (100 synthetic systems, 185 true joins, six planted traps): proven with no person's word 159 of 185 (85.9%, from 62.2%), 44 of them on the AI's reading; no wrong link used as fact; 185 of 185 after 22 answers in 8 questions. Using every reading, not only sure ones, proved 181 but used one trap as fact, so it was not kept. Recorded in `docs/siloChaos.doc.md`, stage 18.

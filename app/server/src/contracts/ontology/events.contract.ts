@@ -20,5 +20,7 @@ export const ONTOLOGY_EVENTS = [
   'object_set_saved', 'object_set_shared', 'object_set_deleted',
   // The relationship map (C.H.A.O.S, D441, CH-95): a test against the source records, and a person's decision.
   'relationship_tested', 'relationship_confirmed', 'relationship_rejected', 'relationship_disputed', 'relationship_undone', 'relationship_standing_answer_made', 'relationship_standing_answer_used', 'relationship_standing_answer_withdrawn', 'relationship_source_changed', 'relationship_written_joins_recorded',
+  // ENG-788: Silo's AI read what fields named for a role name (names and counts, never values).
+  'relationship_meaning_read',
 ] as const;
 export type OntologyEventName = (typeof ONTOLOGY_EVENTS)[number];

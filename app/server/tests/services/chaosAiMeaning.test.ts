@@ -1,0 +1,222 @@
+// ENG-788: what a link's field name means, read by Silo's AI, and put right by a person in one press.
+//
+// A people system, a buying system, a front desk and an estates register. Every reference's values are a person's key,
+// so every link holds; only the names say what they mean. The background tests prove the values, then Silo's AI is
+// asked what each name means, sent the names only (never a value). A stand-in model answers as a careful reader would:
+// approved_by surely names the person who approved, raised_by perhaps (not sure), and a visitor's badge_no does not
+// name a person. Only a sure reading is used as fact; the rest wait for a person, with the reading shown. What the AI
+// read is listed for anyone who may confirm the model to say Right or Wrong; Wrong stops the links being used.
+
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, describe, test } from 'node:test';
+import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
+import { answerRelationshipQuestion, listRelationshipQuestions, listRelationships, type PatternView } from '../../src/contracts/ontology/relationshipMap.contract.ts';
+import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
+import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
+import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
+import { createOntologyService } from '../../src/routes/ontology/index.route.ts';
+import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
+import { inTx, uuidv7 } from '../db/harness.helper.ts';
+import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
+import { asSchemaSays } from './modelReply.helper.ts';
+
+const pad = (n: number, w: number) => String(n).padStart(w, '0');
+const person = (i: number) => `E${pad(i, 6)}`;
+const PEOPLE = Array.from({ length: 300 }, (_, i) => ({ employee_id: person(i + 1), full_name: `Person ${i + 1}` }));
+const ORDERS = Array.from({ length: 400 }, (_, i) => ({ order_no: `PO-${pad(i + 1, 5)}`, raised_by: person(((i * 7) % 300) + 1), approved_by: person(((i * 13) % 40) + 1) }));
+// Visitors' badges are numbered from one, like staff: a coincidence the values cannot tell from a link.
+const VISITORS = Array.from({ length: 200 }, (_, i) => ({ visit_no: `V-${pad(i + 1, 5)}`, badge_no: person((i % 80) + 1) }));
+const ASSETS = Array.from({ length: 90 }, (_, i) => ({ asset_tag: `A-${pad(i + 1, 5)}`, owner: person(((i * 11) % 300) + 1) }));
+
+/** How the stand-in reads each name: as a careful reader would, from the name and the kind of record holding it. */
+const READINGS: Record<string, { names: boolean; sure: boolean; role: string; reasons: string }> = {
+  approved_by: { names: true, sure: true, role: 'approver', reasons: 'approved_by names the person who approved the order.' },
+  raised_by: { names: true, sure: false, role: 'requester', reasons: 'Raised by is usually a person, but could be a system or a team.' },
+  badge_no: { names: false, sure: false, role: 'visitor badge', reasons: 'A visitor\'s badge number is the badge given to the visitor, not a member of staff.' },
+  owner: { names: true, sure: true, role: 'owner', reasons: 'An asset\'s owner is the person responsible for it.' },
+};
+
+let api: Server;
+let modelServer: Server;
+let dir: string;
+let cell: ConnectCell;
+let gateway: ServiceClient;
+let root: Signed;
+const modelRequests: string[] = [];
+const keyed = (who: Signed) => ({ ...cell.as(who), idempotencyKey: uuidv7() });
+const rest = (p: string) => ({ kind: 'rest', request: { method: 'GET', path: p, query: {} }, records: { jsonata: '$' } });
+const field = (name: string) => ({ name, type: 'string', nullable: false });
+
+async function connect(slug: string, objects: unknown[]): Promise<string> {
+  const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+  await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+    schemaVersion: '1', identity: { name: slug, provider: 'Example', version: '1.0.0' },
+    transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}/${slug}` }, protocol: { kind: 'rest' }, params: [],
+    auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] }, objects,
+  }) } }, keyed(root));
+  let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: slug, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+  await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+  for (const move of ['probe', 'confirm', 'activate'] as const) {
+    if (move === 'confirm') await cell.passConformance(connection.id);
+    connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+  }
+  assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root))).outcome, 'applied');
+  return connection.id;
+}
+
+const patterns = async (): Promise<PatternView[]> => (await gateway.call(listRelationships, { query: { limit: 500 } }, cell.as(root))).patterns;
+const patternOf = async (holderField: string) => (await patterns()).find((p) => p.holder.field === holderField)!;
+const asked = async () => gateway.call(listRelationshipQuestions, {}, cell.as(root));
+type Asked = Awaited<ReturnType<typeof asked>>;
+const namedIn = (groups: Asked['read'], name: string) => groups.flatMap((g) => g.names).find((n) => n.name === name);
+
+/** Waits for the background tests, then the AI's reading, to have reached every name. */
+async function settled(): Promise<void> {
+  const until = Date.now() + 90_000;
+  for (;;) {
+    const r = await asked();
+    const all = [...r.questions, ...r.read].flatMap((g) => g.names);
+    if (Object.keys(READINGS).every((name) => all.find((n) => n.name === name)?.ai !== undefined)) return;
+    if (Date.now() > until) assert.fail(`the AI's readings did not arrive: ${JSON.stringify(all.map((n) => [n.name, n.ai]))}`);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+before(async () => {
+  api = createServer((req, res) => {
+    res.setHeader('content-type', 'application/json');
+    if (req.headers.authorization !== 'Bearer tok_valid') { res.statusCode = 401; res.end('{}'); return; }
+    const rows = ({ '/people/employees': PEOPLE, '/buying/orders': ORDERS, '/front/visitors': VISITORS, '/estates/assets': ASSETS } as Record<string, unknown>)[req.url!.split('?')[0]!];
+    if (rows === undefined) { res.statusCode = 404; res.end('{}'); return; }
+    res.end(JSON.stringify(rows));
+  });
+  await new Promise<void>((resolve) => api.listen(0, '127.0.0.1', resolve));
+  // The stand-in model: reads the numbered names it is sent and judges each as READINGS says.
+  modelServer = createServer((req, res) => {
+    const chunks: Buffer[] = [];
+    req.on('data', (c: Buffer) => chunks.push(c));
+    req.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      modelRequests.push(text);
+      const judgements = [...JSON.parse(text).messages.map((m: { content: unknown }) => (typeof m.content === 'string' ? m.content : JSON.stringify(m.content))).join('\n')
+        .matchAll(/(\d+)\. a field named \\?"([a-z_]+)\\?"/g)].map((m) => ({ index: Number(m[1]), ...(READINGS[m[2]!] ?? { names: false, sure: false, role: 'unknown', reasons: 'Not known.' }) }));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(asSchemaSays({ judgements })) }, finish_reason: 'stop' }],
+        usage: { prompt_tokens: 100, completion_tokens: 40 },
+      }));
+    });
+  });
+  await new Promise<void>((resolve) => modelServer.listen(0, '127.0.0.1', resolve));
+  dir = mkdtempSync(path.join(tmpdir(), 'silo-ai-meaning-'));
+  const tokenFile = path.join(dir, 'token');
+  writeFileSync(tokenFile, 'model-token\n');
+  const routesFile = path.join(dir, 'routes.json');
+  writeFileSync(routesFile, JSON.stringify([{
+    role: 'compile_advanced', provider: 'self_hosted', endpoint: `http://127.0.0.1:${(modelServer.address() as AddressInfo).port}`, model: 'open-weights-test',
+    region: 'uk-lon-1', zeroRetention: true, auth: { kind: 'bearer_file', file: tokenFile }, maxOutputTokens: 4096,
+  }]));
+  cell = await createConnectCell();
+  await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
+  await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
+  // The model gateway before the ontology: a service learns the addresses of those started before it.
+  await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile });
+  await cell.start(createOntologyService(), 'ontology', 'test_app');
+  gateway = cell.client('gateway');
+  root = await cell.signIn('root@acme.example');
+  await connect('people', [{ name: 'employees', identifier: ['employee_id'], source: rest('/employees'), fields: [field('employee_id'), field('full_name')] }]);
+  await connect('buying', [{ name: 'orders', identifier: ['order_no'], source: rest('/orders'), fields: [field('order_no'), field('raised_by'), field('approved_by')] }]);
+  await connect('front', [{ name: 'visitors', identifier: ['visit_no'], source: rest('/visitors'), fields: [field('visit_no'), field('badge_no')] }]);
+  await connect('estates', [{ name: 'assets', identifier: ['asset_tag'], source: rest('/assets'), fields: [field('asset_tag'), field('owner')] }]);
+  await settled();
+});
+
+after(async () => {
+  await cell?.close();
+  await new Promise<void>((resolve) => api?.close(() => resolve()));
+  await new Promise<void>((resolve) => modelServer?.close(() => resolve()));
+  if (dir !== undefined) rmSync(dir, { recursive: true, force: true });
+});
+
+describe('what a link\'s name means, read by Silo\'s AI (ENG-788)', () => {
+  test('a reading the AI is sure of is used as fact, its authority the AI, and listed for a person to check', async () => {
+    const approved = await patternOf('approved_by');
+    assert.equal(approved.state, 'validated');
+    assert.equal(approved.meaning.authority, 'ai');
+    assert.equal(approved.meaning.established, true);
+    assert.equal(approved.meaning.role, 'approver');
+    const { read, questions } = await asked();
+    const listed = namedIn(read, 'approved_by');
+    assert.ok(listed !== undefined, 'approved_by is listed under what Silo\'s AI read');
+    assert.deepEqual({ names: listed.ai?.names, sure: listed.ai?.sure, role: listed.ai?.role }, { names: true, sure: true, role: 'approver' });
+    assert.equal(namedIn(questions, 'approved_by'), undefined, 'and is not asked about');
+    assert.equal((await patternOf('owner')).meaning.authority, 'ai');
+  });
+
+  test('a reading the AI is not sure of, and one it reads as not naming the record, wait for a person, the reading shown', async () => {
+    const { questions, read } = await asked();
+    for (const name of ['raised_by', 'badge_no']) {
+      const p = await patternOf(name);
+      assert.equal(p.meaning.established, false, `${name} is not used as fact`);
+      assert.notEqual(p.meaning.authority, 'ai');
+      assert.equal(namedIn(read, name), undefined);
+    }
+    assert.deepEqual(namedIn(questions, 'raised_by')?.ai, { names: true, sure: false, role: READINGS['raised_by']!.role, reasons: READINGS['raised_by']!.reasons });
+    assert.equal(namedIn(questions, 'badge_no')?.ai?.names, false);
+  });
+
+  test('the model is sent the names and kinds of record only: never a value', () => {
+    assert.ok(modelRequests.length >= 1);
+    const sent = modelRequests.join('\n');
+    assert.match(sent, /approved_by/);
+    for (const value of [person(1), person(13), 'PO-00001', 'V-00001', 'A-00001', 'Person 1']) assert.ok(!sent.includes(value), `${value} was not sent`);
+  });
+
+  test('each reading is recorded as evidence and audited', async () => {
+    const approved = await patternOf('approved_by');
+    const evidence = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      `select kind, outcome, method, statement from ontology.relationship_evidence where pattern_id = $1 and kind = 'ai'`, [approved.id])).rows);
+    assert.equal(evidence.length, 1);
+    assert.equal(evidence[0]!.outcome, 'supports');
+    assert.equal(evidence[0]!.method, 'ai_meaning');
+    const raised = await patternOf('raised_by');
+    const unsure = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      `select outcome from ontology.relationship_evidence where pattern_id = $1 and kind = 'ai'`, [raised.id])).rows);
+    assert.deepEqual(unsure.map((e) => e.outcome), ['insufficient']);
+    const audited = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      `select count(*)::int as n from platform.outbox where organisation_id = $1 and event = 'audit_event' and payload->>'event' = 'relationship_meaning_read'`, [cell.org])).rows[0]!.n as number);
+    assert.ok(audited >= 1);
+  });
+
+  test('a person says a reading is wrong in one press: its links are no longer used, and it is not read again', async () => {
+    const { read } = await asked();
+    const group = read.find((g) => g.names.some((n) => n.name === 'approved_by'))!;
+    const named = group.names.find((n) => n.name === 'approved_by')!;
+    const r = await gateway.call(answerRelationshipQuestion, { body: { target: group.target, name: named.name, answer: 'no', patternIds: named.links.map((l) => l.patternId) } }, keyed(root));
+    assert.equal(r.decided, named.links.length);
+    const p = await patternOf('approved_by');
+    assert.equal(p.state, 'rejected');
+    assert.equal(p.meaning.established, false);
+    assert.equal(namedIn((await asked()).read, 'approved_by'), undefined);
+  });
+
+  test('a person says a reading is right: the link is confirmed in their name, with the AI\'s role', async () => {
+    const { read } = await asked();
+    const group = read.find((g) => g.names.some((n) => n.name === 'owner'))!;
+    const named = group.names.find((n) => n.name === 'owner')!;
+    await gateway.call(answerRelationshipQuestion, {
+      body: { target: group.target, name: named.name, answer: 'yes', meaning: named.ai!.role, patternIds: named.links.map((l) => l.patternId) },
+    }, keyed(root));
+    const p = await patternOf('owner');
+    assert.equal(p.state, 'confirmed');
+    assert.equal(p.meaning.authority, 'person');
+    assert.equal(p.meaning.role, 'owner');
+  });
+});

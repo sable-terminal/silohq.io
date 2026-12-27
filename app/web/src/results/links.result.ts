@@ -19,7 +19,9 @@ export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names
         : hop.confirmed === true ? 'found from the values and confirmed by a person' : 'declared by the system or a person';
       // Stage 6 (ENG-642): what it means, and the time it was followed at (unknown history said, never guessed).
       const meaning = hop.meaning === undefined ? '' : hop.meaning.words !== null ? `. In a person's words, ${hop.meaning.words}`
-        : hop.meaning.authority === 'names' ? `. It is the ${hop.meaning.role}, as the field's name says` : '';
+        : hop.meaning.authority === 'names' ? `. It is the ${hop.meaning.role}, as the field's name says`
+          // ENG-788: never fixed fact: whoever may confirm the model can say it is wrong, and answers stop using it.
+          : hop.meaning.authority === 'ai' ? `. Silo's AI read it as the ${hop.meaning.role}; if that is wrong, say so under Questions about links and answers stop using it` : '';
       const at = hop.asOf === undefined ? '' : `. Followed at each record's ${hop.asOf.field}, to the record in effect then`
         + (hop.asOf.unknown === 0 ? '' : `; for ${hop.asOf.unknown} ${hop.asOf.unknown === 1 ? 'record' : 'records'} none was in effect then, so that is unknown and nothing is shown`);
       const now = hop.changedSince === undefined || hop.changedSince.changed === 0 ? ''

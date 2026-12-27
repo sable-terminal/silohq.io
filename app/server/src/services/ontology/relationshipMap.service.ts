@@ -10,7 +10,7 @@
 //   inferred before C.H.A.O.S held as Inferred until tested (D441).
 // - Every change writes its evidence and its history (CH-76). Counts and words, never a value.
 
-import type { z } from 'zod';
+import { z } from 'zod';
 import {
   type ChainView, type LinkMeaningView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
   type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
@@ -26,6 +26,7 @@ import type { KeyTransform } from '../../utils/keyFormat.util.ts';
 import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { MAX_CHANGED_LINKS, relationshipsChanged as pipelineRelationshipsChanged } from '../../contracts/workspace/pipeline.contract.ts';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import {
   contributingObjectRepo, fieldProfileRepo, ontologyBranchRepo, ontologyDependencyRepo, relationshipChainRepo, relationshipEvidenceRepo, relationshipPatternEventRepo,
   relationshipPatternRepo, standingNameAnswerRepo,
@@ -420,6 +421,7 @@ async function meaningTest(deps: OntologyDeps, ctx: Context, patternId: string, 
     const detail = m.authority === 'declared' ? 'declared by the source, or by a person through the ontology'
       : m.authority === 'person' ? `confirmed by a person${m.words === null ? '' : `: ${m.words.slice(0, 100)}`}`
         : m.authority === 'documented' ? `documented: ${(m.documented ?? '').slice(0, 200)}`
+        : m.authority === 'ai' ? `read by Silo's AI as ${m.role} (${(m.reasons ?? '').slice(0, 160)}); a person may say it is wrong`
         : m.says === 'replacement' ? `${holder} is named for a ${target} replacing another`
           : m.says === 'target' ? `${holder} is named for the ${target} it refers to`
             : `${holder} is named "${m.role}": nothing says what it names is a ${target}`;
@@ -635,6 +637,17 @@ const documentedOf = (meaning: unknown): string | null => {
   return typeof documented === 'string' && documented.trim() !== '' ? documented.trim() : null;
 };
 
+/**
+ * ENG-788: what Silo's AI read a field named for a role to name, where it said the field names the record its values match.
+ * Not once a person rejected the link: their word is final until they undo it.
+ */
+const aiOf = (meaning: unknown, state: string): { role: string; reasons: string } | null => {
+  const ai = ((meaning ?? {}) as { ai?: { names?: unknown; sure?: unknown; role?: unknown; reasons?: unknown } }).ai;
+  // Only a sure reading settles it; an unsure one is shown to the person asked, never used as fact.
+  if (state === 'rejected' || ai === undefined || ai.names !== true || ai.sure !== true || typeof ai.role !== 'string' || typeof ai.reasons !== 'string') return null;
+  return { role: ai.role, reasons: ai.reasons };
+};
+
 /** A person's own words for a link, where they gave them when confirming it (stage 6). */
 const wordsOf = (meaning: unknown): string | null => {
   const words = ((meaning ?? {}) as { words?: unknown }).words;
@@ -650,7 +663,7 @@ export function patternMeaning(p: RelationshipPattern): LinkMeaningView {
   return meaningOf({
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
-  }, p.origin, p.state === 'confirmed' && p.confirmedAt !== null, wordsOf(p.meaning), extra, documentedOf(p.meaning));
+  }, p.origin, p.state === 'confirmed' && p.confirmedAt !== null, wordsOf(p.meaning), extra, documentedOf(p.meaning), aiOf(p.meaning, p.state));
 }
 
 /** Why a link whose values hold is not used: its name says it is something else, and nothing says that is the record it matches. */
@@ -838,6 +851,11 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
       if (done > 0) await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
       // D-53: links now waiting on a person's word that an answer standing for later systems covers, decided under it.
       const answered = done > 0 ? await applyStandingAnswers(deps, ctx, connectionId) : 0;
+      // ENG-788: and what is still waiting, read by Silo's AI (a person may say it is wrong at any time), whether these tests
+      // proved it or a task did.
+      await readLinkMeanings(deps, ctx).catch((error: unknown) => deps.logger.warn('Silo\'s AI could not read what links mean', {
+        event: 'ontology.meaning_unread', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+      }));
       return { connectionId, tested: done, answered };
     },
   };
@@ -1019,8 +1037,17 @@ export async function decideRelationship(deps: OntologyDeps, ctx: Context, patte
 const rank = (n: { wantedAt: string | null; needed: boolean }) => (n.wantedAt !== null ? 0 : n.needed ? 1 : 2);
 
 /** A link whose values hold and whose meaning only a person can give: found, tested, not stale, named for a role. */
-const waitsOnMeaning = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
+export const waitsOnMeaning = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
   && p.origin !== 'person_declared' && !patternMeaning(p).established;
+/** ENG-788: a link whose values hold and whose meaning Silo's AI read, used now until a person says right or wrong. */
+export const readByAi = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
+  && p.origin !== 'person_declared' && patternMeaning(p).authority === 'ai';
+/** ENG-788: what Silo's AI read a pattern's field to mean, as asked (whether it names the record, and why), or null. */
+export const aiReadOf = (meaning: unknown): { names: boolean; sure: boolean; role: string; reasons: string } | null => {
+  const ai = ((meaning ?? {}) as { ai?: { names?: unknown; sure?: unknown; role?: unknown; reasons?: unknown } }).ai;
+  return ai !== undefined && typeof ai.names === 'boolean' && typeof ai.role === 'string' && typeof ai.reasons === 'string'
+    ? { names: ai.names, sure: ai.sure === true, role: ai.role, reasons: ai.reasons } : null;
+};
 /** The most links looked at for questions, at once. */
 const QUESTION_LINKS = 5_000;
 
@@ -1031,38 +1058,42 @@ const QUESTION_LINKS = 5_000;
 export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context): Promise<z.output<typeof listQuestionsContract.response>> {
   await demand(deps, ctx, 'ontology.view');
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
-    const all = (await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS)).filter(waitsOnMeaning);
+    const validated = await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS);
+    const all = validated.filter((p) => waitsOnMeaning(p) || readByAi(p));
     // Stage 9: only the links the reader may know of; the rest are counted, never named.
     const reader = await mapReader(deps, ctx, all);
     const seen = all.filter((p) => reader.sees(p));
-    const byTarget = new Map<string, RelationshipQuestion>();
-    for (const p of [...seen].sort((a, b) => `${a.holderObject}.${a.holderField}`.localeCompare(`${b.holderObject}.${b.holderField}`))) {
-      const key = `${p.targetConnectionId}|${p.targetObject}|${p.targetField}`;
-      const q = byTarget.get(key) ?? { target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField }, names: [] };
-      byTarget.set(key, q);
-      const name = q.names.find((n) => n.name.toLowerCase() === p.holderField.toLowerCase()) ?? { name: p.holderField, links: [], wantedAt: null, needed: false };
-      if (!q.names.includes(name)) q.names.push(name);
-      name.links.push({ patternId: p.id, holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField } });
-    }
     // Operational relevance first (Tommy, 19 December 2026): a name a task needed and was refused for, then one something
     // depends on (an app, saved view, set, Cron, Action type or proven route uses its link), then the rest, the most
     // fields first. Nothing is chased: the rest wait until evidence or a task calls for them.
     const used = new Set((await ontologyDependencyRepo.liveForElements(db, [...new Set(seen.flatMap((p) => (p.linkTypeId === null ? [] : [p.linkTypeId])))]))
       .map((d) => d.elementRef));
     const chained = new Set((await relationshipChainRepo.recent(db, 200)).flatMap((c) => (c.hops as { linkTypeId: string; routeId: string }[]).flatMap((h) => [h.linkTypeId, h.routeId])));
-    const byId = new Map(seen.map((p) => [p.id, p]));
-    const demandOf = (n: RelationshipQuestion['names'][number]) => {
-      const ps = n.links.map((l) => byId.get(l.patternId)!);
-      const wantedAt = ps.map((p) => p.wantedAt).filter((w): w is string => w !== null).sort().at(-1) ?? null;
-      const needed = ps.some((p) => (p.linkTypeId !== null && used.has(p.linkTypeId)) || chained.has(p.id) || (p.routeId !== null && chained.has(p.routeId)));
-      return { wantedAt, needed };
+    const grouped = (patterns: readonly RelationshipPattern[]): RelationshipQuestion[] => {
+      const byTarget = new Map<string, RelationshipQuestion>();
+      const byId = new Map(patterns.map((p) => [p.id, p]));
+      for (const p of [...patterns].sort((a, b) => `${a.holderObject}.${a.holderField}`.localeCompare(`${b.holderObject}.${b.holderField}`))) {
+        const key = `${p.targetConnectionId}|${p.targetObject}|${p.targetField}`;
+        const q = byTarget.get(key) ?? { target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField }, names: [] };
+        byTarget.set(key, q);
+        const name = q.names.find((n) => n.name.toLowerCase() === p.holderField.toLowerCase()) ?? { name: p.holderField, links: [], wantedAt: null, needed: false };
+        if (!q.names.includes(name)) q.names.push(name);
+        name.links.push({ patternId: p.id, holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField } });
+        // ENG-788: what Silo's AI read the name to mean, where it has.
+        const ai = aiReadOf(p.meaning);
+        if (ai !== null && name.ai === undefined) name.ai = ai;
+      }
+      for (const q of byTarget.values()) {
+        for (const n of q.names) {
+          const ps = n.links.map((l) => byId.get(l.patternId)!);
+          n.wantedAt = ps.map((p) => p.wantedAt).filter((w): w is string => w !== null).sort().at(-1) ?? null;
+          n.needed = ps.some((p) => (p.linkTypeId !== null && used.has(p.linkTypeId)) || chained.has(p.id) || (p.routeId !== null && chained.has(p.routeId)));
+        }
+        q.names.sort((a, b) => rank(a) - rank(b) || (b.wantedAt ?? '').localeCompare(a.wantedAt ?? '') || b.links.length - a.links.length || a.name.localeCompare(b.name));
+      }
+      return [...byTarget.values()].sort((a, b) => rank(a.names[0]!) - rank(b.names[0]!) || a.target.object.localeCompare(b.target.object));
     };
-    for (const q of byTarget.values()) {
-      for (const n of q.names) Object.assign(n, demandOf(n));
-      q.names.sort((a, b) => rank(a) - rank(b) || (b.wantedAt ?? '').localeCompare(a.wantedAt ?? '') || b.links.length - a.links.length || a.name.localeCompare(b.name));
-    }
-    const questions = [...byTarget.values()].sort((a, b) => rank(a.names[0]!) - rank(b.names[0]!) || a.target.object.localeCompare(b.target.object));
-    return { questions, withheld: all.length - seen.length };
+    return { questions: grouped(seen.filter(waitsOnMeaning)), read: grouped(seen.filter(readByAi)), withheld: all.length - seen.length };
   }, { readOnly: true });
 }
 
@@ -1074,7 +1105,8 @@ export async function answerRelationshipQuestion(deps: OntologyDeps, ctx: Contex
   const ids = [...new Set(body.patternIds)];
   const found = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => relationshipPatternRepo.findByIds(db, ids), { readOnly: true });
   const reader = await mapReader(deps, ctx, found);
-  const asked = (p: RelationshipPattern) => waitsOnMeaning(p) && reader.sees(p) && p.targetConnectionId === body.target.connectionId
+  // ENG-788: a name Silo's AI read is answered the same way: a person's word on it stands over the AI's.
+  const asked = (p: RelationshipPattern) => (waitsOnMeaning(p) || readByAi(p)) && reader.sees(p) && p.targetConnectionId === body.target.connectionId
     && p.targetObject === body.target.object && p.targetField === body.target.field && p.holderField.toLowerCase() === body.name.toLowerCase();
   const reason = `answered once for every field named ${body.name} holding ${body.target.object}.${body.target.field}`;
   const decided: Decided[] = [];
@@ -1102,6 +1134,114 @@ export async function answerRelationshipQuestion(deps: OntologyDeps, ctx: Contex
     });
   }
   return { decided: decided.length, skipped: ids.length - decided.length, standingAnswerId };
+}
+
+// ---------------------------------------------------------------- Silo's AI reads what a field named for a role names (ENG-788)
+
+/** The most names read in one call to Silo's AI, and the calls made in one pass. */
+const AI_NAMES_PER_CALL = 40;
+const AI_CALLS_PER_PASS = 5;
+
+const meaningRead = z.object({
+  judgements: z.array(z.object({
+    index: z.int().min(0).max(AI_NAMES_PER_CALL - 1),
+    names: z.boolean(),
+    /** Sure: the name has no other sensible reading in that kind of record. Only a sure reading is used as fact. */
+    sure: z.boolean(),
+    role: z.string().min(1).max(60),
+    reasons: z.string().min(1).max(240),
+  })).max(AI_NAMES_PER_CALL),
+});
+
+// Written for any organisation's systems (never a benchmark's own names or codes).
+const AI_MEANING_INSTRUCTIONS = [
+  'Silo connected an organisation\'s systems and found fields whose every value it checked is the key of another kind of record, but whose',
+  'names do not say they refer to that kind of record. For each numbered field below, say whether a field of that name, in the records it',
+  'sits in, plausibly refers to the kind of record its values match: the part that record plays for it (who approved it, the carrier',
+  'that moved it, the site it is based at). Or whether its values only look like those keys: a code of another kind that happens to be',
+  'written the same way (a workstation code that looks like a shop code, a batch number that looks like an order number).',
+  'Judge by what the words mean in an organisation\'s records: the kind of record holding the field, the field\'s name, and the kind of',
+  'record its values match. names: true only where the name plausibly means that kind of record; where it could as well mean something else,',
+  'false. sure: true only where the name has no other sensible reading in that kind of record: a role such a record plays (who approved it,',
+  'where it is based) or that kind of record by another name. Where the field is named for a thing of its own (a locker, a seat, a token)',
+  'that such records might or might not include, sure is false. role: what the field calls that record, in two or three plain words',
+  '(approver, carrier, home site). reasons: one short sentence.',
+  'Give one judgement for every numbered field, by its number.',
+].join('\n');
+
+/**
+ * ENG-788 (Tommy, 27 December 2026: "we need to let a user fix it if its wrong make the fix easy and not treat it as 100%
+ * unchangable fact"): the links whose values hold but whose meaning nothing settles, read by Silo's AI, once each, grouped
+ * by the key they hold and their field's name as the questions are. Names only reach the model: the field's, the kinds of
+ * record on each side and the key's, never a record value. Read as naming the record, a link is used (its authority
+ * `ai`) only where it is sure (the name has no other sensible reading); otherwise it waits for a person, with the AI's reading shown. Either way each link's evidence says so, a
+ * person's answer stands over it (right or wrong, one click for every field of the name), and a rejection is undone as any.
+ */
+export async function readLinkMeanings(deps: OntologyDeps, ctx: Context, patternIds?: readonly string[]): Promise<number> {
+  const control = deps.databases.pool('control');
+  const waiting = await inTransaction(control, ctx.request, async (db) => {
+    const candidates = patternIds === undefined ? await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS)
+      : await relationshipPatternRepo.findByIds(db, [...patternIds]);
+    return candidates.filter((p) => waitsOnMeaning(p) && aiReadOf(p.meaning) === null);
+  }, { readOnly: true });
+  if (waiting.length === 0) return 0;
+  const groups = new Map<string, RelationshipPattern[]>();
+  for (const p of waiting) {
+    const key = `${p.targetConnectionId}|${p.targetObject}|${p.targetField}|${p.holderField.toLowerCase()}`;
+    groups.set(key, [...(groups.get(key) ?? []), p]);
+  }
+  const list = [...groups.values()].slice(0, AI_NAMES_PER_CALL * AI_CALLS_PER_PASS);
+  const holds: RelationshipPattern[] = [];
+  let read = 0;
+  for (let start = 0; start < list.length; start += AI_NAMES_PER_CALL) {
+    const batch = list.slice(start, start + AI_NAMES_PER_CALL);
+    const text = batch.map((ps, index) => {
+      const p = ps[0]!;
+      const holders = [...new Set(ps.map((x) => noun(x.holderObject)))].slice(0, 10);
+      return `${index}. a field named "${p.holderField}" in ${holders.join(', ')} records: every value checked is the ${p.targetField} of ${noun(p.targetObject)} records`;
+    }).join('\n');
+    let judged: z.output<typeof meaningRead>;
+    try {
+      const reply = await deps.services.call(callModel, {
+        body: { role: 'compile_advanced', instructions: AI_MEANING_INSTRUCTIONS, vocabulary: { documentation: [{ title: 'Fields to read', text: text.slice(0, 20_000) }] },
+          output: outputSpec('LinkMeanings', meaningRead), cache: 'none' },
+      }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 180_000 });
+      judged = parseOutput(meaningRead, reply.output);
+    } catch (error) {
+      deps.logger.warn('Silo\'s AI could not read what some links mean', {
+        event: 'ontology.meaning_unread', resourceType: 'relationship_pattern', resourceId: batch[0]![0]!.id, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+      });
+      continue;
+    }
+    await inTransaction(control, ctx.request, async (db) => {
+      let saidNames = 0;
+      let saidNot = 0;
+      for (const j of judged.judgements) {
+        const ps = batch[j.index];
+        if (ps === undefined) continue;
+        if (j.names) saidNames += 1; else saidNot += 1;
+        for (const p of ps) {
+          const fresh = await relationshipPatternRepo.findById(db, p.id);
+          if (fresh === undefined || !waitsOnMeaning(fresh) || aiReadOf(fresh.meaning) !== null) continue;
+          const ai = { names: j.names, sure: j.sure, role: j.role.trim(), reasons: j.reasons.trim(), at: new Date().toISOString() };
+          const updated = (await relationshipPatternRepo.update(db, p.id, { meaning: { ...((fresh.meaning ?? {}) as object), ai } as never }))!;
+          await insertEvidence(db, updated, {
+            id: uuidv7(), organisationId: p.organisationId, patternId: p.id, kind: 'ai', outcome: j.names && j.sure ? 'supports' : 'insufficient', method: 'ai_meaning',
+            statement: `Silo's AI read ${p.holderField} as ${j.names ? `the ${ai.role}, ${noun(p.targetObject)}${j.sure ? '' : ', but not surely'}` : `not naming ${noun(p.targetObject)}`}: ${ai.reasons}`.slice(0, 1000),
+          });
+          if (j.names && j.sure) { holds.push(updated); read += 1; }
+        }
+      }
+      // Counted, never the names or values (CH-95).
+      await recordEvent(db, auditActor(ctx), ctx.correlationId, {
+        event: 'relationship_meaning_read', resource: { type: 'relationship_pattern', id: batch[0]![0]!.id },
+        detail: { names: batch.length, said_names: saidNames, said_not: saidNot },
+      });
+    });
+  }
+  // What could follow a link now standing is looked at, as after a person's answer.
+  if (holds.length > 0) await tellWorkspace(deps, ctx, { holds });
+  return read;
 }
 
 // ------------------------------------------------------------- answers that stand for systems connected later (D-53)

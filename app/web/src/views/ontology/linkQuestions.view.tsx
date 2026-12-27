@@ -46,7 +46,8 @@ export function LinkQuestions() {
   // D-53: chosen per question, never by default: the answers stand for fields of these names in systems connected later.
   const [standing, setStanding] = useState<ReadonlySet<string>>(new Set());
   const list = questions.data?.questions ?? [];
-  if (list.length === 0) return <StandingAnswers />;
+  const read = questions.data?.read ?? [];
+  if (list.length === 0) return <><ReadByAi read={read} /><StandingAnswers /></>;
   const links = list.reduce((n, q) => n + q.names.reduce((m, x) => m + x.links.length, 0), 0);
   const reply = async (q: Question, named: Named, yes: boolean) => {
     const stands = standing.has(keyOf(q));
@@ -87,6 +88,8 @@ export function LinkQuestions() {
                   <span className={styles.mono}>{x.name}</span>
                   {x.wantedAt !== null ? <> <Badge tone="warn" title="A question or task needed one of these links and could not use it until this is answered">Needed by a task</Badge></>
                     : x.needed ? <> <Badge tone="info" title="Saved work or a proven route depends on one of these links">In use</Badge></> : null}
+                  {/* ENG-788: where Silo's AI read the name as something else, it says why; the answer is still a person's. */}
+                  {x.ai === undefined ? null : <span className={styles.muted}><br />{x.ai.names ? `Silo's AI thinks it may be the ${x.ai.role}, but is not sure` : 'Silo\'s AI thinks not'}: {x.ai.reasons}</span>}
                 </span>
               ) },
               { id: 'fields', header: 'Fields', width: 'sm', align: 'end', sortValue: (x) => x.links.length, cell: (x) => String(x.links.length) },
@@ -103,12 +106,60 @@ export function LinkQuestions() {
       })}
       {(questions.data?.withheld ?? 0) > 0 ? <p className={styles.muted}>{plural(questions.data!.withheld, 'more link')} wait on someone who may see the systems they join.</p> : null}
     </Section>
+    <ReadByAi read={read} />
     <StandingAnswers />
     </>
   );
 }
 
 const keyOf = (q: Question) => `${q.target.connectionId}|${q.target.object}|${q.target.field}`;
+
+/**
+ * ENG-788: the names Silo's AI read as holding the record their values match, which answers use now. Never fixed fact:
+ * Right makes it a person's word; Wrong stops every field of the name being used at once, and can be undone on each link.
+ */
+function ReadByAi({ read }: { read: readonly Question[] }) {
+  const answer = useMutation('answerOntologyRelationshipQuestion', { invalidates: ['listOntologyRelationshipQuestions', 'listOntologyRelationships', 'readOntologyRelationship'] });
+  const nameOf = useConnectionNames();
+  const say = useToast();
+  if (read.length === 0) return null;
+  const links = read.reduce((n, q) => n + q.names.reduce((m, x) => m + x.links.length, 0), 0);
+  const reply = async (q: Question, named: Named, right: boolean) => {
+    const r = await answer.run({ body: {
+      target: q.target, name: named.name, answer: right ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId),
+      ...(right && named.ai !== undefined ? { meaning: named.ai.role } : {}),
+    } });
+    if (!r.ok) return;
+    const n = r.data.decided;
+    say(right ? `${plural(n, 'link')} named ${named.name} confirmed in your name.`
+      : `${plural(n, 'link')} named ${named.name} rejected: answers stop using ${n === 1 ? 'it' : 'them'} now. You can undo this on each link.`);
+  };
+  return (
+    <Section title="Read by Silo's AI"
+      description={`Every value in these fields is a key of the record named, and Silo's AI read their names as meaning that record, so answers use them now: ${plural(links, 'link')}. If one is wrong, say so and answers stop using it at once.`}>
+      {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
+      {read.map((q) => {
+        const kind = kindOf(q.target.object);
+        return (
+          <DataTable key={keyOf(q)} label={`Fields holding ${q.target.object}.${q.target.field} from ${nameOf(q.target.connectionId)}`} rows={q.names} rowKey={(x) => x.name} columns={[
+            { id: 'name', header: 'Named', primary: true, cell: (x) => <span className={styles.mono}>{x.name}</span> },
+            { id: 'read', header: 'Silo\'s AI read it as', cell: (x) => (
+              <span>{x.ai === undefined ? `${article(kind)} ${kind}` : `the ${x.ai.role}, ${article(kind)} ${kind}`}{x.ai !== undefined ? <span className={styles.muted}><br />{x.ai.reasons}</span> : null}</span>
+            ) },
+            { id: 'fields', header: 'Fields', width: 'sm', align: 'end', sortValue: (x) => x.links.length, cell: (x) => String(x.links.length) },
+            { id: 'where', header: 'In', cell: (x) => <Where named={x} /> },
+            { id: 'answer', header: 'Is it right?', width: 'lg', cell: (x) => (
+              <FormActions>
+                <Button blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, x, true)}>Right</Button>
+                <Button variant="danger" blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, x, false)}>Wrong</Button>
+              </FormActions>
+            ) },
+          ]} />
+        );
+      })}
+    </Section>
+  );
+}
 
 /**
  * D-53: the answers people let stand for systems connected later (standing decisions, invariant 9): what each says, who

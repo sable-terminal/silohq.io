@@ -30,7 +30,8 @@ export const ROLE_CALLERS: Readonly<Record<VocabularyRole, readonly ServiceName[
   // Studio (8 Dec 2026): an app drafted from a person's description, or changed as they ask, by the same models.
   // Workspace (8 Dec 2026): a skill drafted from a person's description, its templates and a sample's headers.
   compile: ['compile', 'ask', 'studio', 'workspace'],
-  compile_advanced: ['compile', 'ask', 'studio', 'workspace'],
+  // ENG-788: and the ontology, reading what a field named for a role names (names only, never a record value).
+  compile_advanced: ['compile', 'ask', 'studio', 'workspace', 'ontology'],
   resolution: ['resolution', 'fde-orchestrator'],
   recognition: ['recognition'],
   fde: ['fde-orchestrator'],

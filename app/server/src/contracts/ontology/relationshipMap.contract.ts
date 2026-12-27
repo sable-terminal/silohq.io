@@ -61,10 +61,13 @@ export const linkMeaning = z.object({
   role: z.string(),
   says: z.enum(['target', 'role', 'replacement']),
   replacement: z.enum(['replaced_by', 'replaces']).optional(),
-  authority: z.enum(['declared', 'person', 'documented', 'names', 'none']),
+  /** ai (ENG-788): Silo's AI read what the field names, the values having held; a person may say it is wrong at any time. */
+  authority: z.enum(['declared', 'person', 'documented', 'names', 'ai', 'none']),
   words: z.string().nullable(),
   /** Stage 7: what documentation says the field is (a dictionary's description, a vendor pack's meaning). */
   documented: z.string().nullable(),
+  /** ENG-788: why Silo's AI read the field so, where it settled the meaning. */
+  reasons: z.string().nullable().optional(),
   established: z.boolean(),
 });
 export type LinkMeaningView = z.infer<typeof linkMeaning>;
@@ -188,7 +191,7 @@ export type PatternView = z.infer<typeof patternView>;
 
 export const evidenceView = z.object({
   id: z.uuid(),
-  kind: z.enum(['discovery', 'validation', 'person']),
+  kind: z.enum(['discovery', 'validation', 'person', 'ai']),
   outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
   tested: z.int(),
   matched: z.int(),
@@ -316,6 +319,12 @@ export const relationshipQuestion = z.object({
     wantedAt: z.string().nullable(),
     /** Something depends on one of these links: an app, saved view, set, Cron, Action type or a proven route. */
     needed: z.boolean(),
+    /**
+     * ENG-788: what Silo's AI read the name to mean, where it has: names (whether a field so named holds the record), sure
+     * (no other sensible reading), the role in words and why. Read surely as naming it, the links are used; a person may say
+     * it is wrong at any time. Read unsurely, they wait for a person, the AI's reading shown.
+     */
+    ai: z.object({ names: z.boolean(), sure: z.boolean(), role: z.string(), reasons: z.string() }).optional(),
   })),
 });
 export type RelationshipQuestion = z.infer<typeof relationshipQuestion>;
@@ -323,8 +332,11 @@ export type RelationshipQuestion = z.infer<typeof relationshipQuestion>;
 export const listRelationshipQuestions = defineContract({
   service: 'ontology', name: 'listRelationshipQuestions', method: 'GET', path: '/v1/relationship-map/questions', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
-  /** withheld: links waiting on a person the reader may not know of (stage 9), counted, never named. */
-  response: z.object({ questions: z.array(relationshipQuestion), withheld: z.int() }),
+  /**
+   * withheld: links waiting on a person the reader may not know of (stage 9), counted, never named. read (ENG-788): the
+   * names Silo's AI read as holding their record, used now, for a person to say right or wrong (a person's word stands).
+   */
+  response: z.object({ questions: z.array(relationshipQuestion), read: z.array(relationshipQuestion), withheld: z.int() }),
 });
 
 /**
@@ -388,7 +400,7 @@ export const proofItem = z.object({
   holder: patternEnd,
   target: patternEnd,
   /** validation: Silo's test; person: a person's decision. */
-  kind: z.enum(['discovery', 'validation', 'person']),
+  kind: z.enum(['discovery', 'validation', 'person', 'ai']),
   outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
   /** The test's method and its version (containment_beta_v1), or person. */
   method: z.string(),

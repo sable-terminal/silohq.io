@@ -56,6 +56,12 @@ On 25 December 2026, Tommy: "agree with all your recommendations" (`decisionsNee
 - **D-58 (a):** the Ask layer of the task benchmark on the default route first, ceiling $30; High effort only if the
   default misses tasks High might get (stage 17).
 
+On 27 December 2026, Tommy, on a link's meaning read by Silo's AI: "okay but we need to let a user fix it if its wrong
+make the fix easy and not treat it as 100% unchangable fact" (ENG-788). This amends his 19 December rule that "AI
+interpreting a field name is not evidence by itself": a reading is still never the only evidence (the values must hold
+first), but a sure reading of a link whose values hold settles its meaning, shown as the AI's and put right by a person
+in one press (stage 18).
+
 ## Architecture
 
 ### The map sits beside the ontology
@@ -683,7 +689,7 @@ Proposed. The scale milestones (1 million to 10 billion entities) need paid capa
 Tommy, 19 December 2026: 99 confirmations is too many; the CH-108 definitions stay as the deterministic baseline. His
 proposed engineering targets, which are targets and not engine thresholds: at least 95% verified on its own, at least
 99% discovered, at most 10 human confirmations, and no wrong link used as fact in the benchmark. Gather more evidence;
-never lower a threshold. AI interpreting a field name is not evidence by itself.
+never lower a threshold. AI interpreting a field name is not evidence by itself (amended 27 December: stage 18).
 
 - **Where the 93 waits came from** (stage 11). 53 fields are named for a role (approved_by, carrier, based_at) and 40
   are in a legacy abbreviation (PRJ_CD, VNDR). The six traps were built so that their values cannot be told from a
@@ -1000,6 +1006,45 @@ does not show layer 2. Layer 2 uses a model and waits for a cost estimate and To
   the figure errs high), and stops at the ceiling, counting the rest as not asked. It refuses to start without a
   ceiling. **Not run:** it waits for Tommy's ceiling (D-58; recommended: the default route first, $30).
 
+### Names read by Silo's AI (stage 18, ENG-788)
+
+Tommy, 27 December 2026 (Decisions above): a link's meaning may be read by Silo's AI, so long as a person can put it
+right easily and it is never treated as unchangeable.
+
+- **What is read.** Only links whose values already hold (validated by the tests) and whose meaning nothing else
+  establishes: not declared, not a person's answer, not documentation, not a name that says it (stage 12). After each
+  background pass, those still waiting are grouped by the key they hold and the field's name, and Silo's AI (the
+  harder-questions route, `compile_advanced`) is asked what each name means: whether a field so named in that kind of
+  record holds that kind of record, the role in two or three words, why, and whether it is sure. It is sent names and
+  kinds of record only, never a value. At most 40 names a call and 5 calls a pass; each name is read once.
+- **Only a sure reading is used.** Sure means the name has no other sensible reading in that kind of record: a role
+  such a record plays (approved_by, based_at) or that kind of record by another name (vendor, staff_no). A field named
+  for a thing of its own that such records might or might not include (a pallet's tag, a visitor's badge) is not sure.
+  Read surely, the link's meaning is established with the authority `ai`, below a person's word and documentation and
+  above nothing; read otherwise, it waits for a person, with the AI's reading shown beside the question.
+- **Put right in one press.** "What Silo understands" lists every name the AI read and used, under "Read by Silo's AI",
+  with its reading and reasons and two buttons: Right (confirmed in the person's name, with the AI's role) and Wrong
+  (rejected; its links are no longer used, and it is not read again). An answer that used such a link says so in its
+  lineage ("Silo's AI read it as the approver; if that is wrong, say so under Questions about links"). Each reading is
+  evidence of kind `ai` (supports where used, insufficient where not) and audited (`relationship_meaning_read`).
+- **Measured on 27 December 2026** (the local test Silo; the stage 11 group, connectors given; 100 systems):
+
+  | | Before (stage 12) | Every reading used (bench-75) | Sure readings only (bench-76) |
+  |---|---|---|---|
+  | Proven on its own | 115 of 185 (62.2%) | 181 of 185 (97.8%) | 159 of 185 (85.9%) |
+  | Of those, on the AI's reading | 0 | 66 | 44 |
+  | Wrong links used as fact | 0 | 1 (a pallet's tag read as an asset's) | 0 |
+  | Questions after, and answers | 8, 37 | 7, 9 | 8, 22 |
+  | Used as fact after the answers | 185 | 185 | 185 |
+
+  On bench-76, the five other traps were read as not naming the record, and the pallet's tag as naming it but not
+  surely: all six waited. The person checking what the AI read (from the generator's truth) found all 23 names right.
+  The 26 links left are named in words the AI itself calls ambiguous (carrier, account, spare, component, programme) or
+  were drawn by the generator into records where they make little sense (a canteen order's item as a part).
+- **Against Tommy's targets:** no wrong link used as fact, met; at most 10 confirmations, met as questions (8); at least
+  95% on its own, not met (85.9%). Names alone will not settle the rest safely: activity, time and agreement across
+  paths (ENG-790) and a shared vocabulary (ENG-789) are next.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -1029,6 +1074,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 15. The scale milestones, costed (ENG-652) | All | A costed plan for 10 million to 10 billion entities from the local measurements; nothing provisioned | CH-100 to 106 |
 | 16. Silo-written connectors, costed (ENG-653) | All | The cost of the deployment test with connectors Silo writes, from its own metering; a smaller test first, after a ceiling is agreed | CH-107 |
 | 17. Task accuracy and fault tolerance (ENG-654) | All | Layer 1: structured plans across the group, before and after people's answers and with faults planted (no model); layer 2: the same through Ask (paid, waits for an estimate) | Invariant 10 |
+| 18. Names read by Silo's AI (ENG-788) | Validate deterministically | A sure reading of a validated link's name settles its meaning as the AI's; the rest wait with the reading shown; Right or Wrong in one press (Tommy, 27 Dec) | CH-108 targets |
 
 ## What stays open
 

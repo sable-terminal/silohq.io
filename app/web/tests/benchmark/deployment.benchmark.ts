@@ -237,7 +237,8 @@ export async function settle(silo: Silo, connectionIds: string[], deadline: numb
 export interface MapScore {
   links: number;
   /** Every join a person would draw, and where it stands. */
-  joins: { total: number; proven: number; waitingForAPerson: number; candidates: number; rejected: number; missed: number; byNaming: Record<string, { total: number; proven: number; missed: number }> };
+  /** byAi (ENG-788): of those proven, how many on Silo's AI's reading of a field named for a role. */
+  joins: { total: number; proven: number; byAi?: number; waitingForAPerson: number; candidates: number; rejected: number; missed: number; byNaming: Record<string, { total: number; proven: number; missed: number }> };
   /** The joins not found, each with the share of its field's distinct values that name no record. */
   missedList: { join: string; named: string; unmatched: string }[];
   wrong: { usedAsFact: number; waitingForAPerson: number; candidates: number; rejected: number; usedAsFactList: string[] };
@@ -294,7 +295,7 @@ export function score(d: Deployment, connected: Connected[], patterns: Json[]): 
       continue;
     }
     if (p.state !== 'rejected') { placed.add(j.from[0]); placed.add(j.to[0]); }
-    if (usedAsFact(p)) { joins.proven += 1; n.proven += 1; } else if (waiting(p)) joins.waitingForAPerson += 1; else if (candidate(p)) joins.candidates += 1; else joins.rejected += 1;
+    if (usedAsFact(p)) { joins.proven += 1; n.proven += 1; if (p.state !== 'confirmed' && p.meaning?.authority === 'ai') joins.byAi = (joins.byAi ?? 0) + 1; } else if (waiting(p)) joins.waitingForAPerson += 1; else if (candidate(p)) joins.candidates += 1; else joins.rejected += 1;
   }
   const wrong = found.filter(isWrong);
   const holdsTrue = new Set(d.joins.flatMap((j) => [j.from[0], j.to[0]]));
@@ -304,7 +305,8 @@ export function score(d: Deployment, connected: Connected[], patterns: Json[]): 
     missedList,
     wrong: {
       usedAsFact: wrong.filter(usedAsFact).length, waitingForAPerson: wrong.filter(waiting).length, candidates: wrong.filter(candidate).length,
-      rejected: wrong.filter((p) => p.state === 'rejected').length, usedAsFactList: wrong.filter(usedAsFact).map((p) => `${place(p.holder)} → ${place(p.target)}`),
+      rejected: wrong.filter((p) => p.state === 'rejected').length,
+      usedAsFactList: wrong.filter(usedAsFact).map((p) => `${place(p.holder)} → ${place(p.target)}${p.meaning?.authority === 'ai' ? ' (read by Silo\'s AI)' : ''}`),
     },
     sameKey: { usedAsFact: found.filter((p) => isSameKey(p) && usedAsFact(p)).length, other: found.filter((p) => isSameKey(p) && !usedAsFact(p)).length },
     traps: d.traps.map((t) => ({ trap: t.trap, state: stateOf(forJoin(placeKey(t.from), placeKey(t.to))) })),
@@ -338,6 +340,8 @@ export interface Answered {
   mixed: number;
   /** The links those answers decided. */
   links: number;
+  /** ENG-788: names Silo's AI read and used, checked by the person: right (kept) or wrong (said so, and no longer used). */
+  read?: { checked: number; right: number; wrong: number };
   seconds: number;
 }
 
@@ -352,8 +356,24 @@ export async function answerAsAPerson(silo: Silo, d: Deployment, connected: Conn
   const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${String(e.object).toLowerCase()}.${String(e.field).toLowerCase()}`;
   const truth = new Set(d.joins.flatMap((j) => [`${placeKey(j.from)}|${placeKey(j.to)}`, `${placeKey(j.to)}|${placeKey(j.from)}`]));
   const out: Answered = { questions: 0, names: 0, yes: 0, no: 0, mixed: 0, links: 0, seconds: 0 };
-  const { questions } = await silo.must('questions about links', 'GET', '/v1/ontology/relationship-questions');
+  const { questions, read = [] } = await silo.must('questions about links', 'GET', '/v1/ontology/relationship-questions');
   out.questions = questions.length;
+  // ENG-788: what Silo's AI read and used is listed for a person to check; one who knows the group says Right or Wrong.
+  if ((read as Json[]).length > 0) out.read = { checked: 0, right: 0, wrong: 0 };
+  for (const q of read as Json[]) {
+    for (const named of q.names as Json[]) {
+      const real = (named.links as Json[]).map((l) => truth.has(`${place(l.holder)}|${place(q.target)}`));
+      if (real.some((x) => x) && real.some((x) => !x)) { out.mixed += 1; continue; }
+      const right = real.every((x) => x);
+      const r = await silo.must('a check of an AI reading', 'POST', '/v1/ontology/relationship-questions/answers', {
+        target: q.target, name: named.name, answer: right ? 'yes' : 'no', patternIds: (named.links as Json[]).map((l) => l.patternId),
+        ...(right && named.ai !== undefined ? { meaning: named.ai.role } : {}),
+      });
+      out.read!.checked += 1;
+      if (right) out.read!.right += 1; else out.read!.wrong += 1;
+      out.links += r.decided;
+    }
+  }
   for (const q of questions as Json[]) {
     for (const named of q.names as Json[]) {
       const real = (named.links as Json[]).map((l) => truth.has(`${place(l.holder)}|${place(q.target)}`));
@@ -411,7 +431,8 @@ export function markdown(run: Json): string {
     `- ${run.steps} steps: an address and a token for each system (${run.systems}), and ${run.leftForReview} things Silo left for a person to review.`,
     ...(run.answered === undefined
       ? [`- Still to come: ${m.joins.waitingForAPerson + m.wrong.waitingForAPerson} links whose values hold, waiting for a person's word on what they mean (a link named for a role, stage 6).`]
-      : [`- Then Silo's questions about links (stage 12), answered as a person who knows the group would, from the generator's truth: ${run.answered.questions} questions (one for each kind of record), ${run.answered.names} names answered in them (${run.answered.yes} yes, ${run.answered.no} no), deciding ${run.answered.links} links${run.answered.mixed > 0 ? `; ${run.answered.mixed} names mixed true and false fields and were left` : ''}.`]),
+      : [`- Then Silo's questions about links (stage 12), answered as a person who knows the group would, from the generator's truth: ${run.answered.questions} questions (one for each kind of record), ${run.answered.names} names answered in them (${run.answered.yes} yes, ${run.answered.no} no), deciding ${run.answered.links} links${run.answered.mixed > 0 ? `; ${run.answered.mixed} names mixed true and false fields and were left` : ''}.`,
+        ...(run.answered.read === undefined ? [] : [`- The names Silo's AI read and used (ENG-788), checked by the same person: ${run.answered.read.checked}, ${run.answered.read.right} right and ${run.answered.read.wrong} said to be wrong with one press, after which their links are no longer used.`])]),
     '- Silo\'s setup questions were not asked in this run: a model suggests their names, so asking them is paid. A person would answer them after connecting.',
     '',
     `## Failed systems (${failed.length})`,
@@ -450,7 +471,7 @@ export function markdown(run: Json): string {
     '## Autonomy',
     '',
     `- Discovered: ${m.joins.total - m.joins.missed} of ${m.joins.total} joins (${((100 * (m.joins.total - m.joins.missed)) / m.joins.total).toFixed(1)}%).`,
-    `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%).`,
+    `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%)${(m.joins.byAi ?? 0) > 0 ? `, ${m.joins.byAi} of them on Silo's AI's reading of the field's name (ENG-788)` : ''}.`,
     ...(run.afterAnswers === undefined ? [] : [`- Used as fact after ${run.answered.names} answers in ${run.answered.questions} questions: ${run.afterAnswers.joins.proven} of ${m.joins.total} (${((100 * run.afterAnswers.joins.proven) / m.joins.total).toFixed(1)}%).`]),
     '',
     '## What this run is not',
