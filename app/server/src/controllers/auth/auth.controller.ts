@@ -30,7 +30,7 @@ export function authController(deps: AuthDeps): {
 } {
   return {
     login: { handle: (input, ctx) => loginService(deps, input.body, ctx.correlationId) },
-    resolveSession: { handle: (input) => deps.sessions.resolve(input.body.sessionToken, input.body.activity, input.body.writes === true) },
+    resolveSession: { handle: (input) => deps.sessions.resolve(input.body.sessionToken, input.body.activity, input.body.writes === true, input.body.paying === true) },
     revokeSession: {
       async handle(input) {
         await deps.sessions.revoke(input.body.sessionToken);

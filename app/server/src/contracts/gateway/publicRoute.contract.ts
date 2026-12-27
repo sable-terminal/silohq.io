@@ -131,6 +131,11 @@ interface RouteBase<S extends SessionRequirement, P extends ObjectSchema, Q exte
   /** A POST, PUT, PATCH or DELETE that keeps nothing the organisation would miss (see the header): open while its writes are paused. */
   reads?: true;
   /**
+   * ENG-773: a write that pays for the organisation's plan (starting a checkout or a pilot, the provider's billing portal):
+   * open while a self-serve sign-up waits for its first payment, when every other write is refused.
+   */
+  paying?: true;
+  /**
    * Never through a developer credential (ENG-722): a route that would let a credential take over the account, weaken
    * how people sign in, or mint a credential that outlives its own revocation. Routes for an MFA-pending or no session
    * are browser-only already. tests/architecture/developerScopes.test.ts lists every one.
@@ -211,6 +216,8 @@ export interface PublicRoute {
   readonly apiClient: boolean;
   /** Writes in an organisation's context (see the header): refused while the organisation's writes are paused. */
   readonly writes: boolean;
+  /** ENG-773: a write that pays for the plan, open while the organisation waits for its first payment. */
+  readonly paying: boolean;
   /** Never reached through a developer credential (ENG-722): set, or the route takes no complete session. */
   readonly browserOnly: boolean;
   /** Due to go (ENG-724): when it was marked, its sunset, and the route that replaces it. */
@@ -363,6 +370,7 @@ export function definePublicRoute(
     webhook: forwarding ? definition.webhook : undefined,
     apiClient: definition.apiClient === true,
     writes: forwarding && definition.forwards.context === 'organisation' && definition.method !== 'GET' && definition.reads !== true,
+    paying: definition.paying === true,
     browserOnly: definition.browserOnly === true || definition.session !== 'complete',
     deprecated: definition.deprecated === undefined ? undefined : { ...definition.deprecated },
     forwards: forwarding ? definition.forwards : undefined,

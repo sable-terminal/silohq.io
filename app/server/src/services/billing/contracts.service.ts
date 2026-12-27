@@ -32,6 +32,7 @@ import { modelCallRepo } from '../../repos/platform/index.repo.ts';
 import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { convertToContract } from './pilots.service.ts';
+import { writeBillingStatus } from './webhook.service.ts';
 import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
 import { quoteMargin, termMonths, type CompileSample, type CostLevers, type QuotedTerms } from './margin.service.ts';
 
@@ -151,6 +152,11 @@ export function createContracts(deps: BillingDeps & { contracts: ContractsConfig
       capabilities: capabilities as NewEntitlement['capabilities'], source: 'contract', subscriptionId: null, contractId: c.id,
       connectionsLimit: null, liveObjectsLimit: c.liveObjectsLimit,
     });
+    // ENG-773: a self-serve sign-up never paid for, now on contract, is paid for by it.
+    const status = await organisationRepo.lockBillingStatus(db, c.organisationId);
+    if (status === 'awaiting_payment') {
+      await writeBillingStatus(db, c.organisationId, status, 'active', correlationId, { source: 'contract_activated', contract_id: c.id });
+    }
   }
 
   /** The contract's seats to its count: new ones at once; fewer only from unassigned ones (72.3). */

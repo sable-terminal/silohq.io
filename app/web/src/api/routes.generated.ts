@@ -772,6 +772,7 @@ export const ROUTES = {
   readOrganisationLogo: { method: 'GET', path: '/api/v1/organisation/logo', keyed: false, session: 'complete', access: 'service', writes: false },
   readOwnAllowance: { method: 'GET', path: '/api/v1/allowance', keyed: false, session: 'complete', access: 'own', writes: false },
   readOwnProfile: { method: 'GET', path: '/api/v1/session/person', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  readPaymentStanding: { method: 'GET', path: '/api/v1/billing/standing', keyed: false, session: 'complete', access: 'own', writes: false },
   readPlanRoom: { method: 'GET', path: '/api/v1/connect/plan-room', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   readPreferences: { method: 'GET', path: '/api/v1/workspace/preferences', keyed: false, session: 'complete', access: 'own', writes: false },
   readProcessAnalysis: { method: 'GET', path: '/api/v1/processes/:processId/analysis', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -1900,6 +1901,7 @@ export interface Routes {
   readOrganisationLogo: typeof m15.readOrganisationLogo;
   readOwnAllowance: typeof m6.readOwnAllowance;
   readOwnProfile: typeof m0.readOwnProfile;
+  readPaymentStanding: typeof m6.readPaymentStanding;
   readPlanRoom: typeof m9.readPlanRoom;
   readPreferences: typeof m42.readPreferences;
   readProcessAnalysis: typeof m42.readProcessAnalysis;

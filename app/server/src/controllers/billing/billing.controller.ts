@@ -3,7 +3,7 @@
 import type { receivePaymentEvent } from '../../contracts/billing/paymentEvent.contract.ts';
 import type { purchase } from '../../contracts/billing/purchase.contract.ts';
 import type { setBillingStatus } from '../../contracts/billing/staff.contract.ts';
-import type { openBillingPortal, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
+import type { openBillingPortal, readBilling, readPaymentStanding, startCheckout } from '../../contracts/billing/subscription.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import type { BillingDeps } from '../../services/billing/deps.service.ts';
 import * as purchases from '../../services/billing/purchases.service.ts';
@@ -16,6 +16,7 @@ export function billingController(deps: BillingDeps): {
   startCheckout: RouteHandlers<typeof startCheckout>;
   openBillingPortal: RouteHandlers<typeof openBillingPortal>;
   readBilling: RouteHandlers<typeof readBilling>;
+  readPaymentStanding: RouteHandlers<typeof readPaymentStanding>;
   purchase: RouteHandlers<typeof purchase>;
   setBillingStatus: RouteHandlers<typeof setBillingStatus>;
 } {
@@ -30,6 +31,7 @@ export function billingController(deps: BillingDeps): {
     },
     openBillingPortal: { handle: (_input, ctx) => subscriptions.portal(deps, ctx) },
     readBilling: { handle: (_input, ctx) => subscriptions.read(deps, ctx) },
+    readPaymentStanding: { handle: (_input, ctx) => subscriptions.paymentStanding(deps, ctx) },
     purchase: {
       handle: (input, ctx) => purchases.buy(deps, ctx, input.body),
       resultRef: (output) => output.purchaseId,

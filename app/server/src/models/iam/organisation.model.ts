@@ -31,7 +31,7 @@ export interface Organisation {
   logoContentType: string | null;
   logoUploadedBy: string | null;
   logoUploadedAt: string | null;
-  billingStatus: 'active' | 'past_due' | 'suspended' | 'cancelled';
+  billingStatus: 'awaiting_payment' | 'active' | 'past_due' | 'suspended' | 'cancelled';
   viewSharingPolicy: 'open' | 'scope_only' | 'explicit_only' | 'disabled';
   orgWideSharingPermitted: boolean;
   externalSharingPermitted: boolean;
@@ -93,6 +93,7 @@ export interface NewOrganisation {
   mfaRequired?: boolean;
   storageEnabled?: boolean;
   discoveryEnabled?: boolean;
+  billingStatus?: 'awaiting_payment' | 'active' | 'past_due' | 'suspended' | 'cancelled';
   viewSharingPolicy?: 'open' | 'scope_only' | 'explicit_only' | 'disabled';
   orgWideSharingPermitted?: boolean;
   cellId: string;

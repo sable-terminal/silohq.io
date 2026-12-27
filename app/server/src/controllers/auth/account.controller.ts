@@ -33,7 +33,7 @@ export function accountController(deps: AuthDeps): {
     listIdentities: { handle: (input) => account.listIdentities(deps, input.body.sessionToken) },
     unlinkIdentity: { handle: (input, ctx) => account.unlinkIdentity(deps, input.body.sessionToken, input.body.identityId, ctx.correlationId) },
     issueClientSession: { handle: (input, ctx) => clients.issueClientSession(deps, input.body, ctx.correlationId) },
-    resolveClientSession: { handle: (input) => clients.resolveClientSession(deps, input.body.accessToken, input.body.writes === true) },
+    resolveClientSession: { handle: (input) => clients.resolveClientSession(deps, input.body.accessToken, input.body.writes === true, input.body.paying === true) },
     provisionSyntheticTenant: { handle: (_input, ctx) => synthetic.provisionSyntheticTenant(deps, ctx.correlationId) },
     issueSyntheticSession: { handle: (input, ctx) => synthetic.issueSyntheticSession(deps, input.body.member, ctx.correlationId) },
   };

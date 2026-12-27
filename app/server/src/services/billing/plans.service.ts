@@ -6,7 +6,10 @@ import { dailyTokenLimit, PLAN_IDS, PLANS, perUserYearMinor, type PlanId, type T
 import type { PaymentSubscription, ProviderSubscriptionStatus } from '../../infra/payments/payments.infra.ts';
 import type { NewEntitlement } from '../../models/billing/entitlement.model.ts';
 
-export type BillingStatus = 'active' | 'past_due' | 'suspended' | 'cancelled';
+/** awaiting_payment: a self-serve sign-up not yet paid for (ENG-773); billing alone moves it on. */
+export type BillingStatus = 'awaiting_payment' | 'active' | 'past_due' | 'suspended' | 'cancelled';
+/** A subscription's own status, as the provider's maps to it: never awaiting payment (that is the organisation's before one). */
+export type SubscriptionStatus = Exclude<BillingStatus, 'awaiting_payment'>;
 
 type Allowances = Pick<NewEntitlement,
   'tokensPerSeatPeriod' | 'simulationsPerSeatPeriod' | 'dailyTokenLimit' | 'storageIncludedBytes' | 'capabilities' | 'connectionsLimit'
@@ -99,7 +102,7 @@ export const ENTERPRISE_CAPABILITIES = ['ai_connector_builder', 'nocode_connecto
  * The provider's subscription status as billing status (spec 75.1, 75.3). An unpaid or
  * paused subscription suspends; one not yet paid for (incomplete) is not mirrored at all.
  */
-export function billingStatusOf(status: ProviderSubscriptionStatus): BillingStatus | undefined {
+export function billingStatusOf(status: ProviderSubscriptionStatus): SubscriptionStatus | undefined {
   switch (status) {
     case 'active':
     case 'trialing':

@@ -80,6 +80,8 @@ export const resolveSession = defineContract({
      * are paused, a tenant migration's window (spec 6.4), as tenant_migrations.writes_paused.
      */
     writes: z.boolean().optional(),
+    /** ENG-773: the write pays for the organisation's plan (a checkout, a pilot): open while it waits for its first payment. */
+    paying: z.boolean().optional(),
   }),
   response: sessionView,
   maxBodyBytes: 1024,

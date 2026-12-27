@@ -14,6 +14,10 @@ import { createWorkspaceService } from '../../server/src/routes/workspace/index.
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { createGatewayService } from '../../server/src/routes/gateway/index.route.ts';
 import { uuidv7 } from '../../server/tests/db/harness.helper.ts';
+import { CELL_ID } from '../../server/tests/db/fixtures.helper.ts';
+import { provisionOrganisation } from '../../server/src/db/scripts/provision.script.ts';
+import { withTransaction } from '../../server/src/infra/postgres.infra.ts';
+import { PASSWORD } from '../../server/tests/services/connect.helper.ts';
 import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { buildExport, gatewayAt, launch, open, shot, signIn, skip } from './browser.helper.ts';
 
@@ -115,5 +119,34 @@ describe('a self-serve plan on the billing page (ENG-744)', { skip }, () => {
     await page.getByText('Starter from your renewal').waitFor({ state: 'detached' });
     assert.equal(await pendingPlan(), null);
     assert.deepEqual(problems, []);
+  });
+
+  test('an organisation not yet paid for opens only its billing page, to pay; once paid, everything (ENG-773)', async () => {
+    const made = await withTransaction(cell.migrate, {}, (db) => provisionOrganisation(db, {
+      slug: 'india', name: 'India Works', email: 'root@india.example', firstName: 'Ida', lastName: 'Root', password: PASSWORD, cellId: CELL_ID,
+      plan: 'starter', timeZone: 'Europe/London',
+    }, { ARGON2_MEMORY_KIB: '1024', ARGON2_PASSES: '1' }));
+    await cell.migrate.query(`update iam.organisations set billing_status = 'awaiting_payment' where id = $1`, [made.organisationId]);
+    const unpaid = await open(browser, problems);
+    await unpaid.goto(`${origin}/`);
+    await unpaid.waitForURL(/\/sign-in\//);
+    await signIn(unpaid, 'root@india.example', PASSWORD, 'india');
+    await unpaid.getByRole('heading', { name: 'Pay for your plan to start' }).waitFor();
+    await unpaid.getByText('India Works is set up, but its plan has not been paid for.', { exact: false }).waitFor();
+    await shot(unpaid, 'billing-payment-required');
+    await unpaid.getByRole('link', { name: 'Pay for your plan' }).click();
+    await unpaid.waitForURL(`${origin}/settings/billing/`);
+    await unpaid.getByRole('button', { name: 'Choose a plan and pay' }).waitFor();
+    await unpaid.getByText('Not paid for yet.').waitFor();
+    assert.equal(await unpaid.locator('nav[aria-label="Main"]').count(), 0, 'the billing page alone, without the workspace');
+    await shot(unpaid, 'billing-payment-required-page');
+
+    // Paid: Silo opens on its own.
+    await cell.migrate.query(`update iam.organisations set billing_status = 'active' where id = $1`, [made.organisationId]);
+    await unpaid.goto(`${origin}/`);
+    await unpaid.getByRole('heading', { name: 'Pay for your plan to start' }).waitFor({ state: 'detached', timeout: 20_000 });
+    await unpaid.locator('nav[aria-label="Main"]').waitFor();
+    assert.deepEqual(problems, []);
+    await unpaid.close();
   });
 });

@@ -62,7 +62,7 @@ function routeCaller(deps: EdgeDeps, res: Response,
     let principal = who.principal;
     // A write as the session's write: a paused organisation refuses it.
     if (principal !== undefined && route.writes === true && who.token !== undefined) {
-      principal = await resolveEdgePrincipal(deps.services, who.token, { correlationId: locals.correlationId, writes: true });
+      principal = await resolveEdgePrincipal(deps.services, who.token, { correlationId: locals.correlationId, writes: true, paying: route.paying });
     }
     const developer = who.session?.developer;
     const started = Date.now();
@@ -90,7 +90,9 @@ function routeCaller(deps: EdgeDeps, res: Response,
         if (scope === undefined || !developer.scopes.includes(scope)) throw scopeMissing(scope);
         await limitDeveloper(deps.limiter, bearer, res, randomUUID());
         if (route.writes === true && who.token !== undefined) {
-          const again = await deps.services.call(resolveBearerSession, { body: { accessToken: who.token, writes: true } }, { correlationId: locals.correlationId });
+          const again = await deps.services.call(resolveBearerSession, {
+            body: { accessToken: who.token, writes: true, ...(route.paying ? { paying: true } : {}) },
+          }, { correlationId: locals.correlationId });
           if (again.kind === 'developer' && again.refusal !== null) throw refusalError(again.refusal);
         }
       }

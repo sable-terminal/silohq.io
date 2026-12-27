@@ -444,7 +444,7 @@ export function createProposals(deps: WriteBackDeps & { actionTypes: ActionTypes
       });
       await gate(connectionIds, connections, access, version, objectType, writtenProperties, fieldsFor);
       const organisation = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => organisationRepo.findById(db, organisationId), { readOnly: true });
-      if (organisation?.billingStatus === 'suspended' || organisation?.billingStatus === 'cancelled') {
+      if (organisation?.billingStatus === 'suspended' || organisation?.billingStatus === 'cancelled' || organisation?.billingStatus === 'awaiting_payment') {
         throw new Refusal('policy_gate', `billing status ${organisation.billingStatus} refuses new mutations (reverts are permitted)`);
       }
       if (await inTransaction(deps.databases.pool('control'), ctx.request, (db) => tenantMigrationRepo.writesPaused(db, organisationId), { readOnly: true })) {

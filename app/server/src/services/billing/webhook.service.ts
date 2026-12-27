@@ -198,7 +198,7 @@ export async function writeBillingStatus(db: Queryable, organisationId: string, 
   if (current === next) return false;
   await organisationRepo.setBillingStatus(db, organisationId, next);
   const live = await subscriptionRepo.findLive(db, organisationId);
-  if (live !== undefined && live.status !== next) {
+  if (live !== undefined && next !== 'awaiting_payment' && live.status !== next) {
     await subscriptionRepo.update(db, live.id, {
       status: next, ...(next === 'cancelled' ? { cancelledAt: live.cancelledAt ?? new Date().toISOString() } : {}),
     });

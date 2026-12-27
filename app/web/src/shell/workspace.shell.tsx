@@ -19,6 +19,7 @@ import { placeOf, trailOf } from '../navigation/places.navigation.ts';
 import { AskLauncher } from './ask.shell.tsx';
 import { Banners } from './banners.shell.tsx';
 import { useWorkspace, WorkspaceProvider } from './context.shell.tsx';
+import { PaymentGate } from './paymentGate.shell.tsx';
 import { Header } from './header.shell.tsx';
 import { rememberPlace, SearchPalette } from './search.shell.tsx';
 import { typing } from './shortcuts.shell.ts';
@@ -164,7 +165,8 @@ export function Workspace({ children }: { children: ReactNode }) {
           {opening.state === 'opening' ? <Opening /> : <ErrorState error={opening.error} what="Silo" onRetry={opening.retry} />}
         </main>
       )}>
-        <Frame>{children}</Frame>
+        {/* ENG-773: an organisation not yet paid for opens only its billing page, to pay. */}
+        <PaymentGate workspace={<Frame>{children}</Frame>}>{children}</PaymentGate>
       </WorkspaceProvider>
     </ToastProvider>
   );

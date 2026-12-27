@@ -16,7 +16,7 @@ export interface OrgExport {
    * Snapshot of iam.organisations.billing_status. Exports are never withheld; this records which
    * state applied.
    */
-  billingStatusAtRequest: 'active' | 'past_due' | 'suspended' | 'cancelled';
+  billingStatusAtRequest: 'awaiting_payment' | 'active' | 'past_due' | 'suspended' | 'cancelled';
   /** Version of the published export schema. */
   formatVersion: string;
   /**
@@ -55,7 +55,7 @@ export interface NewOrgExport {
   organisationId: string;
   requestedByMembershipId: string;
   status?: 'requested' | 'running' | 'completed' | 'failed' | 'cancelled';
-  billingStatusAtRequest: 'active' | 'past_due' | 'suspended' | 'cancelled';
+  billingStatusAtRequest: 'awaiting_payment' | 'active' | 'past_due' | 'suspended' | 'cancelled';
   formatVersion: string;
   clearanceSnapshotAt: string;
   clearedMarkingIds?: string[];

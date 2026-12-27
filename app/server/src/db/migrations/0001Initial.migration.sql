@@ -583,8 +583,10 @@ create table iam.organisations (
   logo_content_type          text,
   logo_uploaded_by           uuid,
   logo_uploaded_at           timestamptz,
+  -- awaiting_payment (ENG-773): made by a self-serve sign-up and not yet paid for. Its writes are refused, bar paying, until
+  -- billing records the payment (a subscription's, a pilot's or a contract's) and makes it active.
   billing_status             text not null default 'active'
-                               check (billing_status in ('active', 'past_due', 'suspended', 'cancelled')),
+                               check (billing_status in ('awaiting_payment', 'active', 'past_due', 'suspended', 'cancelled')),
   view_sharing_policy        text not null default 'explicit_only'
                                check (view_sharing_policy in ('open', 'scope_only', 'explicit_only', 'disabled')),
   org_wide_sharing_permitted boolean not null default false,
@@ -684,6 +686,8 @@ grant insert (id, name, slug, status, plan, sso_required, mfa_required, storage_
   on iam.organisations to silo_app;
 -- The synthetic organisation is made by auth alone, at the Fleet agent's asking (spec 11.2).
 grant insert (is_synthetic) on iam.organisations to silo_auth;
+-- ENG-773: a self-serve sign-up makes its organisation awaiting_payment; only billing moves it on from there.
+grant insert (billing_status) on iam.organisations to silo_auth;
 grant update (name, status, plan, sso_required, mfa_required, storage_enabled, discovery_enabled, connectors_shared,
               logo_object_key, logo_content_type, logo_uploaded_by, logo_uploaded_at,
               view_sharing_policy, org_wide_sharing_permitted, calendar_time_zone,
@@ -5627,7 +5631,7 @@ create table platform.org_exports (
   status                     text not null default 'requested'
                                check (status in ('requested', 'running', 'completed', 'failed', 'cancelled')),
   billing_status_at_request  text not null
-                               check (billing_status_at_request in ('active', 'past_due', 'suspended', 'cancelled')),
+                               check (billing_status_at_request in ('awaiting_payment', 'active', 'past_due', 'suspended', 'cancelled')),
   format_version             text not null check (length(btrim(format_version)) > 0),
   clearance_snapshot_at      timestamptz not null,
   cleared_marking_ids        uuid[] not null default '{}',

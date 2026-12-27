@@ -44,7 +44,8 @@ export const resolveClientSession = defineContract({
   // Read-only: an access session has no idle clock.
   shed: 'session_auth', context: 'none', idempotency: 'none',
   /** writes: as resolveSession's (refused while the organisation's writes are paused). */
-  body: z.strictObject({ accessToken: sessionToken, writes: z.boolean().optional() }),
+  /** paying: as resolveSession's (ENG-773). */
+  body: z.strictObject({ accessToken: sessionToken, writes: z.boolean().optional(), paying: z.boolean().optional() }),
   response: clientSessionView,
   maxBodyBytes: 1024,
 });

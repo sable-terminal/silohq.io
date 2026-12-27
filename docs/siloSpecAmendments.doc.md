@@ -1684,3 +1684,32 @@ Tommy, 27 December 2026, on why an engineer trying Silo would stop at the plan s
   - `declineSignup` (POST /signups/decline).
 - `completeSignup` takes the approver's name and `changes`, and answers who was invited.
 - notify sends the request, approval and declined emails.
+
+## An organisation signed up and not yet paid for waits for payment (ENG-773, 2026-12-27)
+
+Found during ENG-771. Before this change, completing a sign-up made the organisation `active`, and it held no entitlement until the payment provider's webhook arrived. The plan gates treat "no entitlement" as ungated, so a sign-up whose checkout was abandoned had unlimited connections, the no-code builder and everything unmetered, with no end date. Tommy, 27 December 2026: "block unpaid sign-ups as you recommend". This amends 75.1 (billing status) and D78.
+
+**A new billing status, `awaiting_payment`.**
+- A self-serve sign-up makes its organisation `awaiting_payment`. That covers a plan, a pilot, and one an approver approves (ENG-771).
+- Only billing moves it on, to `active`, when it records the payment:
+  - the subscription's webhook;
+  - a pilot's start: at once by invoice, when paid by card;
+  - an Enterprise contract's activation.
+- Silo staff can also set the status, as before.
+- Hand-provisioned and contract organisations are unaffected.
+
+**What waiting means:**
+- **Writes:** every write in the organisation is refused with `billing.payment_required` ("pay for it in Settings › Billing to start using Silo"). This covers the browser, API clients, developer credentials and MCP.
+  - The exceptions are the writes that pay. Routes marked `paying`: starting a checkout, starting a pilot, the provider's billing portal.
+  - Auth checks this with the session, as it checks a cell move's paused writes. Reads go on.
+- **Background work:** Crons skip their firings, as for a suspended organisation, and Actions are refused.
+- **The web client** does not open the workspace on it.
+  - Every page shows "Pay for your plan to start", with the way to pay for whoever may (`billing.manage`).
+  - Anyone else is told Silo opens once whoever bought it pays.
+  - The billing page opens on its own, saying what to do, with "Choose a plan and pay" (or the pilot's "Pay for the pilot").
+  - The standing is read again every 15 seconds, so Silo opens once the payment arrives.
+
+**API:**
+- `readPaymentStanding` (GET /billing/standing, any member) answers whether payment is required and whether the caller may pay.
+- `readBilling.billingStatus` may be `awaiting_payment`.
+- `resolveSession`, `resolveClientSession` and `resolveBearerSession` take `paying`.

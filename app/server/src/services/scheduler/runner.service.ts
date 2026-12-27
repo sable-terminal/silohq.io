@@ -136,7 +136,8 @@ async function openRun(deps: SchedulerDeps, db: Queryable, organisationId: strin
     return skip('owner_unavailable', { reason: 'owner_removed', event: 'automation_paused_on_owner_removal' });
   }
   const billing = (await organisationRepo.findById(db, organisationId))?.billingStatus;
-  if (billing === 'suspended') return skip('billing_suspended', { reason: 'billing_suspended' });
+  // ENG-773: an organisation not yet paid for runs nothing, as a suspended one does.
+  if (billing === 'suspended' || billing === 'awaiting_payment') return skip('billing_suspended', { reason: 'billing_suspended' });
   if (billing === 'cancelled') return skip('billing_suspended', { reason: 'billing_suspended', stop: true });
   // Spec 6.4: Crons pause while the organisation moves cell; each firing is skipped, not queued.
   if (await tenantMigrationRepo.writesPaused(db, organisationId)) return skip('tenant_migration');

@@ -11,7 +11,7 @@ const columns = {
   organisationId: column.uuid(),
   requestedByMembershipId: column.uuid(),
   status: z.enum(['requested', 'running', 'completed', 'failed', 'cancelled']),
-  billingStatusAtRequest: z.enum(['active', 'past_due', 'suspended', 'cancelled']),
+  billingStatusAtRequest: z.enum(['awaiting_payment', 'active', 'past_due', 'suspended', 'cancelled']),
   formatVersion: column.text({ nonBlank: true }),
   clearanceSnapshotAt: column.timestamptz(),
   clearedMarkingIds: column.array(column.uuid()),

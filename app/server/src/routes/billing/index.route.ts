@@ -7,7 +7,7 @@ import { receivePaymentEvent } from '../../contracts/billing/paymentEvent.contra
 import { purchase } from '../../contracts/billing/purchase.contract.ts';
 import * as c from '../../contracts/billing/contract.contract.ts';
 import { setBillingStatus } from '../../contracts/billing/staff.contract.ts';
-import { changeSubscription, openBillingPortal, readBilling, startCheckout } from '../../contracts/billing/subscription.contract.ts';
+import { changeSubscription, openBillingPortal, readBilling, readPaymentStanding, startCheckout } from '../../contracts/billing/subscription.contract.ts';
 import { change as changePlan, replayChange } from '../../services/billing/subscriptions.service.ts';
 import { startPilot } from '../../contracts/billing/pilot.contract.ts';
 import { createPilots } from '../../services/billing/pilots.service.ts';
@@ -101,7 +101,7 @@ export function createBillingService(options: BillingOptions = {}): ServiceDefin
             replay: (_ref, ctx) => replayChange(billingDeps, ctx),
           }),
           route(openBillingPortal, controller.openBillingPortal),
-          route(readBilling, controller.readBilling),
+          route(readBilling, controller.readBilling), route(readPaymentStanding, controller.readPaymentStanding),
           // Siloes at provider cost plus 10%, per line (74.1).
           route(listSiloCharges, { handle: ({ query }, ctx) => siloCharges.list(ctx, query.period) }),
           // Seat counts synced with the provider (72.2, 74.5).

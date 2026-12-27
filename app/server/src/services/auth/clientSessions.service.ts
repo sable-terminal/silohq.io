@@ -13,7 +13,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { hashToken, issueSessionToken, parseSessionToken } from '../../utils/token.util.ts';
 import { recordAuthEvent } from './authEvents.service.ts';
-import { refuseWhilePaused } from './sessions.service.ts';
+import { refuseWrite } from './sessions.service.ts';
 import type { AuthDeps } from './deps.service.ts';
 
 const refused = (): AppError => new AppError('unauthenticated', 'the client id or secret is not right, or the client is revoked or expired', {
@@ -68,7 +68,7 @@ export async function issueClientSession(deps: AuthDeps, input: {
   return { accessToken: token, tokenType: 'Bearer', expiresAt };
 }
 
-export async function resolveClientSession(deps: AuthDeps, accessToken: string, writes = false): Promise<ClientSessionView> {
+export async function resolveClientSession(deps: AuthDeps, accessToken: string, writes = false, paying = false): Promise<ClientSessionView> {
   const parsed = parseSessionToken(accessToken);
   if (!parsed) throw invalidSession();
   const control = deps.databases.pool('control');
@@ -77,6 +77,6 @@ export async function resolveClientSession(deps: AuthDeps, accessToken: string, 
   const principal = await inTransaction(control, { organisationId: row.organisationId }, (db) => servicePrincipalRepo.findById(db, row.servicePrincipalId),
     { readOnly: true });
   if (!principal || principal.revokedAt !== null || (principal.expiresAt !== null && Date.parse(principal.expiresAt) <= Date.now())) throw invalidSession();
-  if (writes) await refuseWhilePaused(deps.databases, row.organisationId);
+  if (writes) await refuseWrite(deps.databases, row.organisationId, paying);
   return { sessionId: row.id, organisationId: row.organisationId, servicePrincipalId: row.servicePrincipalId, expiresAt: row.expiresAt };
 }

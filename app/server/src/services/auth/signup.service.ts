@@ -14,7 +14,9 @@
 // the new person are registered with the directory, the founder is signed in, and the
 // subscription's checkout is started as them, or the pilot (by card, its checkout; by invoice,
 // it starts at once). Until the provider's verified webhook writes
-// the subscription, the organisation has no entitlement: billing's own routes take it on.
+// the subscription, the organisation has no entitlement: billing's own routes take it on. ENG-773: and it is
+// awaiting_payment, its writes refused bar paying, until billing records the payment (the subscription's webhook, the
+// pilot's start, a contract's activation) and makes it active.
 //
 // Sent for approval (ENG-771): the one signing up names the person who approves the purchase.
 // Their own link confirms their address and sends the request (confirmSignupRequest), and the
@@ -248,6 +250,8 @@ export async function completeSignup(deps: AuthDeps, input: {
       await organisationRepo.insert(db, {
         id: organisationId, name: signup.organisationName, slug: signup.organisationSlug, plan: chosen.plan, cellId: deps.config.cell.id,
         calendarTimeZone: signup.calendarTimeZone,
+        // ENG-773: nothing is written in it, bar paying, until billing records the payment and makes it active.
+        billingStatus: 'awaiting_payment',
       });
       // Walkthrough, 6 Dec 2026: on a dedicated, sovereign or self-managed cell (defence customers), Silo staff ask first.
       if (deps.config.cell.kind !== 'commercial') await organisationRepo.update(db, organisationId, { operatorAccessApprovalRequired: true });

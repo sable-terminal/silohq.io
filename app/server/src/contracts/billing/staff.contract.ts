@@ -14,6 +14,6 @@ export const setBillingStatus = defineContract({
     status: z.enum(['active', 'past_due', 'suspended', 'cancelled']),
     reason: z.string().trim().min(3).max(200),
   }),
-  response: z.object({ billingStatus: z.enum(['active', 'past_due', 'suspended', 'cancelled']), changed: z.boolean() }),
+  response: z.object({ billingStatus: z.enum(['awaiting_payment', 'active', 'past_due', 'suspended', 'cancelled']), changed: z.boolean() }),
   maxBodyBytes: 2048,
 });

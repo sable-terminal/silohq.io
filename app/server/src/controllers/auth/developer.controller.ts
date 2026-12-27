@@ -43,7 +43,7 @@ export function developerController(deps: AuthDeps): {
     readDeveloperPolicy: { handle: (_input, ctx) => policy.readPolicy(deps, ctx) },
     updateDeveloperPolicy: { handle: (input, ctx) => policy.updatePolicy(deps, ctx, input.body) },
     issueDeveloperSession: { handle: (input, ctx) => developer.issueDeveloperSession(deps, input.body, ctx.correlationId) },
-    resolveBearerSession: { handle: (input) => developer.resolveBearer(deps, input.body.accessToken, input.body.writes === true) },
+    resolveBearerSession: { handle: (input) => developer.resolveBearer(deps, input.body.accessToken, input.body.writes === true, input.body.paying === true) },
     describeIdentity: { handle: (_input, ctx) => developer.describeIdentity(deps, ctx) },
     readDeveloperTerms: { handle: (_input, ctx) => developer.readTerms(deps, ctx) },
     openJobSession: { handle: (input, ctx) => jobs.openJobSession(deps, ctx, input.body) },

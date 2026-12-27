@@ -13,7 +13,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { contractRepo, entitlementRepo, invoiceRepo, pilotRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { AppError } from '../../utils/errors.util.ts';
+import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { requirePermission, type BillingDeps } from './deps.service.ts';
 import { checkoutLines, intervalOf, itemChanges, planEntitlement, planOf, PRODUCTS } from './plans.service.ts';
 import { createPilots, pilotViewOf } from './pilots.service.ts';
@@ -168,6 +168,20 @@ export async function portal(deps: BillingDeps, ctx: HandlerContext): Promise<{ 
   }
   const session = await deps.payments.createPortal({ customerId: latest.stripeCustomerId, returnUrl: returnUrl(deps) });
   return { portalUrl: session.url };
+}
+
+/** ENG-773: whether the organisation waits for its first payment, and whether the caller may pay for it. */
+export async function paymentStanding(deps: BillingDeps, ctx: HandlerContext): Promise<{ paymentRequired: boolean; mayPay: boolean }> {
+  const organisationId = ctx.request.organisationId!;
+  const organisation = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => organisationRepo.findById(db, organisationId),
+    { readOnly: true });
+  if (organisation === undefined) throw new AppError('not_found', 'no such organisation', { code: 'billing.organisation_unknown' });
+  if (organisation.billingStatus !== 'awaiting_payment') return { paymentRequired: false, mayPay: false };
+  const mayPay = await requirePermission(deps, ctx, 'billing.manage').then(() => true, (error: unknown) => {
+    if (isAppError(error) && error.code === 'billing.not_permitted') return false;
+    throw error;
+  });
+  return { paymentRequired: true, mayPay };
 }
 
 export async function read(deps: BillingDeps, ctx: HandlerContext): Promise<HandlerOutput<typeof readBilling>> {

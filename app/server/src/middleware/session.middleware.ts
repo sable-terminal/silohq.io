@@ -187,14 +187,14 @@ export function historyCode(failure: unknown): string | null {
 }
 
 export function edgeSession(need: PublicRoute['session'], services: ServiceClient, limiter: EdgeLimiter,
-  options: { principals?: boolean; writes?: boolean; developer?: DeveloperRouteInfo } = {})
+  options: { principals?: boolean; writes?: boolean; paying?: boolean; developer?: DeveloperRouteInfo } = {})
   : RequestHandler {
   return async (req, res, next) => {
     const locals = localsOf(res);
     const bearer = need === 'none' ? undefined : bearerOf(req.headers.authorization);
     if (bearer !== undefined) {
       const who = await services.call(resolveBearerSession, {
-        body: { accessToken: bearer, ...(options.writes === true ? { writes: true } : {}) },
+        body: { accessToken: bearer, ...(options.writes === true ? { writes: true } : {}), ...(options.paying === true ? { paying: true } : {}) },
       }, { correlationId: locals.correlationId });
       if (who.kind === 'api_client') {
         if (need !== 'complete' || options.principals !== true) throw memberRequired();
@@ -215,7 +215,9 @@ export function edgeSession(need: PublicRoute['session'], services: ServiceClien
     if (token !== undefined) locals.token = token;
     if (need !== 'none') {
       if (token === undefined) throw sessionRequired();
-      const session = await resolveEdgeSession(services, token, 'http_request', { correlationId: locals.correlationId, writes: options.writes === true });
+      const session = await resolveEdgeSession(services, token, 'http_request', {
+        correlationId: locals.correlationId, writes: options.writes === true, paying: options.paying === true,
+      });
       if (need === 'complete') requireComplete(session);
       await limitSession(limiter, res, session.sessionId, session.organisationId);
       locals.session = session;

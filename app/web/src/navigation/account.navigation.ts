@@ -58,7 +58,7 @@ export const ACCOUNT: readonly Place[] = [
 
 /** The workspace frame: what every page shows (who, where, what may be used, notifications, search). */
 export const FRAME_ROUTES: readonly RouteName[] = [
-  'currentSession', 'readOwnProfile', 'readMyPermissions', 'listMyPermittedScopes', 'readRail', 'readPreferences', 'updatePreferences', 'getResidency',
+  'currentSession', 'readOwnProfile', 'readMyPermissions', 'listMyPermittedScopes', 'readRail', 'readPaymentStanding', 'readPreferences', 'updatePreferences', 'getResidency',
   'readOrganisationLogo', 'signOut', 'signOutWithProvider', 'recordWorkspaceInteraction',
   'listNotifications', 'readNotification', 'markNotificationRead', 'acknowledgeNotification', 'readDirectory',
   // The person's shortcuts down the right of every page (D345).

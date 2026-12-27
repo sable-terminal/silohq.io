@@ -36,17 +36,22 @@ export const sessionRequired = (): AppError =>
  * The session behind a token. Auth refuses an unknown, revoked or expired one (auth.session_invalid),
  * and, for a request that writes, one whose organisation's writes are paused (tenant_migrations.writes_paused).
  */
-export async function resolveEdgeSession(services: ServiceClient, token: string, activity: SessionEvent, meta: CallMeta & { writes?: boolean })
-  : Promise<EdgeSession> {
-  const view = await services.call(resolveSession, { body: { sessionToken: token, activity, ...(meta.writes === true ? { writes: true } : {}) } }, {
+export async function resolveEdgeSession(services: ServiceClient, token: string, activity: SessionEvent,
+  meta: CallMeta & { writes?: boolean; paying?: boolean }): Promise<EdgeSession> {
+  const view = await services.call(resolveSession, {
+    body: { sessionToken: token, activity, ...(meta.writes === true ? { writes: true } : {}), ...(meta.paying === true ? { paying: true } : {}) },
+  }, {
     correlationId: meta.correlationId, ...(meta.signal ? { signal: meta.signal } : {}),
   });
   return { ...view, token };
 }
 
 /** An API client's access session behind a bearer token. Auth refuses an unknown, revoked or expired one, or a revoked client's; a write as the session's. */
-export async function resolveEdgePrincipal(services: ServiceClient, token: string, meta: CallMeta & { writes?: boolean }): Promise<EdgePrincipal> {
-  const view = await services.call(resolveClientSession, { body: { accessToken: token, ...(meta.writes === true ? { writes: true } : {}) } }, {
+export async function resolveEdgePrincipal(services: ServiceClient, token: string, meta: CallMeta & { writes?: boolean; paying?: boolean })
+  : Promise<EdgePrincipal> {
+  const view = await services.call(resolveClientSession, {
+    body: { accessToken: token, ...(meta.writes === true ? { writes: true } : {}), ...(meta.paying === true ? { paying: true } : {}) },
+  }, {
     correlationId: meta.correlationId, ...(meta.signal ? { signal: meta.signal } : {}),
   });
   return { ...view, token };

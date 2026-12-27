@@ -32,7 +32,7 @@ import styles from './settings.view.module.css';
 type Billing = Output<'readBilling'>;
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 const STATUS: Record<Billing['billingStatus'], { label: string; tone: Tone }> = {
-  active: { label: 'Active', tone: 'ok' }, past_due: { label: 'Payment overdue', tone: 'warn' }, suspended: { label: 'Suspended', tone: 'danger' }, cancelled: { label: 'Cancelled', tone: 'neutral' },
+  awaiting_payment: { label: 'Not paid for yet', tone: 'warn' }, active: { label: 'Active', tone: 'ok' }, past_due: { label: 'Payment overdue', tone: 'warn' }, suspended: { label: 'Suspended', tone: 'danger' }, cancelled: { label: 'Cancelled', tone: 'neutral' },
 };
 const INVOICE: Record<Billing['invoices'][number]['status'], { label: string; tone: Tone }> = {
   draft: { label: 'Draft', tone: 'neutral' }, open: { label: 'Open', tone: 'info' }, overdue: { label: 'Overdue', tone: 'danger' }, paid: { label: 'Paid', tone: 'ok' }, void: { label: 'Void', tone: 'neutral' },
@@ -49,7 +49,7 @@ export function Billing() {
   const [buying, setBuying] = useState(false);
   return (
     <Page title="Plan and invoices" description="Your plan, what it gives your organisation, and what you have been charged." crumbs={crumbs} width="full"
-      actions={
+      actions={read.data?.billingStatus === 'awaiting_payment' ? undefined : (
         <div className={styles.row}>
           <Button blocked={portal.blocked} pending={portal.pending} onClick={() => void portal.run({}).then((r) => {
             if (r.ok) window.location.assign(r.data.portalUrl);
@@ -57,17 +57,29 @@ export function Billing() {
           <Button onClick={() => setBuying(true)}>Buy tokens or simulations</Button>
           <Button variant="primary" onClick={() => setChanging(true)}>Change plan</Button>
         </div>
-      }>
+      )}>
       <QueryView query={read} what="Billing">
         {(b) => (
           <div className={styles.stack} data-grow-host="">
             {portal.error !== undefined ? <ErrorMessage error={portal.error} /> : null}
+            {b.billingStatus === 'awaiting_payment' ? (
+              b.pilot?.status === 'awaiting_payment'
+                ? <Banner tone="warn" urgent title="Pay for your pilot to start">Nothing can be added or changed in your organisation until the pilot is paid for. Silo opens as soon as the payment arrives.</Banner>
+                : (
+                  <Banner tone="warn" urgent title="Pay for your plan to start" action={<Button variant="primary" onClick={() => setChanging(true)}>Choose a plan and pay</Button>}>
+                    Nothing can be added or changed in your organisation until its plan is paid for. Choose the plan and its users, then pay at the checkout:
+                    Silo opens as soon as the payment arrives.
+                  </Banner>
+                )
+            ) : null}
             {b.billingStatus === 'past_due' ? <Banner tone="warn" title="Payment is overdue">Update your payment details to keep everything running.</Banner> : null}
             {b.billingStatus === 'suspended' && b.pilot?.status !== 'ended' ? <Banner tone="danger" urgent title="Your organisation is suspended">Its data is safe and can be exported; Actions, Crons and connections are paused until payment is made.</Banner> : null}
             {b.pilot !== null ? <PilotSection pilot={b.pilot} onChoosePlan={() => setChanging(true)} /> : null}
             <Section title="Plan">
               <Panel>
-                {b.subscription === null ? <EmptyNote>No subscription: your organisation is billed under a contract or sovereign terms.</EmptyNote> : (
+                {b.subscription === null ? (
+                  <EmptyNote>{b.billingStatus === 'awaiting_payment' ? 'Not paid for yet.' : 'No subscription: your organisation is billed under a contract or sovereign terms.'}</EmptyNote>
+                ) : (
                   <div className={styles.stack} data-grow-host="">
                     {b.subscription.pendingPlan !== null ? (
                       <Banner tone="info" title={`${PLANS[b.subscription.pendingPlan].name} from your renewal`}>

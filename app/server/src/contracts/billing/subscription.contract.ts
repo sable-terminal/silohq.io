@@ -73,12 +73,25 @@ const entitlementView = z.object({
   effectiveFrom: timestamp,
 });
 
+/** An organisation's billing status (spec 75.1); awaiting_payment: a self-serve sign-up not yet paid for (ENG-773). */
+export const BILLING_STATUSES = ['awaiting_payment', 'active', 'past_due', 'suspended', 'cancelled'] as const;
+
+/**
+ * ENG-773: any member: whether the organisation waits for its first payment (a self-serve sign-up not yet paid for, when
+ * every write but paying is refused), and whether this person may pay for it (billing.manage).
+ */
+export const readPaymentStanding = defineContract({
+  service: 'billing', name: 'readPaymentStanding', method: 'GET', path: '/v1/payment-standing', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none',
+  response: z.object({ paymentRequired: z.boolean(), mayPay: z.boolean() }),
+});
+
 /** billing.view: the billing page. */
 export const readBilling = defineContract({
   service: 'billing', name: 'readBilling', method: 'GET', path: '/v1/billing', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
   response: z.object({
-    billingStatus: z.enum(['active', 'past_due', 'suspended', 'cancelled']),
+    billingStatus: z.enum(BILLING_STATUSES),
     /** The organisation's fixed paid pilot, if it has had one (decision 2026-11-27). */
     pilot: pilotView.nullable(),
     subscription: z.object({

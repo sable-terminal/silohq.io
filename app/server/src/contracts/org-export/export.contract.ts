@@ -55,7 +55,7 @@ export const orgExportView = z.object({
   id: z.uuid(),
   status: z.enum(['requested', 'running', 'completed', 'failed', 'cancelled']),
   requestedByMembershipId: z.uuid(),
-  billingStatusAtRequest: z.enum(['active', 'past_due', 'suspended', 'cancelled']),
+  billingStatusAtRequest: z.enum(['awaiting_payment', 'active', 'past_due', 'suspended', 'cancelled']),
   formatVersion: z.string(),
   requestedAt: z.string(),
   startedAt: z.string().nullable(),

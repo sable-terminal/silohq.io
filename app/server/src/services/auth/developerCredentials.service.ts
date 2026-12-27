@@ -40,7 +40,7 @@ import {
   DEFAULT_RULES, controlsOf, kindOfGrant, kindRefusal, narrowScopes, noScopesLeft, rangesOf, requireAddress, requireCredentialCurrent,
   requireGrantCurrent, requireKind, requireScopesAllowed, rotationDueAt, rulesIn, type DeveloperRules,
 } from './developerPolicy.service.ts';
-import { refuseWhilePaused } from './sessions.service.ts';
+import { refuseWrite } from './sessions.service.ts';
 
 const DAY_MS = 86_400_000;
 
@@ -299,7 +299,7 @@ export async function issueDeveloperSession(deps: AuthDeps, input: {
 }
 
 /** Who a bearer token is: an API client's principal, or a person through a developer credential or an OAuth grant. */
-export async function resolveBearer(deps: AuthDeps, accessToken: string, writes = false): Promise<BearerSessionView> {
+export async function resolveBearer(deps: AuthDeps, accessToken: string, writes = false, paying = false): Promise<BearerSessionView> {
   const parsed = parseSessionToken(accessToken);
   if (!parsed) throw invalidSession();
   const control = deps.databases.pool('control');
@@ -335,7 +335,7 @@ export async function resolveBearer(deps: AuthDeps, accessToken: string, writes 
     if (!isAppError(error)) throw error;
     refusal = { category: error.category, code: error.code, message: error.message, details: { ...error.details } };
   }
-  if (writes && refusal === null) await refuseWhilePaused(deps.databases, row.organisationId);
+  if (writes && refusal === null) await refuseWrite(deps.databases, row.organisationId, paying);
   return {
     kind: 'developer', sessionId: row.id, userId: row.userId, organisationId: row.organisationId, membershipId: row.membershipId,
     authMethod: 'developer', mfa: 'satisfied', idleExpiresAt: row.expiresAt, absoluteExpiresAt: row.expiresAt,

@@ -37,6 +37,7 @@ export function routeErrorCodes(route: PublicRoute): string[] {
   if (route.session === 'complete' && route.permission === undefined && route.decidedByService === undefined) codes.push('gateway.member_required');
   if (route.forwards?.idempotency === 'keyed') codes.push('idempotency.key_missing', 'idempotency.key_reused');
   if (route.writes) codes.push('tenant_migrations.writes_paused');
+  if (route.writes && !route.paying) codes.push('billing.payment_required');
   return codes;
 }
 
@@ -149,6 +150,7 @@ function operation(route: PublicRoute, components: Components, routes: readonly 
     apiClients ? 'API clients may call it.' : route.session === 'complete' ? 'For a person: an API client is refused.' : undefined,
     keyed ? 'Send an Idempotency-Key: a retry with the same key returns the first result.' : undefined,
     route.writes ? 'Refused while your organisation\'s changes are paused (a move to another cell).' : undefined,
+    route.writes && !route.paying ? 'Refused until your organisation\'s plan is paid for.' : undefined,
     route.deprecated === undefined ? undefined
       : `Deprecated since ${route.deprecated.since}; served until ${route.deprecated.sunset}${route.deprecated.successor === undefined ? '' : `: use ${route.deprecated.successor}`}.`,
   ].filter((l) => l !== undefined);

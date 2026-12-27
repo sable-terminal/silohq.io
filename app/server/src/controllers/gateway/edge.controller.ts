@@ -134,7 +134,7 @@ export function createEdgeApp(deps: EdgeDeps): Express {
       // An API client reaches only a complete session's route whose decision the policy service makes (spec 60.5, 60.6).
       // A person's developer credential reaches every route they may use within its scopes, but browser-only ones (ENG-722).
       edgeSession(route.session, services, limiter, {
-        principals: route.permission !== undefined || route.decidedByService !== undefined, writes: route.writes,
+        principals: route.permission !== undefined || route.decidedByService !== undefined, writes: route.writes, paying: route.paying,
         developer: { name: route.name, method: route.method, browserOnly: route.browserOnly, scope: routeScope(route), recorder: deps.developerRequests },
       }),
       ...(webhook === undefined ? [jsonOnly(), jsonBody(limit)] : [signedBody(webhook, config.http.maxBodyBytes)]),

@@ -251,6 +251,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'billing.operator_session_required', categories: ['forbidden'], message: 'a staff path needs a live operator session that may act for this organisation' },
   { code: 'billing.organisation_unknown', categories: ['not_found'], message: 'no such organisation' },
   { code: 'billing.payment_declined', categories: ['conflict'] },
+  { code: 'billing.payment_required', categories: ['forbidden'], message: 'your organisation\'s plan has not been paid for yet: pay for it in Settings › Billing to start using Silo' },
   { code: 'billing.payment_requires_action', categories: ['conflict'] },
   { code: 'billing.person_required', categories: ['forbidden'], message: 'a person asks for more compute' },
   { code: 'billing.pilot_contract_seats', categories: ['validation'], message: 'a contract pilot is for five users' },

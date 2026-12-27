@@ -20,7 +20,7 @@ import { contractUsage, readOwnContracts } from '../billing/contract.contract.ts
 import { MAX_PAYMENT_EVENT_BYTES, receivePaymentEvent } from '../billing/paymentEvent.contract.ts';
 import { purchase as buy } from '../billing/purchase.contract.ts';
 import {
-  changeSubscription as change, openBillingPortal as portal, readBilling as billing, startCheckout as checkout,
+  changeSubscription as change, openBillingPortal as portal, readBilling as billing, readPaymentStanding as standing, startCheckout as checkout,
 } from '../billing/subscription.contract.ts';
 import { startPilot as pilot } from '../billing/pilot.contract.ts';
 import { readAllowance as allowance } from '../metering/allowance.contract.ts';
@@ -119,9 +119,18 @@ export const readBilling = definePublicRoute({
   reply: (output) => output,
 });
 
+/** ENG-773: any member: whether the organisation waits for its first payment, and whether they may pay for it. */
+export const readPaymentStanding = definePublicRoute({
+  name: 'readPaymentStanding', method: 'GET', path: '/billing/standing', session: 'complete', ownRecords: true,
+  response: standing.response,
+  forwards: standing,
+  call: () => ({}),
+  reply: (output) => output,
+});
+
 export const startCheckout = definePublicRoute({
   name: 'startCheckout', method: 'POST', path: '/billing/checkout', session: 'complete',
-  permission: { permission: 'billing.manage' },
+  permission: { permission: 'billing.manage' }, paying: true,
   body: checkout.body,
   response: checkout.response,
   status: 201,
@@ -144,7 +153,7 @@ export const changeSubscription = definePublicRoute({
 /** A fixed paid pilot (decision 2026-11-27): by card, the checkout to pay in; by invoice, it starts at once. */
 export const startPilot = definePublicRoute({
   name: 'startPilot', method: 'POST', path: '/billing/pilot', session: 'complete',
-  permission: { permission: 'billing.manage' },
+  permission: { permission: 'billing.manage' }, paying: true,
   body: pilot.body,
   response: pilot.response,
   status: 201,
@@ -155,7 +164,7 @@ export const startPilot = definePublicRoute({
 
 export const openBillingPortal = definePublicRoute({
   name: 'openBillingPortal', method: 'POST', path: '/billing/portal', session: 'complete',
-  permission: { permission: 'billing.manage' },
+  permission: { permission: 'billing.manage' }, paying: true,
   response: portal.response,
   status: 201,
   forwards: portal,

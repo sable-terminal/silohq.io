@@ -18,7 +18,8 @@ import { completeSignup, confirmSignupRequest, declineSignup, readSignup, startS
 import * as bc from '../../src/contracts/billing/contract.contract.ts';
 import { receivePaymentEvent } from '../../src/contracts/billing/paymentEvent.contract.ts';
 import { startPilot } from '../../src/contracts/billing/pilot.contract.ts';
-import { readBilling, startCheckout } from '../../src/contracts/billing/subscription.contract.ts';
+import { readBilling, readPaymentStanding, startCheckout } from '../../src/contracts/billing/subscription.contract.ts';
+import { resolveSession } from '../../src/contracts/auth/session.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
 import { withTransaction } from '../../src/infra/postgres.infra.ts';
 import { createBillingService } from '../../src/routes/billing/index.route.ts';
@@ -413,5 +414,50 @@ describe('a sign-up sent to the person who approves the purchase (ENG-771)', () 
       body: { token: link.token, password: PASSWORD, changes: { plan: 'business', seats: 9 } },
     }), { code: 'signup.changes_not_allowed' });
     await assert.rejects(gateway().call(confirmSignupRequest, { body: { token: link.token } }), { code: 'signup.invalid' });
+  });
+});
+
+describe('an organisation signed up and not yet paid for (ENG-773)', () => {
+  test('it waits for payment: every write but paying refused, reads go on, until the subscription is paid', async () => {
+    const gateway = cell.client('gateway');
+    await gateway.call(startSignup, {
+      body: { firstName: 'Hal', lastName: 'Hotel', email: 'hal@hotel.example', organisationName: 'Hotel', organisationSlug: 'hotel', plan: 'starter', seats: 2 },
+    });
+    const done = await gateway.call(completeSignup, { body: { token: cell.emailed.signups.findLast((l) => l.email === 'hal@hotel.example')!.token, password: PASSWORD } });
+    assert.match(done.checkoutUrl!, /^https:\/\/checkout\.example\//, 'off to pay');
+    const org = done.organisationId;
+    assert.deepEqual(await statusOf(org), { billing: 'awaiting_payment', plan: 'starter' });
+    const as = { request: { organisationId: org, membershipId: done.membershipId, userId: done.userId, sessionId: done.sessionId }, correlationId: uuidv7() };
+    assert.deepEqual(await gateway.call(readPaymentStanding, {}, as), { paymentRequired: true, mayPay: true });
+
+    const resolve = (extra: { writes?: boolean; paying?: boolean }) =>
+      gateway.call(resolveSession, { body: { sessionToken: done.sessionToken, activity: 'http_request', ...extra } });
+    await resolve({});
+    await assert.rejects(resolve({ writes: true }), { code: 'billing.payment_required' }, 'a write waits for the payment');
+    await resolve({ writes: true, paying: true });
+
+    // The checkout is paid: the provider's subscription makes it active, and everything opens.
+    const customer = fake.requests.findLast((r) => r.path === '/v1/checkout/sessions')!.form['customer']!;
+    const now = Math.floor(Date.now() / 1000);
+    const subscription = {
+      id: 'sub_hotel', object: 'subscription', customer, status: 'active', canceled_at: null,
+      items: {
+        data: [{
+          id: 'si_hotel', price: { id: 'price_starter', product: 'silo_plan_starter', unit_amount: 120_000, recurring: { interval: 'year' } }, quantity: 2,
+          current_period_start: now, current_period_end: now + 365 * 86_400,
+        }],
+      },
+      metadata: { organisation_id: org, cell_id: CELL_ID },
+    };
+    fake.subscriptions.set('sub_hotel', subscription);
+    await deliver('customer.subscription.created', subscription);
+    assert.deepEqual(await statusOf(org), { billing: 'active', plan: 'starter' });
+    assert.deepEqual(await gateway.call(readPaymentStanding, {}, as), { paymentRequired: false, mayPay: false });
+    await resolve({ writes: true });
+  });
+
+  test('a pilot by invoice is paid for by its invoice: it starts active', async () => {
+    const [delta] = (await cell.migrate.query(`select billing_status from iam.organisations where slug = 'delta'`)).rows;
+    assert.equal(delta.billing_status, 'active', 'awaiting_payment only until the pilot started');
   });
 });

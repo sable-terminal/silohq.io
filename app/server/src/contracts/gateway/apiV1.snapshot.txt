@@ -7477,7 +7477,7 @@ op POST /api/v1/background-jobs/{jobId}/cancellation cancelBackgroundJob 200 wor
         |2 boolean!
 op GET /api/v1/billing readBilling 200 billing:read
   response object!
-    billingStatus string! enum=active|cancelled|past_due|suspended
+    billingStatus string! enum=active|awaiting_payment|cancelled|past_due|suspended
     entitlement object!?
       capabilities array!
         [] string!
@@ -7692,6 +7692,10 @@ op GET /api/v1/billing/silo-charges listSiloCharges 200 billing:read
       amount string!
       providerCost string!
       uplift string!
+op GET /api/v1/billing/standing readPaymentStanding 200 billing:read
+  response object!
+    mayPay boolean!
+    paymentRequired boolean!
 op GET /api/v1/billing/storage readStorageStanding 200 billing:read
   response object!
     allowance object!?
@@ -34453,7 +34457,7 @@ op GET /api/v1/org-exports listOrgExports 200 admin:read
   response object!
     exports array!
       [] object!
-        billingStatusAtRequest string! enum=active|cancelled|past_due|suspended
+        billingStatusAtRequest string! enum=active|awaiting_payment|cancelled|past_due|suspended
         bundleBytes string!?
         bundleSha256 string!?
         completedAt string!?
@@ -34472,7 +34476,7 @@ op GET /api/v1/org-exports listOrgExports 200 admin:read
         status string! enum=cancelled|completed|failed|requested|running
 op POST /api/v1/org-exports requestOrgExport 202 admin:write
   response object!
-    billingStatusAtRequest string! enum=active|cancelled|past_due|suspended
+    billingStatusAtRequest string! enum=active|awaiting_payment|cancelled|past_due|suspended
     bundleBytes string!?
     bundleSha256 string!?
     completedAt string!?
@@ -34492,7 +34496,7 @@ op POST /api/v1/org-exports requestOrgExport 202 admin:write
 op GET /api/v1/org-exports/{exportId} getOrgExport 200 admin:read
   path.exportId string:uuid!
   response object!
-    billingStatusAtRequest string! enum=active|cancelled|past_due|suspended
+    billingStatusAtRequest string! enum=active|awaiting_payment|cancelled|past_due|suspended
     bundleBytes string!?
     bundleSha256 string!?
     completedAt string!?

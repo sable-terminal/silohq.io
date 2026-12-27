@@ -61,6 +61,26 @@ export async function refuseWhilePaused(databases: Databases, organisationId: st
   }
 }
 
+/**
+ * ENG-773: a write in an organisation a self-serve sign-up made and nobody has paid for yet (billing status
+ * awaiting_payment), unless it is the write that pays (paying: the routes that start a checkout or a pilot). Reads go on.
+ */
+export async function refuseUntilPaid(databases: Databases, organisationId: string): Promise<void> {
+  const organisation = await inTransaction(databases.pool('control'), { organisationId },
+    (db) => organisationRepo.findById(db, organisationId), { readOnly: true });
+  if (organisation?.billingStatus === 'awaiting_payment') {
+    throw new AppError('forbidden', 'your organisation\'s plan has not been paid for yet: pay for it in Settings › Billing to start using Silo', {
+      code: 'billing.payment_required',
+    });
+  }
+}
+
+/** A write in an organisation: refused while its writes are paused (a move), or until it is paid for unless it pays. */
+export async function refuseWrite(databases: Databases, organisationId: string, paying: boolean): Promise<void> {
+  await refuseWhilePaused(databases, organisationId);
+  if (!paying) await refuseUntilPaid(databases, organisationId);
+}
+
 export const invalidSession = (): AppError =>
   new AppError('unauthenticated', 'the session is not valid; sign in again', { code: 'auth.session_invalid' });
 
@@ -119,7 +139,7 @@ export interface Sessions {
    */
   issueDeveloper(db: Queryable, input: DeveloperIssueInput): Promise<{ token: string; sessionId: string; cache(): Promise<void> }>;
   /** writes: the request writes in the organisation, refused while its writes are paused. */
-  resolve(token: string, activity: SessionEvent, writes?: boolean): Promise<SessionView>;
+  resolve(token: string, activity: SessionEvent, writes?: boolean, paying?: boolean): Promise<SessionView>;
   /** Revokes the session this token names; a token that names none changes nothing. */
   revoke(token: string): Promise<void>;
   /** Ends these sessions' hot copies (their rows already revoked). */
@@ -272,7 +292,7 @@ export function createSessions(deps: SessionDeps): Sessions {
       return { token, sessionId, cache: () => quietly('written', () => writeCopy(view, hash, policyVersion, issuedAt, issuedAt, idleMinutes)) };
     },
 
-    async resolve(token, activity, writes = false) {
+    async resolve(token, activity, writes = false, paying = false) {
       const parsed = parseSessionToken(token);
       if (!parsed) throw invalidSession();
       const key = keyOf(parsed.organisationId, parsed.sessionId);
@@ -314,7 +334,7 @@ export function createSessions(deps: SessionDeps): Sessions {
           await quietly('slid', () => deps.store.setFields(sessionKeys, key, { idleExpiresAt: view.idleExpiresAt }));
         }
       }
-      if (writes) await refuseWhilePaused(deps.databases, view.organisationId);
+      if (writes) await refuseWrite(deps.databases, view.organisationId, paying);
       return view;
     },
 
