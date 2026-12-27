@@ -1270,8 +1270,21 @@ chaos everything that makes silo understand an estate should be apart of chaos n
   listed under "What Silo learned from your answers" with how many links it applies to, and can be forgotten, which reads
   those links afresh. A link settled by a lesson is listed under "Settled by Silo" and one press to undo, there and from
   an answer.
-- **Measured** with the deployment benchmark's `--asks 5`: the person answers only the questions Silo asks first, and the
-  map is scored before the rest are answered.
+- **Measured on 27 December 2026** (not independent: each set had been seen). `--asks 5` has the person answer only the
+  questions Silo asks first; `--asks-after n` answers them once n systems are connected, so what Silo learns is measured
+  on the systems connected after.
+
+  | | No questions | Five, to catch mistakes only | Five, taken in turn (kept) |
+  |---|---|---|---|
+  | The stage 11 group, asked after 50 of 100 | 115 of 185 | 115 | 120 |
+  | The third estate: proven, and wrong used as fact | 23, 2 | 23, 1 | 25, 2 |
+  | The realistic estate, asked after 10 of 21 | 39 of 42 | 40 | 40 |
+
+  Asked only to catch mistakes, the five went to links Silo used and could not check, mostly fields named for what they
+  hold, whose Yes teaches nothing new for later systems; one of the third estate's two look-alikes was among them.
+  Taken in turn with names to learn, Silo gained five links on the group and two on the third estate, and caught none.
+  Neither added a wrong link. Five questions cannot both catch every look-alike nothing could check and teach the
+  estate: the links nothing could check stay listed first under "Settled by Silo", which is where they are caught.
 
 ### Where it lives
 

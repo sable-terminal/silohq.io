@@ -19,6 +19,7 @@
 //     [--estate held-out] (ENG-793: Penhallow Water, heldOutEstate.benchmark.ts, scored once against the frozen rules)
 //     [--estate third] (ENG-794, ENG-795: Calderline Buses, thirdEstate.benchmark.ts, scored once)
 //     [--asks 5] (ENG-800: first only the few questions Silo asks first, Silo learning from them, scored before the rest)
+//     [--asks-after 50] (ENG-800: those questions answered once 50 systems are connected; the rest connected after)
 //
 // Stage 12 (ENG-649): after the map settles, Silo's questions about links are answered as a person who knows the group
 // would (from the generator's truth), and the map is scored again: questions, names answered and links decided are
@@ -540,6 +541,7 @@ export function markdown(run: Json): string {
     '',
     `- Discovered: ${m.joins.total - m.joins.missed} of ${m.joins.total} joins (${((100 * (m.joins.total - m.joins.missed)) / m.joins.total).toFixed(1)}%).`,
     `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%)${(m.joins.byBehaviour ?? 0) > 0 ? `, ${m.joins.byBehaviour} of them on how their records behave (ENG-790)` : ''}${(m.joins.byAi ?? 0) > 0 ? `, ${m.joins.byAi} on Silo's AI's reading of the field's name (ENG-788)` : ''}.`,
+    ...(run.stagedAsk === undefined ? [] : [`- The ${run.stagedAsk.asked} questions Silo asked first were answered after ${run.asksAfter} of ${run.systems} systems were connected (ENG-800: ${run.stagedAsk.yes} yes, ${run.stagedAsk.no} no, ${run.stagedAsk.some} some of them); the figures above include what Silo learned from them, applied to the systems connected after.`]),
     ...(run.afterAsks === undefined ? [] : [`- After only the ${run.askedFirst.asked} questions Silo asked first (ENG-800: ${run.askedFirst.yes} yes, ${run.askedFirst.no} no, ${run.askedFirst.some} some of them), Silo learning from each: ${run.afterAsks.joins.proven} of ${m.joins.total} used as fact (${((100 * run.afterAsks.joins.proven) / m.joins.total).toFixed(1)}%), ${run.afterAsks.wrong.usedAsFact} wrong links used as fact${run.afterAsks.wrong.usedAsFactList.length === 0 ? '' : ` (${run.afterAsks.wrong.usedAsFactList.join('; ')})`}.`]),
     ...(run.afterAnswers === undefined ? [] : [`- Used as fact after ${run.answered.names} answers in ${run.answered.questions} questions: ${run.afterAnswers.joins.proven} of ${m.joins.total} (${((100 * run.afterAnswers.joins.proven) / m.joins.total).toFixed(1)}%).`]),
     '',
@@ -579,10 +581,19 @@ async function main(): Promise<void> {
     const started = Date.now();
     const deadline = started + HOURS * 3_600_000;
     const connected: Connected[] = [];
+    // ENG-800 (--asks-after n): the few questions Silo asks first answered once n systems are connected, so what it learns
+    // is measured on the systems connected after them (where a lesson applies with no one asked).
+    const asksAfter = arg('asks-after') === undefined ? undefined : Number(arg('asks-after'));
+    let stagedAsk: Awaited<ReturnType<typeof answerAskedFirst>> | undefined;
     for (const [i, s] of d.systems.entries()) {
       const c = await connectOne(silo, s, scopeId);
       connected.push(c);
       console.log(`  ${String(i + 1).padStart(3)} ${s.name}: ${c.verified ? 'verified' : `failed at ${c.failedAt}: ${c.why}`} (${c.connectSeconds}s connecting, ${c.readSeconds}s making types)`);
+      if (asksAfter !== undefined && i + 1 === asksAfter) {
+        await settle(silo, connected.flatMap((x) => (x.connectionId === null ? [] : [x.connectionId])), Date.now() + 3_600_000);
+        stagedAsk = await answerAskedFirst(silo, d, connected, Number(arg('asks') ?? 5));
+        console.log(`  the ${stagedAsk.asked} questions Silo asked first after ${asksAfter} systems answered (${stagedAsk.yes} yes, ${stagedAsk.no} no, ${stagedAsk.some} some of them)`);
+      }
     }
     const connectingSeconds = seconds(Date.now() - started);
     const ids = connected.flatMap((c) => (c.connectionId === null ? [] : [c.connectionId]));
@@ -591,7 +602,7 @@ async function main(): Promise<void> {
     await typesOf(silo, connected);
     const map = score(d, connected, settled.patterns);
     // ENG-800 (--asks k): first only the few questions Silo asks first, Silo learning from them; the map scored after.
-    const asks = arg('asks') === undefined ? undefined : Number(arg('asks'));
+    const asks = arg('asks') === undefined || asksAfter !== undefined ? undefined : Number(arg('asks'));
     const askedFirst = asks === undefined ? undefined : await answerAskedFirst(silo, d, connected, asks);
     const afterAsks = askedFirst === undefined ? undefined : score(d, connected, await patternsOf(silo, ids));
     if (afterAsks !== undefined) console.log(`  after the ${askedFirst!.asked} questions Silo asked first: ${afterAsks.joins.proven} of ${afterAsks.joins.total} proven, ${afterAsks.wrong.usedAsFact} wrong used as fact`);
@@ -615,7 +626,7 @@ async function main(): Promise<void> {
         connectSeconds: connected.reduce((n, c) => n + c.connectSeconds, 0), readSeconds: connected.reduce((n, c) => n + c.readSeconds, 0),
         connectingSeconds, mappingSeconds: settled.mappingSeconds, totalSeconds,
       },
-      connected, map, answered, afterAnswers, askedFirst, afterAsks,
+      connected, map, answered, afterAnswers, askedFirst, afterAsks, ...(stagedAsk === undefined ? {} : { stagedAsk, asksAfter }),
     };
     mkdirSync(OUT, { recursive: true });
     const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-deployment-${d.systems.length}`);

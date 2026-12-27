@@ -18,7 +18,7 @@ describe('the questions Silo asks first', () => {
     assert.equal(unsureOf(c({ waiting: true, contradicted: true })), 1, 'the records already say why it waits');
   });
 
-  test('those deciding most first, one per name and at most two per kind of record, never more than five', () => {
+  test('in turn to catch a mistake and to learn a name, the most decided first, one per name and two per kind of record, at most five', () => {
     const candidates = [
       c({ name: 'approved_by', target: 'hr|staff|staff_no', links: 6 }),
       c({ name: 'raised_by', target: 'hr|staff|staff_no', links: 2 }),
@@ -32,7 +32,8 @@ describe('the questions Silo asks first', () => {
     ];
     const ranks = askFirst(candidates);
     assert.equal(ranks.size, 5);
-    assert.equal(ranks.get(0), 1, 'approved_by decides the most');
+    assert.equal(ranks.get(3), 1, 'first, a name used with nothing to check it (to catch a mistake)');
+    assert.equal(ranks.get(0), 2, 'then the waiting name deciding the most (to learn it)');
     assert.equal(ranks.has(4), false, 'what the records settled is never asked');
     assert.equal(ranks.has(8), false, 'one question per name');
     const staff = [0, 1, 2].filter((i) => ranks.has(i));

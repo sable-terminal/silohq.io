@@ -2,7 +2,8 @@
 // those whose answer teaches it most. A question is worth asking where Silo is unsure (a name or a reading nothing in the
 // records could check, or one waiting) and where its answer decides much: the links listed under it, the other questions
 // sharing its name, and (for a No, which teaches Silo the system holds others' look-alike codes) the unchecked links in
-// the same systems. At most one question for each name and two for each kind of record, so the few cover the estate.
+// the same systems. Taken in turn for its two purposes, catching a mistake and learning a name; at most one question for
+// each name and two for each kind of record, so the few cover the estate.
 // Names, counts and keys only.
 
 /** What the ranking reads of one name in one question. */
@@ -51,19 +52,33 @@ export function askFirst(candidates: readonly AskCandidate[], k = ASK_FIRST): Ma
   }
   const scored = candidates.map((c, i) => {
     const unsure = unsureOf(c);
-    const reach = c.links + (byName.get(c.name.toLowerCase())! - 1) + c.holders.reduce((n, h) => n + (uncheckedIn.get(h) ?? 0), 0) - (c.waiting ? 0 : c.links);
+    // Reach: the links it decides; the other questions with its name (a name that recurs teaches most, here and later);
+    // and, for a No, the unchecked links it would hold back in the same systems.
+    const reach = c.links + 2 * (byName.get(c.name.toLowerCase())! - 1) + c.holders.reduce((n, h) => n + (uncheckedIn.get(h) ?? 0), 0) - (c.waiting ? 0 : c.links);
     return { i, c, score: unsure * (1 + Math.log2(1 + Math.max(0, reach))) };
   }).filter((x) => x.score > 0).sort((a, b) => b.score - a.score || a.c.name.localeCompare(b.c.name));
+  // Two purposes, taken in turn: to catch a mistake (a link used that nothing could check: its answer protects the answers
+  // using it) and to learn (a link waiting: its answer teaches Silo the name, which recurs in this estate and the systems
+  // connected later). A Yes about a link Silo already uses teaches it little for later systems, so neither crowds out the other.
+  const risk = scored.filter((x) => !x.c.waiting);
+  const learn = scored.filter((x) => x.c.waiting);
   const out = new Map<number, number>();
   const names = new Set<string>();
   const perTarget = new Map<string, number>();
-  for (const x of scored) {
-    if (out.size >= k) break;
-    const name = x.c.name.toLowerCase();
-    if (names.has(name) || (perTarget.get(x.c.target) ?? 0) >= 2) continue;
-    names.add(name);
-    perTarget.set(x.c.target, (perTarget.get(x.c.target) ?? 0) + 1);
-    out.set(x.i, out.size + 1);
+  const take = (list: typeof scored): boolean => {
+    for (const x of list) {
+      const name = x.c.name.toLowerCase();
+      if (out.has(x.i) || names.has(name) || (perTarget.get(x.c.target) ?? 0) >= 2) continue;
+      names.add(name);
+      perTarget.set(x.c.target, (perTarget.get(x.c.target) ?? 0) + 1);
+      out.set(x.i, out.size + 1);
+      return true;
+    }
+    return false;
+  };
+  for (let turn = 0; out.size < k; turn += 1) {
+    const first = turn % 2 === 0 ? risk : learn;
+    if (!take(first) && !take(first === risk ? learn : risk)) break;
   }
   return out;
 }
