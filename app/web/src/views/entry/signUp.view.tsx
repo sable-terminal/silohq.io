@@ -6,7 +6,10 @@
 // the plan, on a wider card that compares the plans in one table and asks what the plan chosen needs: a plan (ENG-744) its
 // users, with the price a year as they change; the fixed paid pilot (decision 2026-11-27) how it is paid, its terms in full;
 // Enterprise, which is sales-led, what to discuss, sent to Silo as an enquiry. Under that, the earlier answers with Change,
-// what happens next, and the send. The organisation's time zone is the browser's, sent without asking (Settings › Calendar
+// what happens next, and the send. ENG-771: the plan starts at one user; someone not paying themselves names the person who
+// approves the purchase, and the plan goes to them once their own address is confirmed (approveSignUp.view.tsx); a pilot
+// arranged with Silo (£7,500, a contract pilot) is asked for as an enquiry; and a video walkthrough is a click away from the
+// first card and the plan step. The organisation's time zone is the browser's, sent without asking (Settings › Calendar
 // changes it). Enter takes each card's action and Back keeps what was entered. Nothing is created until the emailed link is
 // opened, and no password is asked for until then: the link's page asks only for one (a new password, or an existing
 // account's own), signs the founder in, then goes to the checkout when the plan is paid for.
@@ -23,11 +26,16 @@ import { Time } from '../../components/time.component.tsx';
 import { useData } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { slugOf } from '../../utils/slug.util.ts';
+import { ApproveSignUp, SendForApproval } from './approveSignUp.view.tsx';
+import { Facts, Group, NextSteps } from './summary.view.tsx';
 import { CardActions, EntryFrame, rememberOrganisation, takeToken } from './frame.view.tsx';
 import { PlanTable } from './planTable.view.tsx';
-import { allowanceNote, money, PILOT_OFFER, pilotFeeMinor, PLAN_IDS, pounds, priceOf, SELF_SERVE, type PlanChoice, type PlanId } from './plans.view.ts';
+import {
+  allowanceNote, CONTRACT_PILOT, money, PILOT_OFFER, pilotFeeMinor, PLAN_IDS, pounds, priceOf, SELF_SERVE, type PlanChoice, type PlanId,
+} from './plans.view.ts';
 import { PriceBreakdown } from './price.view.tsx';
 import { useAttempt } from './signIn.view.tsx';
+import { WalkthroughLink } from './walkthrough.view.tsx';
 import styles from './frame.view.module.css';
 import own from './signUp.view.module.css';
 
@@ -68,47 +76,6 @@ function linkedChoice(): PlanChoice {
   return asked === 'pilot' || asked === 'enterprise' || (PLAN_IDS as readonly string[]).includes(asked ?? '') ? asked as PlanChoice : 'professional';
 }
 
-/** Labelled values, the label in a column of its own. */
-function Facts({ rows }: { rows: readonly { label: string; value: ReactNode }[] }) {
-  return (
-    <dl className={own.facts}>
-      {rows.map((row) => (
-        <div key={row.label} className={own.fact}>
-          <dt>{row.label}</dt>
-          <dd>{row.value}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-/** One part of a summary, its title on the left and, where it can be changed, Change on the right. */
-function Group({ title, onChange, children }: { title: string; onChange?: (() => void) | undefined; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className={own.group} aria-labelledby={id}>
-      <header className={own.groupHead}>
-        <h2 id={id} className={own.groupTitle}>{title}</h2>
-        {onChange !== undefined ? <Button variant="link" size="sm" onClick={onChange} aria-label={`Change ${title.toLowerCase()}`}>Change</Button> : null}
-      </header>
-      {children}
-    </section>
-  );
-}
-
-/** What happens after this page, in order. */
-function NextSteps({ title, steps }: { title: string; steps: readonly ReactNode[] }) {
-  const id = useId();
-  return (
-    <section className={own.next} aria-labelledby={id}>
-      <h2 id={id} className={own.groupTitle}>{title}</h2>
-      <ol className={own.steps}>
-        {steps.map((step, i) => <li key={i}><span>{step}</span></li>)}
-      </ol>
-    </section>
-  );
-}
-
 /** An amount plus VAT: in mono where it stands as a value, in the text's own face inside a sentence. */
 const plusVat = (minor: number) => <><span className={own.figure}>{pounds(minor)}</span> + VAT</>;
 const plusVatText = (minor: number) => `${pounds(minor)} + VAT`;
@@ -125,13 +92,19 @@ export function SignUp() {
   const [slug, setSlug] = useState('');
   const [slugEdited, setSlugEdited] = useState(false);
   const [plan, setPlan] = useState<PlanChoice>('professional');
-  const [seats, setSeats] = useState('5');
+  // ENG-771: one user to start; a trial is usually one person's.
+  const [seats, setSeats] = useState('1');
+  // ENG-771: someone not paying themselves sends the plan to whoever approves the purchase.
+  const [payer, setPayer] = useState<'me' | 'approver'>('me');
+  const [approver, setApprover] = useState({ firstName: '', lastName: '', email: '', note: '' });
+  // ENG-771: a pilot arranged with Silo (a contract pilot), asked for as an enquiry.
+  const [requestingPilot, setRequestingPilot] = useState(false);
   const [payment, setPayment] = useState<Payment>('card');
   const [purchaseOrder, setPurchaseOrder] = useState('');
   const [contact, setContact] = useState({ seats: '', message: '' });
   const [needs, setNeeds] = useState<Need[]>([]);
-  const [sent, setSent] = useState<{ email: string; expiresAt: string } | undefined>(undefined);
-  const [enquired, setEnquired] = useState<{ email: string; reference: string } | undefined>(undefined);
+  const [sent, setSent] = useState<{ email: string; expiresAt: string; approverName?: string } | undefined>(undefined);
+  const [enquired, setEnquired] = useState<{ email: string; reference: string; pilot: boolean } | undefined>(undefined);
   const { busy, problem, attempt, clear } = useAttempt();
   useEffect(() => setPlan(linkedChoice()), []);
 
@@ -143,12 +116,17 @@ export function SignUp() {
   const enquirySeats = contact.seats.trim() === '' ? undefined : Number.parseInt(contact.seats, 10);
   const enquirySeatsValid = enquirySeats === undefined || (Number.isInteger(enquirySeats) && enquirySeats >= 1);
   const fullName = `${first.trim()} ${last.trim()}`;
+  const sendingOn = payer === 'approver' && plan !== 'enterprise' && !requestingPilot;
+  const approverName = `${approver.firstName.trim()} ${approver.lastName.trim()}`.trim();
+  const approverSelf = approver.email.trim() !== '' && approver.email.trim().toLowerCase() === email.trim().toLowerCase();
+  const approverValid = !sendingOn
+    || (approver.firstName.trim() !== '' && approver.lastName.trim() !== '' && EMAIL.test(approver.email.trim()) && !approverSelf);
   // One card each: the address, the person, the organisation, the plan.
   const valid = [
     EMAIL.test(email.trim()),
     first.trim() !== '' && last.trim() !== '',
     name.trim() !== '' && SHORT_NAME.test(shortName),
-    subscription || plan === 'pilot' ? seatsValid : plan === 'enterprise' ? enquirySeatsValid : true,
+    requestingPilot || plan === 'enterprise' ? enquirySeatsValid : (subscription || plan === 'pilot') && seatsValid && approverValid,
   ];
   const ready = valid.every(Boolean);
 
@@ -166,23 +144,29 @@ export function SignUp() {
     attempt(async () => {
       const done = await api.call('submitEnterpriseEnquiry', {
         body: {
-          name: fullName, email: email.trim(), organisationName: name.trim(), needs,
+          name: fullName, email: email.trim(), organisationName: name.trim(), needs: requestingPilot ? ['pilot'] : needs,
           ...(jobTitle.trim() === '' ? {} : { jobTitle: jobTitle.trim() }),
           ...(enquirySeats === undefined ? {} : { seats: enquirySeats }),
           ...(contact.message.trim() === '' ? {} : { message: contact.message.trim() }),
         },
       });
-      setEnquired({ email: email.trim(), reference: done.reference });
+      setEnquired({ email: email.trim(), reference: done.reference, pilot: requestingPilot });
     });
   };
   const send = (event: FormEvent) => {
     event.preventDefault();
-    if (!ready || plan === 'enterprise') return;
+    if (!ready || plan === 'enterprise' || requestingPilot) return;
     attempt(async () => {
       const common = {
         firstName: first.trim(), lastName: last.trim(), ...(jobTitle.trim() === '' ? {} : { jobTitle: jobTitle.trim() }),
         email: email.trim(), organisationName: name.trim(), organisationSlug: shortName,
         ...(browserZone() === undefined ? {} : { timeZone: browserZone() }),
+        ...(sendingOn ? {
+          approver: {
+            firstName: approver.firstName.trim(), lastName: approver.lastName.trim(), email: approver.email.trim(),
+            ...(approver.note.trim() === '' ? {} : { note: approver.note.trim() }),
+          },
+        } : {}),
       };
       const started = await api.call('startSignup', {
         body: plan === 'pilot'
@@ -192,12 +176,25 @@ export function SignUp() {
           }
           : { ...common, plan: chosenPlan!, seats: seatCount },
       });
-      setSent({ email: email.trim(), expiresAt: started.expiresAt });
+      setSent({ email: email.trim(), expiresAt: started.expiresAt, ...(sendingOn ? { approverName } : {}) });
     });
   };
 
+  /** What the plan chosen costs, in a sentence, where it can be said. */
+  const amount = !seatsValid ? undefined : plan === 'pilot' ? plusVatText(pilotFeeMinor(seatCount))
+    : chosenPlan !== undefined ? `${money(priceOf(chosenPlan, seatCount).totalMinor)} + VAT` : undefined;
+  /** ENG-771: what follows when the plan goes to the person who approves it. */
+  const approvalSteps: ReactNode[] = [
+    `Opening it sends the plan to ${approverName || 'them'}, who has 7 days to approve or decline it and may change the plan or users first.`,
+    plan === 'pilot'
+      ? payment === 'invoice'
+        ? `When they approve, the pilot starts at once and its invoice${amount !== undefined ? `, ${amount},` : ''} goes to them with ${PILOT_OFFER.invoiceDays} days to pay.`
+        : `When they approve, they pay ${amount ?? 'for the pilot'} by card and it runs ${PILOT_OFFER.months} months.`
+      : `When they approve, they pay ${amount !== undefined ? `${amount} for the year` : 'for the year'} by card.`,
+    'They become the organisation\'s first administrator and you are invited to join as an Admin. If they decline, Silo emails you their reason.',
+  ];
   /** What follows the confirmation email, for the plan chosen. */
-  const afterwards: ReactNode[] = [
+  const afterwards: ReactNode[] = sendingOn ? approvalSteps : [
     'Open the link and choose your password.',
     plan === 'pilot'
       ? payment === 'invoice'
@@ -213,7 +210,10 @@ export function SignUp() {
 
   if (enquired !== undefined) {
     return (
-      <EntryFrame title="Enquiry sent" foot={null} intro={<>Silo will contact you at <strong>{enquired.email}</strong> to arrange a call.</>}>
+      <EntryFrame title={enquired.pilot ? 'Pilot request sent' : 'Enquiry sent'} foot={null}
+        intro={enquired.pilot
+          ? <>Silo will contact you at <strong>{enquired.email}</strong> to arrange the pilot and send its invoice.</>
+          : <>Silo will contact you at <strong>{enquired.email}</strong> to arrange a call.</>}>
         <div className={own.summary}>
           <Group title="Your enquiry">
             <Facts rows={[
@@ -223,7 +223,7 @@ export function SignUp() {
             ]} />
           </Group>
         </div>
-        <section className={own.callout} aria-labelledby="pilot-offer">
+        {enquired.pilot ? null : <section className={own.callout} aria-labelledby="pilot-offer">
           <div className={own.calloutText}>
             <h2 id="pilot-offer" className={own.calloutTitle}>Start sooner with a pilot</h2>
             <p>{PILOT_OFFER.months} months with Enterprise features at {pounds(PILOT_OFFER.pricePerUserMonthMinor)} per user a month + VAT, paid up front and
@@ -234,14 +234,16 @@ export function SignUp() {
             setPlan('pilot');
             go(3);
           }}>Choose the pilot</Button>
-        </section>
+        </section>}
       </EntryFrame>
     );
   }
 
   if (sent !== undefined) {
     return (
-      <EntryFrame title="Check your email" foot={null} intro="Silo sent a link to confirm your address. Nothing is created until you open it.">
+      <EntryFrame title="Check your email" foot={null} intro={sent.approverName !== undefined
+        ? `Silo sent a link to confirm your address. Nothing goes to ${sent.approverName} until you open it.`
+        : 'Silo sent a link to confirm your address. Nothing is created until you open it.'}>
         <div className={own.summary}>
           <div className={own.group}>
             <Facts rows={[
@@ -271,6 +273,7 @@ export function SignUp() {
             placeholder="you@yourcompany.com" />
           <div className={styles.links}>
             <span>Already use Silo? <Link href="/sign-in/">Sign in</Link></span>
+            <WalkthroughLink label="See Silo first: watch a video walkthrough" />
           </div>
           <CardActions>
             <Button type="submit" variant="primary" disabled={!valid[0]}>Next</Button>
@@ -322,32 +325,79 @@ export function SignUp() {
   }
 
   const enterprise = plan === 'enterprise';
+  const enquiring = enterprise || requestingPilot;
   return (
-    <EntryFrame title="Choose a plan" identity={who} foot={null} wide
-      intro="Compare what each plan includes. Each is priced per user a month and paid yearly.">
-      <form className={styles.form} onSubmit={enterprise ? enquire : send} noValidate>
+    <EntryFrame title={requestingPilot ? 'Request a pilot' : 'Choose a plan'} identity={who} foot={null} wide
+      intro={requestingPilot
+        ? 'A pilot arranged with Silo: Silo contacts you to set it up and sends its invoice.'
+        : <>Compare what each plan includes. Each is priced per user a month and paid yearly. <WalkthroughLink /></>}>
+      <form className={styles.form} onSubmit={enquiring ? enquire : send} noValidate>
         {failure}
-        <div className={own.compare}>
-          <PlanTable value={plan} onChange={(p) => {
-            clear();
-            setPlan(p);
-          }} />
-          <p className={own.note}>{allowanceNote()}</p>
-        </div>
-        {subscription || plan === 'pilot' ? (
+        {requestingPilot ? (
+          <>
+            <div className={[own.summary, own.quiet].join(' ')}>
+              <Group title="A pilot arranged with Silo">
+                <Facts rows={[
+                  { label: 'Fee', value: <>{plusVat(CONTRACT_PILOT.feeMinor)}, fixed</> },
+                  { label: 'Length', value: `${CONTRACT_PILOT.weeks} weeks from when Silo sets it up` },
+                  { label: 'Users', value: <span className={own.figure}>{CONTRACT_PILOT.seats}</span> },
+                  { label: 'Paid by', value: `Invoice, with ${PILOT_OFFER.invoiceDays} days to pay` },
+                  { label: 'Credit', value: <><span className={own.figure}>{pounds(CONTRACT_PILOT.feeMinor)}</span> off your first year if you choose a plan within {PILOT_OFFER.conversionWindowDays} days of the end</> },
+                ]} />
+              </Group>
+            </div>
+            <div className={styles.row}>
+              <TextField label="People who would use Silo (optional)" type="number" min={1} value={contact.seats}
+                onChange={(e) => setContact({ ...contact, seats: e.target.value })}
+                error={enquirySeatsValid ? undefined : 'A whole number, 1 or more'} />
+            </div>
+            <TextArea label="What would you like the pilot to show? (optional)" rows={3} maxLength={4000} value={contact.message}
+              hint="The systems and the problem you have in mind. Please leave out any of your data itself."
+              onChange={(e) => setContact({ ...contact, message: e.target.value })} />
+            <div className={own.ways}>
+              <Button variant="link" size="sm" onClick={() => {
+                clear();
+                setRequestingPilot(false);
+              }}>Back to the plans</Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className={own.compare}>
+              <PlanTable value={plan} onChange={(p) => {
+                clear();
+                setPlan(p);
+              }} />
+              <p className={own.note}>{allowanceNote()}</p>
+            </div>
+            <section className={own.callout} aria-labelledby="pilot-request">
+              <div className={own.calloutText}>
+                <h2 id="pilot-request" className={own.calloutTitle}>Rather Silo ran a pilot with you?</h2>
+                <p>A pilot arranged with Silo: {plusVatText(CONTRACT_PILOT.feeMinor)} for {CONTRACT_PILOT.weeks} weeks and {CONTRACT_PILOT.seats} users, invoiced.</p>
+              </div>
+              <Button onClick={() => {
+                clear();
+                setRequestingPilot(true);
+              }}>Request a pilot</Button>
+            </section>
+          </>
+        )}
+        {!requestingPilot && (subscription || plan === 'pilot') ? (
           <div className={styles.row}>
             <TextField label="Users" hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}`} type="number" min={1} max={SELF_SERVE.seatsMax} aria-required value={seats}
               onChange={(e) => setSeats(e.target.value)} error={seats !== '' && !seatsValid ? `A whole number from 1 to ${SELF_SERVE.seatsMax}` : undefined} />
           </div>
         ) : null}
-        {chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
-        {plan === 'pilot' ? (
+        {!requestingPilot && chosenPlan !== undefined && seatsValid ? <PriceBreakdown plan={chosenPlan} seats={seatCount} /> : null}
+        {!requestingPilot && plan === 'pilot' ? (
           <>
             <div className={styles.row}>
               <Segmented<Payment> name="payment" label="Pay by" value={payment} onChange={setPayment} options={[
                 { value: 'card', label: 'Card' },
                 { value: 'invoice', label: 'Invoice' },
-              ]} hint={payment === 'card' ? 'At checkout, once your account is set up' : `Emailed to you with ${PILOT_OFFER.invoiceDays} days to pay`} />
+              ]} hint={payment === 'card'
+                ? sendingOn ? 'At checkout, by whoever approves it' : 'At checkout, once your account is set up'
+                : `Emailed to ${sendingOn ? 'whoever approves it' : 'you'} with ${PILOT_OFFER.invoiceDays} days to pay`} />
               {payment === 'invoice' ? (
                 <TextField label="Purchase order (optional)" hint="Shown on the invoice" maxLength={100} value={purchaseOrder}
                   onChange={(e) => setPurchaseOrder(e.target.value)} />
@@ -357,7 +407,7 @@ export function SignUp() {
               <Group title="Pilot terms">
                 <Facts rows={[
                   { label: 'Price', value: <><span className={own.figure}>{pounds(PILOT_OFFER.pricePerUserMonthMinor)}</span> per user a month + VAT</> },
-                  { label: 'Length', value: `${PILOT_OFFER.months} months from ${payment === 'card' ? 'payment' : 'when your account is set up'}` },
+                  { label: 'Length', value: `${PILOT_OFFER.months} months from ${payment === 'card' ? 'payment' : 'when the account is set up'}` },
                   ...seatsValid ? [
                     { label: 'Fee', value: <>{plusVat(pilotFeeMinor(seatCount))} for {users(seatCount)}, paid up front</> },
                     { label: 'Credit', value: <><span className={own.figure}>{pounds(pilotFeeMinor(seatCount))}</span> off your first year if you choose a plan within {PILOT_OFFER.conversionWindowDays} days of the end</> },
@@ -368,7 +418,37 @@ export function SignUp() {
             </div>
           </>
         ) : null}
-        {enterprise ? (
+        {!enquiring ? (
+          <>
+            <div className={styles.row}>
+              <Segmented<'me' | 'approver'> name="payer" label="Who pays" value={payer} onChange={(v) => {
+                clear();
+                setPayer(v);
+              }} options={[
+                { value: 'me', label: 'I do' },
+                { value: 'approver', label: 'Someone else' },
+              ]} hint="Not paying yourself? Silo sends the plan to whoever approves the purchase." />
+            </div>
+            {sendingOn ? (
+              <div className={styles.form}>
+                <div className={styles.row}>
+                  <TextField label="Their first name" autoComplete="off" aria-required maxLength={100} value={approver.firstName}
+                    onChange={(e) => setApprover({ ...approver, firstName: e.target.value })} />
+                  <TextField label="Their last name" autoComplete="off" aria-required maxLength={100} value={approver.lastName}
+                    onChange={(e) => setApprover({ ...approver, lastName: e.target.value })} />
+                </div>
+                <TextField label="Their work email" type="email" autoComplete="off" aria-required value={approver.email}
+                  onChange={(e) => setApprover({ ...approver, email: e.target.value })}
+                  error={approverSelf ? 'Name someone other than yourself: you pay for it yourself with “I do”'
+                    : approver.email.trim() !== '' && !EMAIL.test(approver.email.trim()) ? 'An email address, such as name@company.com' : undefined} />
+                <TextArea label="A note to them (optional)" rows={3} maxLength={2000} value={approver.note}
+                  hint="Shown beside the plan when they open the link."
+                  onChange={(e) => setApprover({ ...approver, note: e.target.value })} />
+              </div>
+            ) : null}
+          </>
+        ) : null}
+        {enterprise && !requestingPilot ? (
           <div className={styles.form}>
             <p className={own.note}>Enterprise is priced and agreed with Silo on an annual contract. Tell us what you need and Silo will arrange a call.</p>
             <div className={styles.row}>
@@ -402,12 +482,18 @@ export function SignUp() {
             ]} />
           </Group>
         </div>
-        <NextSteps title="What happens next" steps={enterprise
-          ? [<>Silo replies to <strong>{email.trim()}</strong> to arrange a call.</>, 'Once the contract is agreed, Silo sets up your organisation on it.']
-          : [<>Silo emails a link to <strong>{email.trim()}</strong>. Nothing is created until you open it.</>, ...afterwards]} />
+        <NextSteps title="What happens next" steps={requestingPilot
+          ? [<>Silo replies to <strong>{email.trim()}</strong> to arrange the pilot.</>, `Silo sets up your organisation and sends the invoice, ${plusVatText(CONTRACT_PILOT.feeMinor)}, with ${PILOT_OFFER.invoiceDays} days to pay.`]
+          : enterprise
+            ? [<>Silo replies to <strong>{email.trim()}</strong> to arrange a call.</>, 'Once the contract is agreed, Silo sets up your organisation on it.']
+            : sendingOn
+              ? [<>Silo emails a link to <strong>{email.trim()}</strong> to confirm your address.</>, ...afterwards]
+              : [<>Silo emails a link to <strong>{email.trim()}</strong>. Nothing is created until you open it.</>, ...afterwards]} />
         <CardActions>
           <Button onClick={() => go(2)}>Back</Button>
-          <Button type="submit" variant="primary" pending={busy} disabled={!ready}>{enterprise ? 'Send enquiry' : 'Send confirmation link'}</Button>
+          <Button type="submit" variant="primary" pending={busy} disabled={!ready}>
+            {requestingPilot ? 'Send pilot request' : enterprise ? 'Send enquiry' : sendingOn ? 'Send for approval' : 'Send confirmation link'}
+          </Button>
         </CardActions>
       </form>
     </EntryFrame>
@@ -446,6 +532,9 @@ export function CompleteSignUp() {
     );
   }
   const info = link!;
+  // ENG-771: a sign-up sent to the person who approves the purchase: the one who asked confirming, or the approver deciding.
+  if (info.purpose === 'send_for_approval') return <SendForApproval token={token} info={info} />;
+  if (info.purpose === 'approve') return <ApproveSignUp token={token} info={info} />;
 
   if (info.account === 'sso_only') {
     return (

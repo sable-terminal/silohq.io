@@ -1,6 +1,6 @@
 // The notify endpoints: contract to the service.
 
-import type { sendAuthEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
+import type { sendAuthEmail, sendSignupDeclinedEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import type { sendConnectionEmail } from '../../contracts/notify/connectionEmail.contract.ts';
 import type {
   acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, readNotification, raiseNotification, readWebPushKey, registerPushDevice,
@@ -21,6 +21,7 @@ function recipient(ctx: HandlerContext): string {
 export function notifyController(notify: Notify): {
   sendAuthEmail: RouteHandlers<typeof sendAuthEmail>;
   sendSignupEmail: RouteHandlers<typeof sendSignupEmail>;
+  sendSignupDeclinedEmail: RouteHandlers<typeof sendSignupDeclinedEmail>;
   sendConnectionEmail: RouteHandlers<typeof sendConnectionEmail>;
   raiseNotification: RouteHandlers<typeof raiseNotification>;
   listNotifications: RouteHandlers<typeof listNotifications>;
@@ -45,6 +46,12 @@ export function notifyController(notify: Notify): {
     sendSignupEmail: {
       async handle(input) {
         await notify.sendSignupEmail(input.body);
+        return undefined;
+      },
+    },
+    sendSignupDeclinedEmail: {
+      async handle(input) {
+        await notify.sendSignupDeclinedEmail(input.body);
         return undefined;
       },
     },

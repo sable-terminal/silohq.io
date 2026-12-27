@@ -10,7 +10,7 @@ import type { MailMessage } from './mailer.service.ts';
 
 const escapeHtml = (text: string): string =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-const plain = (text: string): string => text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, 200);
+const plain = (text: string, most = 200): string => text.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim().slice(0, most);
 const when = (iso: string): string => `${new Date(iso).toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 
 export interface LinkTarget {
@@ -48,6 +48,41 @@ export function signupEmail(to: string, baseUrl: string, organisationName: strin
     `To confirm it is yours and finish, open this link before ${when(expiresAt)}. It works once.`,
     { href: `${baseUrl}/sign-up/complete/#token=${encodeURIComponent(token)}` },
     'If you did not sign up, ignore this email: nothing is created until the link is opened.',
+  ]);
+}
+
+/** ENG-771: the one who asked confirms their address, which sends the request to the person who approves it. */
+export function signupRequestEmail(to: string, baseUrl: string, organisationName: string, token: string, expiresAt: string,
+  approver: { name: string; email: string }): MailMessage {
+  const organisation = plain(organisationName);
+  const who = `${plain(approver.name)} (${plain(approver.email, 320)})`;
+  return message(to, `Confirm your email to send ${organisation} on Silo to ${plain(approver.name)} for approval`, [
+    `Someone used this address to ask ${who} to approve ${organisation} on Silo.`,
+    `To confirm it is yours and send the request, open this link before ${when(expiresAt)}. It works once.`,
+    { href: `${baseUrl}/sign-up/complete/#token=${encodeURIComponent(token)}` },
+    'If you did not ask for this, ignore this email: nothing is sent until the link is opened.',
+  ]);
+}
+
+/** ENG-771: the person who approves the purchase: the plan and its price are on the link's page, with Approve and Decline. */
+export function signupApprovalEmail(to: string, baseUrl: string, organisationName: string, token: string, expiresAt: string,
+  requester: { name: string; email: string }): MailMessage {
+  const organisation = plain(organisationName);
+  return message(to, `${plain(requester.name)} asks you to approve Silo for ${organisation}`, [
+    `${plain(requester.name)} (${plain(requester.email, 320)}) asks you to approve a Silo plan for ${organisation}.`,
+    `Open this link before ${when(expiresAt)} to see the plan and its price, then approve or decline it.`,
+    { href: `${baseUrl}/sign-up/complete/#token=${encodeURIComponent(token)}` },
+    'Nothing is created or charged unless you approve. If you were not expecting this, you can decline it or ignore this email.',
+  ]);
+}
+
+/** ENG-771: the one who asked, told the approver declined it. */
+export function signupDeclinedEmail(to: string, baseUrl: string, organisationName: string, approverName: string, reason: string | undefined): MailMessage {
+  const organisation = plain(organisationName);
+  return message(to, `${plain(approverName)} declined Silo for ${organisation}`, [
+    `${plain(approverName)} declined your request to set up ${organisation} on Silo. Nothing was created or charged.`,
+    ...(reason === undefined ? [] : [`Their reason: ${plain(reason, 2000)}`]),
+    `You can start again at ${baseUrl}/sign-up/.`,
   ]);
 }
 

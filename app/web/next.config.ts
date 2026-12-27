@@ -3,7 +3,7 @@
 // render in the browser; an object's id travels in the query string, since a static export
 // has no page for an id it did not know at build time.
 
-import { copyFileSync, mkdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import type { NextConfig } from 'next';
 
@@ -24,7 +24,12 @@ for (const [from, to, files] of [
   for (const file of files) copyFileSync(path.join(threeLibs, from, file), path.join(import.meta.dirname, 'public', 'three', to, file));
 }
 
+// ENG-771: the sign-up offers its walkthrough only in a build that has the video (public/walkthrough/), decided here so
+// no page asks for a file that is not there.
+const walkthrough = existsSync(path.join(import.meta.dirname, 'public', 'walkthrough', 'silo-walkthrough.webm'));
+
 const config: NextConfig = {
+  env: { NEXT_PUBLIC_SILO_WALKTHROUGH: walkthrough ? '1' : '' },
   output: 'export',
   trailingSlash: true,
   reactStrictMode: true,

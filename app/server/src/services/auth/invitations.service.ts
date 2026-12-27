@@ -35,7 +35,7 @@ export interface InvitationInput {
   scopeId?: string | undefined;
 }
 
-export async function createInvitation(deps: AuthDeps, ctx: HandlerContext, input: InvitationInput)
+export async function createInvitation(deps: AuthDeps, ctx: Pick<HandlerContext, 'request' | 'correlationId'>, input: InvitationInput)
   : Promise<{ invitationId: string; expiresAt: string }> {
   const organisationId = ctx.request.organisationId!;
   const inviter = ctx.request.membershipId;

@@ -7,10 +7,10 @@ import { domainController } from '../../controllers/auth/domain.controller.ts';
 import { addDomain, listDomains, removeDomain, verifyDomain } from '../../contracts/auth/domain.contract.ts';
 import { systemTxtResolver, type TxtResolver } from '../../infra/dns.infra.ts';
 import { signupController } from '../../controllers/auth/signup.controller.ts';
-import { completeSignup, readSignup, startSignup } from '../../contracts/auth/signup.contract.ts';
+import { completeSignup, confirmSignupRequest, declineSignup, readSignup, startSignup } from '../../contracts/auth/signup.contract.ts';
 import * as oc from '../../contracts/auth/organisationClaim.contract.ts';
 import { createOrganisationClaims } from '../../services/auth/organisationClaims.service.ts';
-import { sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
+import { sendSignupDeclinedEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import { allocateSeatPool, assignSeat, listSeats, releaseSeat, unassignSeat } from '../../contracts/auth/seats.contract.ts';
 import { seatsController } from '../../controllers/auth/seats.controller.ts';
 import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
@@ -122,10 +122,27 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
         async deliver(signup) {
           try {
             await deps.services.call(sendSignupEmail, {
-              body: { to: signup.email, token: signup.token, expiresAt: signup.expiresAt, organisationName: signup.organisationName },
+              body: {
+                to: signup.email, token: signup.token, expiresAt: signup.expiresAt, organisationName: signup.organisationName,
+                ...(signup.purpose === undefined ? {} : { purpose: signup.purpose }),
+                ...(signup.requester === undefined ? {} : { requesterName: signup.requester.name, requesterEmail: signup.requester.email }),
+                ...(signup.approver === undefined ? {} : { approverName: signup.approver.name, approverEmail: signup.approver.email }),
+              },
             }, { correlationId: signup.correlationId });
           } catch (error) {
             logger.failure('a sign-up email could not be handed to notify', error, { event: 'signup.undelivered' });
+          }
+        },
+        async declined(notice) {
+          try {
+            await deps.services.call(sendSignupDeclinedEmail, {
+              body: {
+                to: notice.email, organisationName: notice.organisationName, approverName: notice.approverName,
+                ...(notice.reason === null ? {} : { reason: notice.reason }),
+              },
+            }, { correlationId: notice.correlationId });
+          } catch (error) {
+            logger.failure('a declined sign-up\'s email could not be handed to notify', error, { event: 'signup.declined_undelivered' });
           }
         },
       };
@@ -180,6 +197,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(configureIdentityProvider, federation.configureIdentityProvider),
           route(readSignInRules, federation.readSignInRules), route(setSignInRules, federation.setSignInRules),
           route(startSignup, signups.startSignup), route(completeSignup, signups.completeSignup), route(readSignup, signups.readSignup),
+          route(confirmSignupRequest, signups.confirmSignupRequest), route(declineSignup, signups.declineSignup),
           route(oc.createContractOrganisation, { handle: ({ body }, ctx) => claims.createOrganisation(ctx, body) }),
           route(oc.issueOrganisationClaim, { handle: (_input, ctx) => claims.issue(ctx) }),
           route(oc.readOrganisationClaim, { handle: ({ body }) => claims.read(body.token) }),

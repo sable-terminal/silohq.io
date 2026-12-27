@@ -7,7 +7,7 @@ import { listPushDevices, readWebPushKey, registerPushDevice, removePushDevice }
 import { createPushSender, type PushSender } from '../../infra/push.infra.ts';
 import { createWebPushSender, type WebPushSender } from '../../infra/webPush.infra.ts';
 import { createWebhookDelivery, type WebhookDelivery } from '../../services/notify/webhooks.service.ts';
-import { sendAuthEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
+import { sendAuthEmail, sendSignupDeclinedEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import {
   acknowledgeNotification, listNotifications, markNotificationRead, raiseNotification, readNotification,
 } from '../../contracts/notify/notification.contract.ts';
@@ -77,7 +77,7 @@ export function createNotifyService(options: NotifyOptions = {}): ServiceDefinit
         workers,
         routes: [
           route(sendAuthEmail, controller.sendAuthEmail),
-          route(sendSignupEmail, controller.sendSignupEmail),
+          route(sendSignupEmail, controller.sendSignupEmail), route(sendSignupDeclinedEmail, controller.sendSignupDeclinedEmail),
           route(sendConnectionEmail, controller.sendConnectionEmail),
           route(raiseNotification, controller.raiseNotification),
           route(listNotifications, controller.listNotifications),

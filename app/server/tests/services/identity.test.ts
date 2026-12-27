@@ -112,7 +112,7 @@ before(async () => {
   const policy = await runProcess([policyService], env('policy', pg('test_app')), { logger: quiet });
   const auth = await runProcess([createAuthService({
     invitationDelivery: { async deliver() {} }, resetDelivery: { async deliver() {} },
-    signupDelivery: { async deliver(signup) { signupLinks.push(signup); } },
+    signupDelivery: { async deliver(signup) { signupLinks.push(signup); }, async declined() { /* none declined here */ } },
     dns: { async txt(name) { return txtRecords.get(name) ?? []; } },
   })], env('auth', {
     ...pg('test_auth'), REDIS_DATA_URL: `${LOCAL.redisUrl}/1`, IDENTIFIER_HASH_KEY: randomBytes(32).toString('base64'), ...fast,
@@ -267,7 +267,10 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     const who: Browser = { cookie: undefined };
     // ENG-761: a new address's link is read as a new account, which chooses its password.
     const fresh = await call(undefined, 'POST', '/signups/read', { body: { token: linkFor('founder@newco.example') } });
-    assert.deepEqual(fresh.body, { email: 'founder@newco.example', organisationName: 'Newco Ltd', account: 'new' });
+    assert.deepEqual(fresh.body, {
+      purpose: 'create', email: 'founder@newco.example', organisationName: 'Newco Ltd', account: 'new', organisationSlug: 'newco', plan: 'starter',
+      seats: 3, pilotPayment: null, purchaseOrder: null, requester: null, approver: null, note: null,
+    });
     const bad = await call(who, 'POST', '/signups/complete', { body: { token: `silo_sup_${'A'.repeat(43)}`, password: PASSWORD } });
     assert.deepEqual([bad.status, bad.body.error.code], [401, 'signup.invalid']);
     const token = linkFor('founder@newco.example');
@@ -308,7 +311,7 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     // ENG-761: the link's page is told first that the address has an account, so it asks for that password.
     const read = await call(undefined, 'POST', '/signups/read', { body: { token } });
     assert.equal(read.status, 200, read.text);
-    assert.deepEqual(read.body, { email: 'root@acme.example', organisationName: 'Newco Ltd', account: 'existing' });
+    assert.deepEqual([read.body.purpose, read.body.email, read.body.organisationName, read.body.account], ['create', 'root@acme.example', 'Newco Ltd', 'existing']);
     const wrong = await call(undefined, 'POST', '/signups/complete', { body: { token, password: 'not the password at all' } });
     assert.deepEqual([wrong.status, wrong.body.error.code], [401, 'auth.login_failed']);
     const done = await call({ cookie: undefined }, 'POST', '/signups/complete', { body: { token, password: PASSWORD } });
@@ -330,7 +333,7 @@ describe('self-serve sign-up (decision 2026-11-14)', () => {
     });
     const dedicated = await runProcess([createAuthService({
       invitationDelivery: { async deliver() {} }, resetDelivery: { async deliver() {} },
-      signupDelivery: { async deliver(signup) { signupLinks.push(signup); } },
+      signupDelivery: { async deliver(signup) { signupLinks.push(signup); }, async declined() { /* none declined here */ } },
     })], config, { logger: quiet });
     const client = createServiceClient({ caller: 'gateway', http: { ...config.http, serviceUrls: { auth: `http://127.0.0.1:${dedicated.port}` } } });
     try {

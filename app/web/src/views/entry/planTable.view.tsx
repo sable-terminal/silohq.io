@@ -18,7 +18,8 @@ const COLUMNS = [
   { key: 'simulationsPerSeat', heading: 'Simulations', spoken: 'Simulations a person each month' },
 ] as const;
 
-export function PlanTable({ value, onChange }: { value: PlanChoice; onChange: (value: PlanChoice) => void }) {
+/** exclude: rows not offered here (ENG-771: an approver chooses no Enterprise enquiry). */
+export function PlanTable({ value, onChange, exclude = [] }: { value: PlanChoice; onChange: (value: PlanChoice) => void; exclude?: readonly PlanChoice[] }) {
   const id = useId();
   return (
     <fieldset className={styles.table}>
@@ -27,7 +28,7 @@ export function PlanTable({ value, onChange }: { value: PlanChoice; onChange: (v
         <span className={styles.planHeading}>Plan</span>
         {COLUMNS.map((c) => <span key={c.key} className={styles.columnHeading}>{c.heading}</span>)}
       </div>
-      {PLAN_ROWS.map((row) => {
+      {PLAN_ROWS.filter((row) => !exclude.includes(row.value)).map((row) => {
         const rowId = `${id}-${row.value}`;
         return (
           <label key={row.value} htmlFor={rowId} className={[styles.row, value === row.value ? styles.chosen : ''].filter(Boolean).join(' ')}>

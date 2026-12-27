@@ -24,9 +24,20 @@ export interface InvitationDelivery {
   }): Promise<void>;
 }
 
-/** Hands a sign-up's verification link to whatever sends the email (the notify service). */
+/** Hands a sign-up's link to whatever sends the email (the notify service). */
 export interface SignupDelivery {
-  deliver(signup: { email: string; organisationName: string; token: string; expiresAt: string; correlationId: string }): Promise<void>;
+  deliver(signup: {
+    email: string; organisationName: string; token: string; expiresAt: string; correlationId: string;
+    /**
+     * ENG-771: what the link is for: creating it (the default); the one who asked confirming their address, which sends it
+     * to the approver (send_for_approval, naming the approver); or the approver's (approve, naming who asked).
+     */
+    purpose?: 'create' | 'send_for_approval' | 'approve';
+    requester?: { name: string; email: string };
+    approver?: { name: string; email: string };
+  }): Promise<void>;
+  /** ENG-771: tells the one who asked that the approver declined it. */
+  declined(notice: { email: string; organisationName: string; approverName: string; reason: string | null; correlationId: string }): Promise<void>;
 }
 
 export interface AuthDeps {

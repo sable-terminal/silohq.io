@@ -14,6 +14,7 @@ import { loadConfig, type Config } from '../../src/config/index.config.ts';
 import { acceptInvitation, createInvitation } from '../../src/contracts/auth/invitation.contract.ts';
 import { requestPasswordReset, resetPassword } from '../../src/contracts/auth/password.contract.ts';
 import { login } from '../../src/contracts/auth/session.contract.ts';
+import { confirmSignupRequest, declineSignup, startSignup } from '../../src/contracts/auth/signup.contract.ts';
 import {
   acknowledgeNotification, listNotifications, listPushDevices, markNotificationRead, raiseNotification, readNotification, readWebPushKey, registerPushDevice, removePushDevice,
 } from '../../src/contracts/notify/notification.contract.ts';
@@ -185,10 +186,44 @@ describe('auth emails go through notify to the relay (spec 55.3, 55.6)', () => {
     assert.equal(joined.organisationId, org);
   });
 
+  test('a sign-up sent for approval: the one who asked confirms, the approver is asked, and a decline tells the one who asked why (ENG-771)', async () => {
+    const signupToken = (text: string): string => {
+      const match = /http:\/\/app\.test\/sign-up\/complete\/#token=([A-Za-z0-9_%-]+)/.exec(text);
+      assert.ok(match, 'the email holds a sign-up link');
+      return decodeURIComponent(match[1]!);
+    };
+    await gateway.call(startSignup, {
+      body: {
+        firstName: 'Eli', lastName: 'Engineer', email: 'eli@kilo.example', organisationName: 'Kilo <Labs>', organisationSlug: 'kilo', plan: 'starter',
+        seats: 1, approver: { firstName: 'Dana', lastName: 'Approver', email: 'dana@kilo.example', note: 'Please approve' },
+      },
+    });
+    const asked = await waitForMail(3);
+    assert.deepEqual(asked.to, ['eli@kilo.example'], 'the one who asked first');
+    assert.match(asked.data.replace(/\r\n /g, ' '), /Subject: Confirm your email to send Kilo <Labs> on Silo to Dana Approver for approval/);
+    assert.equal(plainText(asked.data).includes('Please approve'), false, 'the note is on the page, not in the email');
+    const first = signupToken(plainText(asked.data));
+    tokens.push(first);
+
+    await gateway.call(confirmSignupRequest, { body: { token: first } });
+    const approval = await waitForMail(4);
+    assert.deepEqual(approval.to, ['dana@kilo.example']);
+    assert.match(approval.data.replace(/\r\n /g, ' '), /Subject: Eli Engineer asks you to approve Silo for Kilo <Labs>/);
+    assert.match(plainText(approval.data), /Eli Engineer \(eli@kilo\.example\) asks you to approve a Silo plan for Kilo <Labs>\./);
+    const theirs = signupToken(plainText(approval.data));
+    tokens.push(theirs);
+
+    await gateway.call(declineSignup, { body: { token: theirs, reason: 'Not this quarter.' } });
+    const declined = await waitForMail(5);
+    assert.deepEqual(declined.to, ['eli@kilo.example']);
+    assert.match(declined.data.replace(/\r\n /g, ' '), /Subject: Dana Approver declined Silo for Kilo <Labs>/);
+    assert.match(plainText(declined.data), /Their reason: Not this quarter\./);
+  });
+
   test('no token and no address appears in any log line', () => {
     assert.ok(logs.some((line) => line.includes('"email.sent"')), 'the send is logged');
     for (const token of tokens) assert.equal(logs.some((line) => line.includes(token)), false);
-    assert.equal(logs.some((line) => line.includes('root@acme.example') || line.includes('new.member@acme.example')), false);
+    assert.equal(logs.some((line) => ['root@acme.example', 'new.member@acme.example', 'eli@kilo.example', 'dana@kilo.example'].some((a) => line.includes(a))), false);
   });
 });
 

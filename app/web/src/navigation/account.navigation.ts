@@ -78,7 +78,7 @@ export const ENTRY_ROUTES: readonly RouteName[] = [
   'signIn', 'verifyMfa', 'signInOptions', 'startSignInBySso', 'completeOidc', 'completeSaml', 'startSecurityKeyAssertion', 'verifySecurityKeyAssertion',
   // ENG-761: a passkey with no password, and a recovery code in place of the second factor.
   'startPasskeySignIn', 'verifyPasskeySignIn', 'verifyRecoveryCode',
-  'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup', 'readSignup', 'submitEnterpriseEnquiry',
+  'requestPasswordReset', 'resetPassword', 'acceptInvitation', 'startSignup', 'completeSignup', 'readSignup', 'confirmSignupRequest', 'declineSignup', 'submitEnterpriseEnquiry',
   // ENG-747: a contract organisation's first administrator, from the link Silo staff sent.
   'readOrganisationClaim', 'completeOrganisationClaim',
   'readOAuthAuthorisation', 'decideOAuthAuthorisation', 'readDeviceAuthorisation', 'decideDeviceAuthorisation',

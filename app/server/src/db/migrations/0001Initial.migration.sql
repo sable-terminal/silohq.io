@@ -2707,6 +2707,17 @@ create table iam.signups (
   -- The organisation's time zone (spec 26.6), the founder's browser's where the database knows it
   -- (checked as the organisation's is), written to the organisation on completion.
   calendar_time_zone text not null default 'Europe/London',
+  -- ENG-771: sent to the person who approves the purchase. The one who asked (email, first_name...) confirms their own
+  -- address first: approval_requested_at is then set and the link becomes the approver's, for seven days. The approver
+  -- creates the organisation as its founder, and the one who asked is invited as an Admin; or declines it, with a reason
+  -- the one who asked is emailed.
+  approver_email     citext check (approver_email is null or (position('@' in approver_email) > 1 and approver_email::text = btrim(approver_email::text))),
+  approver_first_name text check (approver_first_name is null or length(btrim(approver_first_name)) between 1 and 100),
+  approver_last_name text check (approver_last_name is null or length(btrim(approver_last_name)) between 1 and 100),
+  approval_note      text check (approval_note is null or length(btrim(approval_note)) between 1 and 2000),
+  approval_requested_at timestamptz,
+  declined_at        timestamptz,
+  decline_reason     text check (decline_reason is null or length(btrim(decline_reason)) between 1 and 2000),
   token_hash        bytea not null unique check (octet_length(token_hash) = 32),
   expires_at        timestamptz not null,
   created_at        timestamptz not null default now(),
@@ -2714,6 +2725,12 @@ create table iam.signups (
   -- What it created: a reference, not a tenant key (the sign-up precedes its organisation).
   created_organisation_id uuid references iam.organisations (id),
   check ((completed_at is null) = (created_organisation_id is null)),
+  check (approver_email is null or approver_email <> email),
+  check (approver_email is not null or num_nonnulls(approver_first_name, approver_last_name, approval_note, approval_requested_at, declined_at) = 0),
+  check ((approver_first_name is null) = (approver_last_name is null)),
+  check (completed_at is not null or approver_email is null or approver_first_name is not null),
+  check (declined_at is null or (approval_requested_at is not null and completed_at is null)),
+  check (decline_reason is null or declined_at is not null),
   check ((plan = 'pilot') = (term is null)),
   check ((plan = 'pilot') = (pilot_payment is not null)),
   check (purchase_order is null or pilot_payment = 'invoice'),
@@ -2721,7 +2738,8 @@ create table iam.signups (
   check (completed_at is not null or first_name is not null)
 );
 comment on table iam.signups is
-  'A self-serve sign-up waiting for its address to be verified (decision 2026-11-14). No password is kept here.';
+  'A self-serve sign-up waiting for its address to be verified (decision 2026-11-14), or for the person who approves the '
+  'purchase (ENG-771). No password is kept here.';
 create trigger signups_time_zone before insert on iam.signups
   for each row execute function iam.check_time_zone();
 create index signups_expiry on iam.signups (expires_at) where completed_at is null;

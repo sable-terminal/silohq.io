@@ -81,7 +81,13 @@ export interface ConnectCell {
   /** Invites someone with a role and leaves the invitation open: its token, as its email would carry it. */
   invite(email: string, role: string): Promise<string>;
   /** The tokens auth would have emailed, newest last: password resets, invitations and sign-up links. */
-  emailed: { resets: { email: string; token: string }[]; invitations: { email: string; token: string }[]; signups: { email: string; token: string }[] };
+  emailed: {
+    resets: { email: string; token: string }[]; invitations: { email: string; token: string }[];
+    /** ENG-771: with what each sign-up link is for, and who the email names. */
+    signups: { email: string; token: string; purpose: 'create' | 'send_for_approval' | 'approve'; names: string | null }[];
+    /** ENG-771: those told the person who approves it declined it. */
+    declines: { email: string; organisationName: string; approverName: string; reason: string | null }[];
+  };
   as(who: Signed, extra?: Partial<CallOptions>): CallOptions;
   /**
    * Records a completed conformance run on the connection's version that passed the classes
@@ -169,7 +175,8 @@ export async function createConnectCell(options: {
   const ports: Partial<Record<ServiceName, number>> = {};
   const invitations: { email: string; token: string }[] = [];
   const resets: { email: string; token: string }[] = [];
-  const signups: { email: string; token: string }[] = [];
+  const signups: ConnectCell['emailed']['signups'] = [];
+  const declines: ConnectCell['emailed']['declines'] = [];
   const fixedPort = (service: ServiceName) => (options.portBase === undefined ? undefined : options.portBase + SERVICES.indexOf(service));
   const serviceUrls = (): Record<string, string> => Object.fromEntries(
     (options.portBase === undefined ? Object.entries(ports) : SERVICES.map((name) => [name, fixedPort(name)] as const))
@@ -225,8 +232,15 @@ export async function createConnectCell(options: {
       },
       signupDelivery: {
         async deliver(signup) {
-          signups.push({ email: signup.email, token: signup.token });
+          signups.push({
+            email: signup.email, token: signup.token, purpose: signup.purpose ?? 'create',
+            names: signup.approver !== undefined ? `${signup.approver.name} <${signup.approver.email}>`
+              : signup.requester !== undefined ? `${signup.requester.name} <${signup.requester.email}>` : null,
+          });
           tell({ kind: 'sign-up', to: signup.email, path: `/sign-up/complete/#token=${encodeURIComponent(signup.token)}` });
+        },
+        async declined(notice) {
+          declines.push({ email: notice.email, organisationName: notice.organisationName, approverName: notice.approverName, reason: notice.reason });
         },
       },
     }), 'auth', 'test_auth', {
@@ -291,7 +305,7 @@ export async function createConnectCell(options: {
       await gateway().call(createInvitation, { body: { email, roleId: roles[role]! } }, { ...as(root), idempotencyKey: uuidv7() });
       return invitations.findLast((i) => i.email === email)!.token;
     },
-    emailed: { resets, invitations, signups },
+    emailed: { resets, invitations, signups, declines },
     async close() {
       for (const c of clients) c.close();
       for (const p of processes.reverse()) await p.stop('test');

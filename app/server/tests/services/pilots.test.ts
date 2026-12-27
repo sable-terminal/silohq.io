@@ -14,7 +14,7 @@
 
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { completeSignup, startSignup } from '../../src/contracts/auth/signup.contract.ts';
+import { completeSignup, confirmSignupRequest, declineSignup, readSignup, startSignup } from '../../src/contracts/auth/signup.contract.ts';
 import * as bc from '../../src/contracts/billing/contract.contract.ts';
 import { receivePaymentEvent } from '../../src/contracts/billing/paymentEvent.contract.ts';
 import { startPilot } from '../../src/contracts/billing/pilot.contract.ts';
@@ -326,5 +326,92 @@ describe('a pilot at sign-up (decision 2026-11-27; ENG-772)', () => {
     assert.deepEqual([pilot.seats, pilot.months, pilot.weeks, pilot.fee_minor], [4, 2, null, '160000'], '4 users × £200 × 2 months');
     assert.equal(fake.customers.get(pilot.stripe_customer_id)!['email'], 'founder@delta.example', 'the invoice goes to the founder');
     assert.deepEqual(await statusOf(done.organisationId), { billing: 'active', plan: 'pilot' });
+  });
+});
+
+describe('a sign-up sent to the person who approves the purchase (ENG-771)', () => {
+  const gateway = () => cell.client('gateway');
+  const requester = { firstName: 'Eli', lastName: 'Engineer', jobTitle: 'Data engineer', email: 'eli@echo.example' };
+  const approver = { firstName: 'Dana', lastName: 'Approver', email: 'dana@echo.example' };
+  const linkTo = (email: string) => cell.emailed.signups.findLast((s) => s.email === email)!;
+
+  test('the one who asks confirms their address; the approver changes the plan, approves, pays and the one who asked is invited as an Admin', async () => {
+    await assert.rejects(gateway().call(startSignup, {
+      body: { ...requester, organisationName: 'Echo', organisationSlug: 'echo-self', plan: 'professional', seats: 2, approver: { ...approver, email: 'ELI@echo.example' } },
+    }), { category: 'validation' }, 'the approver is someone else');
+    await gateway().call(startSignup, {
+      body: {
+        ...requester, organisationName: 'Echo Ltd', organisationSlug: 'echo', plan: 'professional', seats: 2,
+        approver: { ...approver, note: 'Two of us want to trial it on the plant data.' },
+      },
+    });
+    const first = linkTo(requester.email);
+    assert.deepEqual([first.purpose, first.names], ['send_for_approval', 'Dana Approver <dana@echo.example>'], 'the one who asked confirms first');
+    assert.equal(cell.emailed.signups.some((s) => s.email === approver.email), false, 'nothing goes to the approver before that');
+    const asked = await gateway().call(readSignup, { body: { token: first.token } });
+    assert.deepEqual([asked.purpose, asked.email, asked.approver?.email, asked.plan, asked.seats], ['send_for_approval', requester.email, approver.email, 'professional', 2]);
+    await assert.rejects(gateway().call(completeSignup, { body: { token: first.token, password: PASSWORD } }), { code: 'signup.awaiting_confirmation' });
+    await assert.rejects(gateway().call(declineSignup, { body: { token: first.token } }), { code: 'signup.invalid' });
+
+    const sent = await gateway().call(confirmSignupRequest, { body: { token: first.token } });
+    assert.equal(sent.approverEmail, approver.email);
+    assert.ok(Math.abs(Date.parse(sent.expiresAt) - (Date.now() + 7 * DAY)) < 60_000, 'the approver has seven days');
+    await assert.rejects(gateway().call(readSignup, { body: { token: first.token } }), { code: 'signup.invalid' }, 'the confirming link works once');
+    const theirs = linkTo(approver.email);
+    assert.deepEqual([theirs.purpose, theirs.names], ['approve', 'Eli Engineer <eli@echo.example>']);
+    const seen = await gateway().call(readSignup, { body: { token: theirs.token } });
+    assert.deepEqual([seen.purpose, seen.email, seen.account, seen.note], ['approve', approver.email, 'new', 'Two of us want to trial it on the plant data.']);
+    assert.deepEqual(seen.requester, { name: 'Eli Engineer', jobTitle: 'Data engineer', email: requester.email });
+
+    // The approver takes a pilot for three by invoice instead, and corrects their name.
+    const done = await gateway().call(completeSignup, {
+      body: {
+        token: theirs.token, password: PASSWORD, firstName: 'Dana', lastName: 'Approver-Smith',
+        changes: { plan: 'pilot', seats: 3, pilotPayment: 'invoice', purchaseOrder: 'PO-77' },
+      },
+    });
+    assert.equal(done.checkoutUrl, null, 'a pilot by invoice starts at once');
+    assert.equal(done.invited, requester.email);
+    const org = done.organisationId;
+    const [founder] = (await cell.migrate.query(`select u.email, u.first_name, u.last_name from iam.memberships m join iam.users u on u.id = m.user_id
+      where m.organisation_id = $1`, [org])).rows;
+    assert.deepEqual([founder!.email, founder!.first_name, founder!.last_name], [approver.email, 'Dana', 'Approver-Smith'], 'the approver is the founder');
+    const pilot = await pilotOf(org);
+    assert.deepEqual([pilot.seats, pilot.fee_minor, pilot.payment, pilot.purchase_order], [3, '120000', 'invoice', 'PO-77']);
+    assert.equal(fake.customers.get(pilot.stripe_customer_id)!['email'], approver.email, 'the invoice goes to the approver');
+    const [invitation] = await rowsIn(org, `select i.email, r.name from iam.invitations i join iam.roles r on r.id = i.role_id where i.organisation_id = $1`, [org]);
+    assert.deepEqual([invitation!.email, invitation!.name], [requester.email, 'Admin'], 'the one who asked is invited as an Admin');
+    assert.ok(cell.emailed.invitations.some((i) => i.email === requester.email));
+    const [row] = (await cell.migrate.query(`select plan, seats, approver_first_name, first_name, completed_at from iam.signups where organisation_slug = 'echo'`)).rows;
+    assert.deepEqual([row.plan, row.seats, row.approver_first_name, row.first_name], ['pilot', 3, null, null], 'the plan as approved; no names kept');
+    assert.ok(row.completed_at);
+  });
+
+  test('the approver declines it: nothing is made, their link stops, and the one who asked is told why', async () => {
+    await gateway().call(startSignup, {
+      body: { ...requester, organisationName: 'Foxtrot', organisationSlug: 'foxtrot', plan: 'starter', seats: 1, approver },
+    });
+    await gateway().call(confirmSignupRequest, { body: { token: linkTo(requester.email).token } });
+    const theirs = linkTo(approver.email);
+    await assert.rejects(gateway().call(confirmSignupRequest, { body: { token: theirs.token } }), { code: 'signup.invalid' }, 'the approver\'s link does not resend');
+    assert.deepEqual(await gateway().call(declineSignup, { body: { token: theirs.token, reason: 'We have budget for this next quarter.' } }), { declined: true });
+    assert.deepEqual(cell.emailed.declines.at(-1), {
+      email: requester.email, organisationName: 'Foxtrot', approverName: 'Dana Approver', reason: 'We have budget for this next quarter.',
+    });
+    await assert.rejects(gateway().call(readSignup, { body: { token: theirs.token } }), { code: 'signup.invalid' });
+    await assert.rejects(gateway().call(completeSignup, { body: { token: theirs.token, password: PASSWORD } }), { code: 'signup.invalid' });
+    assert.equal((await cell.migrate.query(`select count(*)::int as n from iam.organisations where slug = 'foxtrot'`)).rows[0].n, 0);
+  });
+
+  test('a sign-up of one\'s own takes no approver\'s changes', async () => {
+    await gateway().call(startSignup, {
+      body: { firstName: 'Gil', lastName: 'Golf', email: 'gil@golf.example', organisationName: 'Golf', organisationSlug: 'golf', plan: 'starter', seats: 1 },
+    });
+    const link = linkTo('gil@golf.example');
+    assert.equal(link.purpose, 'create');
+    await assert.rejects(gateway().call(completeSignup, {
+      body: { token: link.token, password: PASSWORD, changes: { plan: 'business', seats: 9 } },
+    }), { code: 'signup.changes_not_allowed' });
+    await assert.rejects(gateway().call(confirmSignupRequest, { body: { token: link.token } }), { code: 'signup.invalid' });
   });
 });

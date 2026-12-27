@@ -1639,3 +1639,48 @@ Tommy, 27 December 2026: "a pilot is always paid at 7.5k btw there is no free op
 - The API's `startPilot` takes `seats`. It is required when the organisation starts the pilot and refused from staff.
 - A pilot sign-up names its users.
 - The pilot view gains `kind` (`self_serve` or `contract`), `months` and `pricePerUserMonth`. Its `weeks` may now be null.
+
+## Sign-up: one user to start, sent to whoever approves it, a pilot request, a walkthrough (ENG-771, 2026-12-27)
+
+Tommy, 27 December 2026, on why an engineer trying Silo would stop at the plan step (payment up front, five users filled in): "do 1 and 2 100% and well add a request a pilot option and a watch a video walk through option". This amends D78 and D300.
+
+**One user to start.** The plan step's Users starts at 1, for a plan and for the self-serve pilot (ENG-772).
+
+**Sent to whoever approves it ("Not paying yourself?").** Under the plan, "Who pays" offers "I do" or "Someone else".
+- **Naming the approver.** The person names the approver (first name, last name, work email) and may add a note. The button reads "Send for approval".
+- **Their own address first.**
+  - The person confirms their own address first, from an emailed link that says who the request goes to.
+  - Only then is the approver emailed, so nothing an unconfirmed sender wrote reaches someone else through Silo's mail.
+  - The person's link then stops working.
+- **The approver's link.** It works for 7 days, not 24 hours.
+  - **What it shows:** who asked (name, job title, email), the organisation and short name, the plan, users, price, how it is paid, and the note. The note is shown on the page, never in the email.
+  - **Changes:** the approver may change the plan or pilot, its users, and how a pilot is paid. Enterprise is not offered there.
+- **Approving:**
+  - The approver chooses a password, with their name as given, which they may correct, or gives their existing account's password.
+  - The organisation is created with them as its founding super admin, on the plan as they left it.
+  - They pay at checkout. A pilot by invoice starts at once, with the invoice going to them.
+  - The person who asked is invited as an Admin.
+  - If that invitation fails, the organisation still stands and the founder can invite them.
+- **Declining:**
+  - Nothing is created.
+  - The link stops working.
+  - The person who asked is emailed, with the approver's reason if they gave one.
+- **Limits:** requests to an approver are limited like sign-up links to an address.
+
+**A pilot arranged with Silo.** "Request a pilot" sends an enquiry with the need "pilot". It quotes the contract pilot up front: £7,500 plus VAT for eight weeks and five users, invoiced (ENG-772). It is never presented as free.
+
+**A walkthrough video.**
+- "Watch a video walkthrough" sits on the first card and the plan step. It opens a player in a dialog, with captions, from the web client's own files (`public/walkthrough/`).
+- The gateway serves video by byte ranges so the player can seek.
+- The link shows only in a build that has the video. No video has been made yet: what it shows and how it is recorded is Tommy's call.
+
+**What changed in the schema and API (pre-launch):**
+- `iam.signups` gains `approver_email`, `approver_first_name`, `approver_last_name`, `approval_note`, `approval_requested_at`, `declined_at` and `decline_reason`.
+- The approver's names are cleared on completion, like the founder's.
+- `startSignup` takes `approver`.
+- `readSignup` says what the link is for (`create`, `send_for_approval` or `approve`), with the plan, who asked, the approver and the note.
+- New routes:
+  - `confirmSignupRequest` (POST /signups/request);
+  - `declineSignup` (POST /signups/decline).
+- `completeSignup` takes the approver's name and `changes`, and answers who was invited.
+- notify sends the request, approval and declined emails.

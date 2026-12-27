@@ -20,6 +20,13 @@ const columns = {
   lastName: column.text({ nonBlank: true }).nullable(),
   jobTitle: column.text({ nonBlank: true }).nullable(),
   calendarTimeZone: column.text(),
+  approverEmail: column.text().nullable(),
+  approverFirstName: column.text({ nonBlank: true }).nullable(),
+  approverLastName: column.text({ nonBlank: true }).nullable(),
+  approvalNote: column.text({ nonBlank: true }).nullable(),
+  approvalRequestedAt: column.timestamptz().nullable(),
+  declinedAt: column.timestamptz().nullable(),
+  declineReason: column.text({ nonBlank: true }).nullable(),
   tokenHash: column.bytes({ minBytes: 32, maxBytes: 32 }),
   expiresAt: column.timestamptz(),
   createdAt: column.timestamptz(),
@@ -45,6 +52,13 @@ export const newSignupSchema = z.strictObject({
   lastName: columns.lastName.exactOptional(),
   jobTitle: columns.jobTitle.exactOptional(),
   calendarTimeZone: columns.calendarTimeZone.exactOptional(),
+  approverEmail: columns.approverEmail.exactOptional(),
+  approverFirstName: columns.approverFirstName.exactOptional(),
+  approverLastName: columns.approverLastName.exactOptional(),
+  approvalNote: columns.approvalNote.exactOptional(),
+  approvalRequestedAt: columns.approvalRequestedAt.exactOptional(),
+  declinedAt: columns.declinedAt.exactOptional(),
+  declineReason: columns.declineReason.exactOptional(),
   tokenHash: columns.tokenHash,
   expiresAt: columns.expiresAt,
   createdAt: columns.createdAt.exactOptional(),
@@ -66,6 +80,13 @@ export const signupChangesSchema = z.strictObject({
   lastName: columns.lastName.exactOptional(),
   jobTitle: columns.jobTitle.exactOptional(),
   calendarTimeZone: columns.calendarTimeZone.exactOptional(),
+  approverEmail: columns.approverEmail.exactOptional(),
+  approverFirstName: columns.approverFirstName.exactOptional(),
+  approverLastName: columns.approverLastName.exactOptional(),
+  approvalNote: columns.approvalNote.exactOptional(),
+  approvalRequestedAt: columns.approvalRequestedAt.exactOptional(),
+  declinedAt: columns.declinedAt.exactOptional(),
+  declineReason: columns.declineReason.exactOptional(),
   tokenHash: columns.tokenHash.exactOptional(),
   expiresAt: columns.expiresAt.exactOptional(),
   completedAt: columns.completedAt.exactOptional(),
@@ -79,3 +100,8 @@ export const signupChangesSchema = z.strictObject({
 // - first_name: CHECK (((first_name IS NULL) OR ((length(btrim(first_name)) >= 1) AND (length(btrim(first_name)) <= 100))))
 // - last_name: CHECK (((last_name IS NULL) OR ((length(btrim(last_name)) >= 1) AND (length(btrim(last_name)) <= 100))))
 // - job_title: CHECK (((job_title IS NULL) OR ((length(btrim(job_title)) >= 1) AND (length(btrim(job_title)) <= 200))))
+// - approver_email: CHECK (((approver_email IS NULL) OR ((POSITION(('@'::text) IN (approver_email)) > 1) AND ((approver_email)::text = btrim((approver_email)::text)))))
+// - approver_first_name: CHECK (((approver_first_name IS NULL) OR ((length(btrim(approver_first_name)) >= 1) AND (length(btrim(approver_first_name)) <= 100))))
+// - approver_last_name: CHECK (((approver_last_name IS NULL) OR ((length(btrim(approver_last_name)) >= 1) AND (length(btrim(approver_last_name)) <= 100))))
+// - approval_note: CHECK (((approval_note IS NULL) OR ((length(btrim(approval_note)) >= 1) AND (length(btrim(approval_note)) <= 2000))))
+// - decline_reason: CHECK (((decline_reason IS NULL) OR ((length(btrim(decline_reason)) >= 1) AND (length(btrim(decline_reason)) <= 2000))))

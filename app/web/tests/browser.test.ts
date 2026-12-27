@@ -23,6 +23,7 @@ import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { createMemoryStore } from '../../server/tests/services/memoryStore.helper.ts';
 import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { link } from '../../server/src/services/notify/templates.service.ts';
 import { PASSWORD } from '../../server/tests/services/connect.helper.ts';
 import { buildExport, gatewayAt, launch, open as openPage, shot, signIn, skip } from './browser.helper.ts';
@@ -350,6 +351,10 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
     assert.equal(await page.getByRole('radio', { name: 'Professional', exact: true }).isChecked(), true, 'the recommended plan to start from');
+    assert.equal(await page.getByLabel('Users').inputValue(), '1', 'one user to start (ENG-771)');
+    // ENG-771: the walkthrough is offered only where this build has the video.
+    const hasWalkthrough = existsSync(new URL('../public/walkthrough/silo-walkthrough.webm', import.meta.url));
+    assert.equal(await page.getByRole('button', { name: 'Watch a video walkthrough' }).count(), hasWalkthrough ? 1 : 0);
     // Plans are priced per user a month and paid yearly (ENG-744): Business for eight users, £350 × 12 × 8.
     await page.getByRole('radio', { name: 'Business', exact: true }).check();
     await page.getByLabel('Users').fill('8');
@@ -380,6 +385,17 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByText('Your pilot starts at once and runs 2 months. Its invoice, £3,200 + VAT, is emailed to you with 30 days to pay.').waitFor();
     await shot(page, 'entry-sign-up-pilot');
 
+    // ENG-771: a pilot arranged with Silo is asked for, at its fixed price, never presented as free.
+    await page.getByRole('button', { name: 'Request a pilot' }).click();
+    await page.getByRole('heading', { name: 'Request a pilot' }).waitFor();
+    await page.locator('dd').filter({ hasText: '£7,500 + VAT, fixed' }).waitFor();
+    await page.getByLabel('What would you like the pilot to show? (optional)').fill('Our pump stations and work orders.');
+    await page.getByRole('button', { name: 'Send pilot request' }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Send confirmation link' }).count(), 0);
+    await shot(page, 'entry-sign-up-pilot-request');
+    await page.getByRole('button', { name: 'Back to the plans' }).click();
+    await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
+
     // Enterprise is an enquiry, not a purchase: the same card asks what they need and sends it to Silo.
     await page.getByRole('radio', { name: 'Enterprise', exact: true }).check();
     await page.getByLabel('People who would use Silo (optional)').fill('40');
@@ -387,6 +403,72 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('button', { name: 'Send enquiry' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Send confirmation link' }).count(), 0);
     await shot(page, 'entry-sign-up-enterprise');
+    assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
+    await page.context().close();
+  });
+
+  test('a plan sent to the person who approves the purchase: confirmed, approved with a change, the one who asked invited (ENG-771)', async () => {
+    const page = await open();
+    await page.goto(`${origin}/sign-up/`);
+    await page.getByLabel('Your work email', { exact: true }).fill('eli@juniper.example');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByLabel('First name').fill('Eli');
+    await page.getByLabel('Last name').fill('Engineer');
+    await page.getByLabel('Job title (optional)').fill('Data engineer');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByLabel('Organisation name').fill('Juniper Labs');
+    await page.getByRole('button', { name: 'Next' }).click();
+    await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
+    await page.getByLabel('Users').fill('2');
+    await page.getByLabel('Someone else', { exact: true }).check();
+    await page.getByLabel('Their first name').fill('Dana');
+    await page.getByLabel('Their last name').fill('Approver');
+    await page.getByLabel('Their work email').fill('eli@juniper.example');
+    await page.getByText('Name someone other than yourself', { exact: false }).waitFor();
+    assert.equal(await page.getByRole('button', { name: 'Send for approval' }).isDisabled(), true);
+    await page.getByLabel('Their work email').fill('dana@juniper.example');
+    await page.getByLabel('A note to them (optional)').fill('Two of us want to try it on the plant data.');
+    await page.getByText('Opening it sends the plan to Dana Approver, who has 7 days to approve or decline it', { exact: false }).waitFor();
+    await shot(page, 'entry-sign-up-approver');
+    await page.getByRole('button', { name: 'Send for approval' }).click();
+    await page.getByText('Nothing goes to Dana Approver until you open it.').waitFor();
+
+    // The one who asked confirms their address, which sends it.
+    const asked = cell.emailed.signups.findLast((l) => l.email === 'eli@juniper.example')!;
+    await page.goto(`${origin}/sign-up/complete/#token=${encodeURIComponent(asked.token)}`);
+    await page.getByRole('heading', { name: 'Send to Dana Approver for approval' }).waitFor();
+    await page.locator('dd').filter({ hasText: 'dana@juniper.example' }).waitFor();
+    await shot(page, 'entry-sign-up-send-for-approval');
+    await page.getByRole('button', { name: 'Send for approval' }).click();
+    await page.getByRole('heading', { name: 'Sent to Dana Approver' }).waitFor();
+
+    // The approver: who asked and why, the plan changed to Business for four, then approved with a new password.
+    const theirs = cell.emailed.signups.findLast((l) => l.email === 'dana@juniper.example')!;
+    assert.equal(theirs.purpose, 'approve');
+    // Their own email, so a page of its own (the same page with only another #token would not load again).
+    await page.goto('about:blank');
+    await page.goto(`${origin}/sign-up/complete/#token=${encodeURIComponent(theirs.token)}`);
+    await page.getByRole('heading', { name: 'Approve Silo for Juniper Labs' }).waitFor();
+    await page.getByText('Eli Engineer (Data engineer, eli@juniper.example) asks you to approve this purchase.', { exact: false }).waitFor();
+    await page.locator('dd').filter({ hasText: 'Two of us want to try it on the plant data.' }).waitFor();
+    await page.getByRole('button', { name: 'Decline' }).click();
+    await page.getByLabel('Why are you declining? (optional)').waitFor();
+    await page.getByRole('button', { name: 'Cancel' }).click();
+    await page.getByRole('button', { name: 'Change the plan' }).click();
+    assert.equal(await page.getByRole('radio', { name: 'Enterprise', exact: true }).count(), 0, 'an approver buys a plan or a pilot here');
+    await page.getByRole('radio', { name: 'Business', exact: true }).check();
+    await page.getByLabel('Users').fill('4');
+    await page.getByText('You pay £16,800.00 + VAT for the year by card at checkout.').waitFor();
+    assert.equal(await page.getByLabel('Your first name').inputValue(), 'Dana', 'their name as the one who asked gave it');
+    await page.getByLabel('Choose a password').fill('a long passphrase for Juniper 2027');
+    await shot(page, 'entry-sign-up-approve');
+    await page.getByRole('button', { name: 'Approve and create organisation' }).click();
+    await page.waitForURL(`${origin}/`);
+    const { rows: [org] } = await cell.migrate.query(`select id, plan from iam.organisations where slug = 'juniper-labs'`);
+    assert.equal(org.plan, 'business', 'on the plan the approver chose');
+    const { rows: [invited] } = await cell.migrate.query(
+      `select i.email, r.name from iam.invitations i join iam.roles r on r.id = i.role_id where i.organisation_id = $1`, [org.id]);
+    assert.deepEqual([invited.email, invited.name], ['eli@juniper.example', 'Admin']);
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });

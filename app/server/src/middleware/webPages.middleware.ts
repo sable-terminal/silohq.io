@@ -8,6 +8,22 @@
 import type { RequestHandler } from 'express';
 import { answerFor, type WebClient } from '../services/gateway/webClient.service.ts';
 
+/**
+ * ENG-771: one byte range of a file of length size, as a video player asks for it ("bytes=0-", "bytes=100-199",
+ * "bytes=-500"); undefined for none, several or one outside the file (then the whole file is sent, as a server may).
+ */
+export function byteRange(header: string | undefined, size: number): { start: number; end: number } | undefined {
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header?.trim() ?? '');
+  if (match === null || size === 0 || (match[1] === '' && match[2] === '')) return undefined;
+  if (match[1] === '') {
+    const suffix = Number(match[2]);
+    return suffix === 0 ? undefined : { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(match[1]);
+  const end = match[2] === '' ? size - 1 : Math.min(Number(match[2]), size - 1);
+  return start > end || start >= size ? undefined : { start, end };
+}
+
 export interface WebPagesOptions {
   /** The API's prefix on this host: its paths never reach the pages. */
   apiPrefix: string;
@@ -51,6 +67,19 @@ export function webPages(client: WebClient, options: WebPagesOptions): RequestHa
     if (status === 200 && req.headers['if-none-match'] === file.etag) {
       res.status(304).end();
       return;
+    }
+    // ENG-771: a video is played by byte ranges, so a player can seek (Safari asks for nothing else).
+    if (status === 200 && file.contentType.startsWith('video/')) {
+      res.setHeader('accept-ranges', 'bytes');
+      const range = byteRange(req.headers.range, file.body.length);
+      if (range !== undefined) {
+        res.setHeader('content-range', `bytes ${range.start}-${range.end}/${file.body.length}`);
+        res.setHeader('content-length', String(range.end - range.start + 1));
+        res.status(206);
+        if (req.method === 'HEAD') res.end();
+        else res.end(file.body.subarray(range.start, range.end + 1));
+        return;
+      }
     }
     const brotli = file.brotli !== undefined && /(^|[\s,])br(;|,|$)/.test(String(req.headers['accept-encoding'] ?? ''));
     const body = brotli ? file.brotli! : file.body;

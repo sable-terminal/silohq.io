@@ -28,6 +28,8 @@ const page = (title: string) => `<!DOCTYPE html><html><head><title>${title}</tit
   + '<script src="/_next/static/chunks/main-abc123.js" async=""></script></head>'
   + `<body><main>${title}</main><script>${INLINE}</script><script>self.__next_f.push([1,"${title}"])</script></body></html>`;
 const BUNDLE = `console.log(${JSON.stringify('x'.repeat(4096))});`;
+/** Stands in for a video: bytes 0, 1, 2… */
+const VIDEO = Buffer.from(Array.from({ length: 1000 }, (_, i) => i % 256));
 
 let root: string;
 let gateway: RunningProcess;
@@ -57,6 +59,8 @@ before(async () => {
   await writeFile(path.join(root, '404.html'), page('Not found'));
   await writeFile(path.join(root, '_next/static/chunks/main-abc123.js'), BUNDLE);
   await writeFile(path.join(root, '.env'), 'SECRET=1');
+  await mkdir(path.join(root, 'walkthrough'), { recursive: true });
+  await writeFile(path.join(root, 'walkthrough/silo.webm'), VIDEO);
   ({ process: gateway, url } = await startGateway(root));
 });
 
@@ -159,6 +163,23 @@ describe('the web client at the public origin', () => {
     } finally {
       await rm(empty, { recursive: true, force: true });
     }
+  });
+
+  test('a video plays by byte ranges, so a player can seek (ENG-771)', async () => {
+    const whole = await get('/walkthrough/silo.webm');
+    assert.equal(whole.status, 200);
+    assert.deepEqual([whole.headers.get('content-type'), whole.headers.get('accept-ranges')], ['video/webm', 'bytes']);
+    assert.equal(Buffer.from(await whole.arrayBuffer()).length, 1000);
+    const part = await get('/walkthrough/silo.webm', { range: 'bytes=100-199' });
+    assert.equal(part.status, 206);
+    assert.deepEqual([part.headers.get('content-range'), part.headers.get('content-length')], ['bytes 100-199/1000', '100']);
+    assert.deepEqual([...Buffer.from(await part.arrayBuffer())].slice(0, 3), [100, 101, 102]);
+    const tail = await get('/walkthrough/silo.webm', { range: 'bytes=-10' });
+    assert.equal(tail.headers.get('content-range'), 'bytes 990-999/1000');
+    const open = await get('/walkthrough/silo.webm', { range: 'bytes=900-' });
+    assert.equal(open.headers.get('content-range'), 'bytes 900-999/1000');
+    const outside = await get('/walkthrough/silo.webm', { range: 'bytes=5000-6000' });
+    assert.equal(outside.status, 200, 'a range outside the file gets the whole file');
   });
 
   test('inline scripts with a src, and empty ones, need no hash', () => {

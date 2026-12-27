@@ -29,7 +29,9 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { retry } from '../../utils/retry.util.ts';
 import type { Mailer } from './mailer.service.ts';
 import { notificationEmail } from './templates.service.ts';
-import { invitationEmail, passwordResetEmail, signupEmail, type LinkTarget } from './templates.service.ts';
+import {
+  invitationEmail, passwordResetEmail, signupApprovalEmail, signupDeclinedEmail, signupEmail, signupRequestEmail, type LinkTarget,
+} from './templates.service.ts';
 
 export interface NotifyDeps {
   config: NotifyConfig;
@@ -262,10 +264,24 @@ export function createNotify(deps: NotifyDeps) {
       return { results };
     },
 
-    async sendSignupEmail(email: { to: string; token: string; expiresAt: string; organisationName: string }): Promise<void> {
-      const message = signupEmail(email.to, baseUrl, email.organisationName, email.token, email.expiresAt);
+    async sendSignupEmail(email: {
+      to: string; token: string; expiresAt: string; organisationName: string; purpose?: 'create' | 'send_for_approval' | 'approve' | undefined;
+      requesterName?: string | undefined; requesterEmail?: string | undefined; approverName?: string | undefined; approverEmail?: string | undefined;
+    }): Promise<void> {
+      const message = email.purpose === 'send_for_approval'
+        ? signupRequestEmail(email.to, baseUrl, email.organisationName, email.token, email.expiresAt, { name: email.approverName!, email: email.approverEmail! })
+        : email.purpose === 'approve'
+          ? signupApprovalEmail(email.to, baseUrl, email.organisationName, email.token, email.expiresAt, { name: email.requesterName!, email: email.requesterEmail! })
+          : signupEmail(email.to, baseUrl, email.organisationName, email.token, email.expiresAt);
       await retry(() => deps.mailer.send(message), { attempts: 3, baseDelayMs: 200, maxDelayMs: 2_000 });
-      deps.logger.info('email sent', { event: 'email.sent', reason: 'signup' });
+      deps.logger.info('email sent', { event: 'email.sent', reason: email.purpose === undefined || email.purpose === 'create' ? 'signup' : `signup_${email.purpose}` });
+    },
+
+    /** ENG-771: the one who asked, told the approver declined it. */
+    async sendSignupDeclinedEmail(email: { to: string; organisationName: string; approverName: string; reason?: string | undefined }): Promise<void> {
+      const message = signupDeclinedEmail(email.to, baseUrl, email.organisationName, email.approverName, email.reason);
+      await retry(() => deps.mailer.send(message), { attempts: 3, baseDelayMs: 200, maxDelayMs: 2_000 });
+      deps.logger.info('email sent', { event: 'email.sent', reason: 'signup_declined' });
     },
 
     async raise(organisationId: string, input: {

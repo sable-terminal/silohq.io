@@ -4,8 +4,8 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * A self-serve sign-up waiting for its address to be verified (decision 2026-11-14). No password is
- * kept here.
+ * A self-serve sign-up waiting for its address to be verified (decision 2026-11-14), or for the
+ * person who approves the purchase (ENG-771). No password is kept here.
  */
 export interface Signup {
   id: string;
@@ -21,6 +21,13 @@ export interface Signup {
   lastName: string | null;
   jobTitle: string | null;
   calendarTimeZone: string;
+  approverEmail: string | null;
+  approverFirstName: string | null;
+  approverLastName: string | null;
+  approvalNote: string | null;
+  approvalRequestedAt: string | null;
+  declinedAt: string | null;
+  declineReason: string | null;
   tokenHash: Buffer;
   expiresAt: string;
   createdAt: string;
@@ -43,6 +50,13 @@ export interface NewSignup {
   lastName?: string | null;
   jobTitle?: string | null;
   calendarTimeZone?: string;
+  approverEmail?: string | null;
+  approverFirstName?: string | null;
+  approverLastName?: string | null;
+  approvalNote?: string | null;
+  approvalRequestedAt?: string | null;
+  declinedAt?: string | null;
+  declineReason?: string | null;
   tokenHash: Buffer;
   expiresAt: string;
   createdAt?: string;
@@ -64,6 +78,13 @@ export type SignupChanges = Partial<Pick<Signup,
   | 'lastName'
   | 'jobTitle'
   | 'calendarTimeZone'
+  | 'approverEmail'
+  | 'approverFirstName'
+  | 'approverLastName'
+  | 'approvalNote'
+  | 'approvalRequestedAt'
+  | 'declinedAt'
+  | 'declineReason'
   | 'tokenHash'
   | 'expiresAt'
   | 'completedAt'
@@ -88,6 +109,13 @@ export const signupTable: TableSpec<Signup> = {
     lastName: '"last_name"',
     jobTitle: '"job_title"',
     calendarTimeZone: '"calendar_time_zone"',
+    approverEmail: '"approver_email"',
+    approverFirstName: '"approver_first_name"',
+    approverLastName: '"approver_last_name"',
+    approvalNote: '"approval_note"',
+    approvalRequestedAt: '"approval_requested_at"',
+    declinedAt: '"declined_at"',
+    declineReason: '"decline_reason"',
     tokenHash: '"token_hash"',
     expiresAt: '"expires_at"',
     createdAt: '"created_at"',
@@ -109,6 +137,13 @@ export const signupTable: TableSpec<Signup> = {
     '"last_name" as "lastName"',
     '"job_title" as "jobTitle"',
     '"calendar_time_zone" as "calendarTimeZone"',
+    '"approver_email" as "approverEmail"',
+    '"approver_first_name" as "approverFirstName"',
+    '"approver_last_name" as "approverLastName"',
+    '"approval_note" as "approvalNote"',
+    '"approval_requested_at" as "approvalRequestedAt"',
+    '"declined_at" as "declinedAt"',
+    '"decline_reason" as "declineReason"',
     '"token_hash" as "tokenHash"',
     '"expires_at" as "expiresAt"',
     '"created_at" as "createdAt"',

@@ -162,6 +162,7 @@ export const ROUTES = {
   confirmOntologyDecisions: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/decisions', keyed: true, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   confirmResolutionProposal: { method: 'POST', path: '/api/v1/resolution/proposals/:proposalId/confirm', keyed: false, session: 'complete', access: { permission: 'resolution.confirm' }, writes: true },
   confirmSecurityKeyRegistration: { method: 'POST', path: '/api/v1/mfa/webauthn/confirm', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
+  confirmSignupRequest: { method: 'POST', path: '/api/v1/signups/request', keyed: false, session: 'none', access: 'open', writes: false },
   confirmSiloExtraction: { method: 'POST', path: '/api/v1/import-siloes/:siloId/extractions/:extractionId/confirm', keyed: false, session: 'complete', access: { permission: 'silo.import' }, writes: true },
   confirmSimulationEdge: { method: 'POST', path: '/api/v1/simulation/edges/:edgeId/confirmation', keyed: false, session: 'complete', access: { permission: 'graph.confirm' }, writes: true },
   confirmStageExit: { method: 'POST', path: '/api/v1/fde/engagements/:engagementId/stages/:stageNumber/exit', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
@@ -250,6 +251,7 @@ export const ROUTES = {
   declareFieldAuthority: { method: 'POST', path: '/api/v1/resolution/authorities', keyed: true, session: 'complete', access: { permission: 'authority.declare' }, writes: true },
   declarePurpose: { method: 'POST', path: '/api/v1/purpose-sessions', keyed: false, session: 'complete', access: 'own', writes: true },
   declareWritablePoint: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/writable-points', keyed: false, session: 'complete', access: 'service', writes: true },
+  declineSignup: { method: 'POST', path: '/api/v1/signups/decline', keyed: false, session: 'none', access: 'open', writes: false },
   declineTextFinding: { method: 'POST', path: '/api/v1/text-findings/:findingId/declined', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
   deleteCron: { method: 'DELETE', path: '/api/v1/crons/:cronId', keyed: false, session: 'complete', access: 'own', writes: true },
   deleteFile: { method: 'DELETE', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -1288,6 +1290,7 @@ export interface Routes {
   confirmOntologyDecisions: typeof m22.confirmOntologyDecisions;
   confirmResolutionProposal: typeof m26.confirmResolutionProposal;
   confirmSecurityKeyRegistration: typeof m34.confirmSecurityKeyRegistration;
+  confirmSignupRequest: typeof m31.confirmSignupRequest;
   confirmSiloExtraction: typeof m32.confirmSiloExtraction;
   confirmSimulationEdge: typeof m33.confirmSimulationEdge;
   confirmStageExit: typeof m14.confirmStageExit;
@@ -1376,6 +1379,7 @@ export interface Routes {
   declareFieldAuthority: typeof m26.declareFieldAuthority;
   declarePurpose: typeof m16.declarePurpose;
   declareWritablePoint: typeof m10.declareWritablePoint;
+  declineSignup: typeof m31.declineSignup;
   declineTextFinding: typeof m42.declineTextFinding;
   deleteCron: typeof m27.deleteCron;
   deleteFile: typeof m15.deleteFile;
