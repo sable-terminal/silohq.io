@@ -17,6 +17,7 @@
 //   node tests/benchmark/deployment.benchmark.ts [--org bench-56] [--systems 100] [--scale 1] [--hours 5] [--origin http://localhost:4100] [--no-answers]
 //     [--estate realistic] (ENG-790: Selworth Process Engineering, estateCompany.benchmark.ts, in place of the group)
 //     [--estate held-out] (ENG-793: Penhallow Water, heldOutEstate.benchmark.ts, scored once against the frozen rules)
+//     [--estate third] (ENG-794, ENG-795: Calderline Buses, thirdEstate.benchmark.ts, scored once)
 //
 // Stage 12 (ENG-649): after the map settles, Silo's questions about links are answered as a person who knows the group
 // would (from the generator's truth), and the map is scored again: questions, names answered and links decided are
@@ -32,6 +33,7 @@ import { fileURLToPath } from 'node:url';
 import { deploymentCompany, placeKey, type Deployment, type DeploymentSystem } from './deploymentCompany.benchmark.ts';
 import { estateCompany } from './estateCompany.benchmark.ts';
 import { heldOutEstate } from './heldOutEstate.benchmark.ts';
+import { thirdEstate } from './thirdEstate.benchmark.ts';
 import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -53,12 +55,14 @@ const seconds = (ms: number) => Math.round(ms / 1000);
  * ENG-793: the commit the run was made on, and whether the server's code is as frozen for the held-out test (git tag
  * chaos-rules-frozen-2026-12-27): no change in app/server/src since, committed or not. Null where git cannot say.
  */
-export function frozenRules(): { commit: string; asFrozen: boolean } | null {
+export function frozenRules(): { commit: string; tag: string; asFrozen: boolean } | null {
   try {
     const at = path.dirname(fileURLToPath(import.meta.url));
     const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: at, encoding: 'utf8' }).trim();
-    const changed = execFileSync('git', ['diff', '--name-only', 'chaos-rules-frozen-2026-12-27', '--', '../../../server/src'], { cwd: at, encoding: 'utf8' }).trim();
-    return { commit, asFrozen: changed === '' };
+    // The latest freeze (ENG-794: a second, for the third held-out estate).
+    const tag = execFileSync('git', ['tag', '--list', 'chaos-rules-frozen-*', '--sort=-refname'], { cwd: at, encoding: 'utf8' }).trim().split('\n')[0]!;
+    const changed = execFileSync('git', ['diff', '--name-only', tag, '--', '../../../server/src'], { cwd: at, encoding: 'utf8' }).trim();
+    return { commit, tag, asFrozen: changed === '' };
   } catch {
     return null;
   }
@@ -427,10 +431,11 @@ export function markdown(run: Json): string {
     '',
     `${run.at} on ${run.origin}, organisation ${run.organisation}. C.H.A.O.S stage 11 (ENG-647), CH-107 and CH-108.`,
     '',
-    `${run.company === 'Penhallow Water' ? `**The held-out estate (ENG-793): ${run.systems} systems, scored once against the frozen rules; not the CH-107 run.**`
+    `${run.company === 'Calderline Buses' ? `**The third held-out estate (ENG-794, ENG-795): ${run.systems} systems, scored once; not the CH-107 run.**`
+      : run.company === 'Penhallow Water' ? `**The held-out estate (ENG-793): ${run.systems} systems, scored once against the frozen rules; not the CH-107 run.**`
       : run.company !== 'Corvanne Group' ? `**The realistic estate (ENG-790): ${run.systems} systems with three years of history; not the CH-107 run.**` : run.systems === 100 ? `**Met CH-107: ${run.met ? 'yes' : 'no'}.**` : `**A smaller run of ${run.systems} systems: not the CH-107 run.**`} ${run.verified} of ${run.systems} connections verified; the map ${run.useful.useful ? 'is' : 'is not'} useful by the definitions below; ${clock(run.timing.totalSeconds)} from the first connection to a settled map${run.settled ? '' : ' (not settled: the five hours ended first)'}.`,
     '',
-    ...(run.rules === undefined || run.rules === null ? [] : [`Run on commit ${run.rules.commit}; the server's code ${run.rules.asFrozen ? 'is as frozen for the held-out test (chaos-rules-frozen-2026-12-27)' : 'has changed since the rules were frozen (chaos-rules-frozen-2026-12-27)'}.`, '']),
+    ...(run.rules === undefined || run.rules === null ? [] : [`Run on commit ${run.rules.commit}; the server's code ${run.rules.asFrozen ? 'is as frozen' : 'has changed since the rules were frozen'} (${run.rules.tag ?? 'chaos-rules-frozen-2026-12-27'}).`, '']),
     '## Definitions (CH-108, fixed before the test; Proposed until Tommy confirms them)',
     '',
     '- **Verified connection**: with only the address and the prepared token given, Silo\'s own steps all succeed: the probe, the conformance tests (read, pagination, filter pushdown, errors), confirm and activate, and its types made.',
@@ -515,7 +520,7 @@ export function markdown(run: Json): string {
 async function main(): Promise<void> {
   // ENG-790: --estate realistic connects Selworth Process Engineering's 21 systems, with their history, in place of the group.
   // ENG-793: --estate held-out connects Penhallow Water (heldOutEstate.benchmark.ts), scored once against the frozen rules.
-  const d = arg('estate') === 'realistic' ? estateCompany() : arg('estate') === 'held-out' ? heldOutEstate()
+  const d = arg('estate') === 'realistic' ? estateCompany() : arg('estate') === 'held-out' ? heldOutEstate() : arg('estate') === 'third' ? thirdEstate()
     : deploymentCompany(Number(arg('systems') ?? 100), Number(arg('scale') ?? 1));
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);

@@ -39,6 +39,7 @@ import { fileURLToPath } from 'node:url';
 import { deploymentCompany, GROUP_FAULTS, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
 import { estateCompany } from './estateCompany.benchmark.ts';
 import { heldOutEstate } from './heldOutEstate.benchmark.ts';
+import { thirdEstate } from './thirdEstate.benchmark.ts';
 import {
   answerAsAPerson, clock, connectOne, failingFrom, frozenRules, offline, PAGE, owningScope, patternsOf, refresh, serve, served, settle, typesOf, type Connected,
 } from './deployment.benchmark.ts';
@@ -385,7 +386,7 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
 // ------------------------------------------------------------------------------------------------------ the run
 
 async function main(): Promise<void> {
-  const d = ESTATE === 'realistic' ? estateCompany() : ESTATE === 'held-out' ? heldOutEstate() : deploymentCompany(100);
+  const d = ESTATE === 'realistic' ? estateCompany() : ESTATE === 'held-out' ? heldOutEstate() : ESTATE === 'third' ? thirdEstate() : deploymentCompany(100);
   dGlobal = d;
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
