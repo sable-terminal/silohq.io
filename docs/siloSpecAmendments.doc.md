@@ -1713,3 +1713,57 @@ Found during ENG-771. Before this change, completing a sign-up made the organisa
 - `readPaymentStanding` (GET /billing/standing, any member) answers whether payment is required and whether the caller may pay.
 - `readBilling.billingStatus` may be `awaiting_payment`.
 - `resolveSession`, `resolveClientSession` and `resolveBearerSession` take `paying`.
+
+## Fixes from the multi-role walk (ENG-775 to ENG-782, 2026-12-27)
+
+From the walk of 27 December 2026 (ENG-774): five people of one organisation (a super admin, an engineer, procurement, business development and the chief executive) tried every page. Tommy: "make the fixes", with these decisions.
+
+**Joining a team makes a person a Member everywhere (ENG-777).** Decision: "Member everywhere, Admin in team". Amends 55.6 and 56.7.
+- Someone invited into a team holds Member across the whole organisation and belongs to that team. A role other than Member, given with the invitation, applies in that team and the teams beneath it.
+- A team admin may not grant organisation-wide, so the Member role is given by a definer function (`iam.grant_member_on_joining`), once, for the invitation just accepted. It is given as the inviter, and only while the inviter can still give what they invited with; otherwise the invitation fails as before (`invitation.inviter_lacks_authority`).
+- So a field policy or connection grant aimed at the Member role now reaches an Admin invited into a team as well.
+- The Admin role gains `ontology.propose`: an engineer who connects a system may propose its types and links, and someone who may confirm and merge approves them.
+
+**Who uses a connected system is asked when it is connected (ENG-775).** Decisions: "Ask at connect", and super admins have no implicit access ("No, one-click self-grant"). Amends 57.3.
+- A connection's page asks who should use it: just its team, everyone in the organisation, or chosen teams.
+  - What the person may grant themselves is given at once.
+  - The rest is asked of the organisation's super admins (`iam.connection_access_requests`, `requestConnectionAccess`), who are told in Silo and by email and give it with one click from Approvals (`decideConnectionAccess`).
+  - The asker is told the answer.
+  - A super admin's own request is given at once.
+- "Everyone in the organisation" is a read grant to the Member, Admin and Super admin roles.
+- The delegation rules are unchanged: a team admin still grants only within their own team.
+- Where Ask says the systems behind the model are not given to someone, a super admin may give themselves every live one at once; anyone else is told whom to ask.
+- The Grant form offers only the teams the person may grant to.
+
+**Refusals in words, and pages a person cannot use are not listed (ENG-780).** Amends 33.3 and the walkthrough's rule that such places show disabled.
+- Areas, tabs, settings pages and New-menu items a person cannot use at all are not listed. Settings says how many more are for administrators, and whom to ask.
+- A page reached directly that the person cannot use says so once: what it would let them do, and who can give it.
+- No permission code is shown in anything a person reads.
+- `listMyPermissions` says, for each permission held, whether it is held organisation-wide or only in some teams, and which. It also names the organisation's super admins and says whether the caller is one.
+- So a refusal can say "you may do this only in Engineering, and this is for the whole organisation: ask Rachel Moore", or "only a super admin may…".
+- The audit log opens on a team admin's own team.
+
+**Checks are on by default once a system is modelled (ENG-778).**
+- When Silo makes a system's types as it goes live, it then sets up the checks it understands on them and runs them (the scan, D414). It does this as whoever modelled it, when they may configure and run checks.
+- Findings says when no check is on yet, rather than "nothing found going wrong". It offers "Look for problems" to someone who may, and names who may to anyone else.
+- `listScanFindings` answers `checksOn`.
+
+**A first day that fits each person (ENG-781).**
+- When a pilot, a plan's seats or a contract's seats arrive, members already in the organisation who hold no seat take one, its founder first, as joining would have given them.
+- The invitation page names the organisation, who invited them, the role and the team. Someone who already has an account joins with its password.
+  - `readInvitation` (POST /invitations/read) reads this with the link's token alone.
+- Home gives a Member their own first steps ("Ask your first question", an app) rather than the administrator's set-up.
+- "Scope" is "team" wherever a person reads it.
+- A team can be made without first choosing kinds of team.
+- Roles are described in words on the Roles page.
+- Granting and revoking a role say what was given to whom, and where.
+
+**The local Silo takes payment (ENG-782).** `npm run try` runs billing against a stand-in payment provider. Its checkout is a page whose Pay button does what the provider would, and tells Silo by a signed webhook, so a sign-up opens once paid. No card is taken.
+
+**Proposals and Ask (ENG-779, ENG-776).**
+- A follow-up proposal whose branch nobody has touched is brought up to the model it follows before its decisions are confirmed, so its links find the types already applied.
+- Proposals' choices are recorded when Approve is pressed.
+- Drafted type names are in sentence case.
+- A question's plan may work out its own figures (days between dates, days since or until one, arithmetic, comparisons) per object and filter or sort on them. They are marked as the question's own (`origin: 'question'`) and never become the organisation's.
+- How an answer was worked out shows the values the person gave, to them alone (`readAskTurnValues`).
+- A refusal says what to do in words, never the planner's internals.

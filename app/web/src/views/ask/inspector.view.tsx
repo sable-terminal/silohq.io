@@ -19,7 +19,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { contextOf } from '../../results/prose.result.ts';
 import { useResultNames } from '../../results/result.result.tsx';
 import { formatDateTime, plural } from '../../utils/format.util.ts';
-import { PlanWords } from './plan.view.tsx';
+import { TurnPlanWords } from './plan.view.tsx';
 import { stageText, workedOf } from './thread.view.tsx';
 import styles from './ask.view.module.css';
 
@@ -108,7 +108,7 @@ export function AskInspector({ threadId, sequence, onClose }: { threadId: string
           ) : null}
           {turn.manifestId !== null ? (
             <Section title="How Silo worked it out">
-              {plan.data !== undefined ? <PlanWords plan={plan.data.plan} /> : plan.status === 'error' ? <ErrorMessage error={plan.error} /> : <Loading label="Reading the plan" block={false} />}
+              {plan.data !== undefined ? <TurnPlanWords plan={plan.data.plan} threadId={threadId} sequence={sequence} /> : plan.status === 'error' ? <ErrorMessage error={plan.error} /> : <Loading label="Reading the plan" block={false} />}
             </Section>
           ) : null}
           {result.data !== undefined ? (() => {

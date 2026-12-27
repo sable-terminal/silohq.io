@@ -485,6 +485,19 @@ export const runNamedPlan = defineContract({
   maxBodyBytes: 64 * 1024,
 });
 
+/**
+ * ENG-776: the values a binding holds, opened for the person who bound them (an Ask turn's asker), so "how Silo worked it
+ * out" says the value compared ("margin below 10") instead of "a value you gave". Refused to anyone else.
+ */
+export const openPlanValues = defineContract({
+  service: 'compile', name: 'openPlanValues', method: 'POST', path: '/v1/plan-bindings/:bindingId/values',
+  callers: ['ask'],
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ bindingId: z.uuid() }),
+  body: z.strictObject({ planId: z.uuid() }),
+  response: z.object({ parameters: planParameters }),
+});
+
 /** A binding copied to a new holder: a saved view made from an Ask turn keeps the turn's values. */
 export const copyPlanBinding = defineContract({
   service: 'compile', name: 'copyPlanBinding', method: 'POST', path: '/v1/plan-bindings/:bindingId/copies',

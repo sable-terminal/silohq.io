@@ -4,7 +4,7 @@
 // keyed, so a retried click sends one invitation.
 
 import { z } from 'zod';
-import { acceptInvitation as accept, createInvitation as invite, listInvitations as listOpen, resendInvitation as resend, revokeInvitation as revoke } from '../auth/invitation.contract.ts';
+import { acceptInvitation as accept, createInvitation as invite, listInvitations as listOpen, readInvitation as readOne, resendInvitation as resend, revokeInvitation as revoke } from '../auth/invitation.contract.ts';
 import { requestPasswordReset as requestReset, resetPassword as consumeReset } from '../auth/password.contract.ts';
 import { sessionView } from '../auth/session.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
@@ -49,6 +49,13 @@ export const acceptInvitation = definePublicRoute({
   call: (input, ctx) => ({ body: { ...input.body, client: clientOf(ctx.client) } }),
   reply: (output) => viewOf(output),
   establishes: (output) => ({ token: output.sessionToken, absoluteExpiresAt: output.absoluteExpiresAt }),
+});
+
+/** ENG-781: what an invitation is, for the page its link opens, with the link's token; nothing without it. */
+export const readInvitation = definePublicRoute({
+  name: 'readInvitation', method: 'POST', path: '/invitations/read', session: 'none',
+  body: readOne.body, response: readOne.response, forwards: readOne,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
 // Open invitations (the UI walkthrough, 2026-12-01): auth decides who sees and changes which.

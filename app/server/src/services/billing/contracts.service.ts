@@ -33,7 +33,7 @@ import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { convertToContract } from './pilots.service.ts';
 import { writeBillingStatus } from './webhook.service.ts';
-import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
+import { recordEvent, seatWaitingMembers, SYSTEM, type BillingDeps } from './deps.service.ts';
 import { quoteMargin, termMonths, type CompileSample, type CostLevers, type QuotedTerms } from './margin.service.ts';
 
 type Terms = (typeof contractTerms)['_output'];
@@ -170,6 +170,7 @@ export function createContracts(deps: BillingDeps & { contracts: ContractsConfig
           detail: { source: 'contract', operator_id: operatorId },
         });
       }
+      await seatWaitingMembers(db, c.organisationId, correlationId);
       return;
     }
     const spare = live.filter((s) => s.status === 'unassigned').slice(0, live.length - c.seatCount);

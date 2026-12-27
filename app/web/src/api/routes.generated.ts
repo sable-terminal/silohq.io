@@ -237,6 +237,7 @@ export const ROUTES = {
   currentSession: { method: 'GET', path: '/api/v1/session', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   decideAllowlistRequest: { method: 'POST', path: '/api/v1/actions/actuation-allowlist/requests/:requestId/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideApproval: { method: 'POST', path: '/api/v1/actions/approvals/:chainId/decisions', keyed: false, session: 'complete', access: { permission: 'mutation.approve' }, writes: true },
+  decideConnectionAccess: { method: 'POST', path: '/api/v1/governance/connection-access-requests/:requestId/decide', keyed: false, session: 'complete', access: 'service', writes: true },
   decideDeviceAuthorisation: { method: 'POST', path: '/api/v1/developer/oauth/device/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideFdeProposal: { method: 'POST', path: '/api/v1/fde/proposals/:proposalId/decision', keyed: false, session: 'complete', access: 'service', writes: true },
   decideHealProposal: { method: 'POST', path: '/api/v1/connect/heal-proposals/:proposalId/decision', keyed: false, session: 'complete', access: { permission: 'connector.heal_review' }, writes: true },
@@ -446,6 +447,7 @@ export const ROUTES = {
   listClearances: { method: 'GET', path: '/api/v1/governance/clearances', keyed: false, session: 'complete', access: 'service', writes: false },
   listCloneLayouts: { method: 'POST', path: '/api/v1/clones/layouts/query', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   listConformanceRuns: { method: 'GET', path: '/api/v1/connect/connections/:connectionId/conformance-runs', keyed: false, session: 'complete', access: 'service', writes: false },
+  listConnectionAccessRequests: { method: 'GET', path: '/api/v1/governance/connection-access-requests', keyed: false, session: 'complete', access: 'service', writes: false },
   listConnectionGrants: { method: 'GET', path: '/api/v1/governance/connection-grants', keyed: false, session: 'complete', access: 'service', writes: false },
   listConnections: { method: 'GET', path: '/api/v1/connect/connections', keyed: false, session: 'complete', access: { permission: 'connection.create' }, writes: false },
   listConnectionSetupQuestions: { method: 'GET', path: '/api/v1/ontology/connections/:connectionId/questions', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: false, timeoutMs: 150000 },
@@ -707,6 +709,7 @@ export const ROUTES = {
   readAskProgress: { method: 'GET', path: '/api/v1/ask/progress/:progressId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskReplayMarkings: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replay-markings', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskThread: { method: 'GET', path: '/api/v1/ask/threads/:threadId', keyed: false, session: 'complete', access: 'own', writes: false },
+  readAskTurnValues: { method: 'GET', path: '/api/v1/ask/threads/:threadId/turns/:sequence/values', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskWebPolicy: { method: 'GET', path: '/api/v1/ask/web-policy', keyed: false, session: 'complete', access: 'own', writes: false },
   readAssetModel: { method: 'GET', path: '/api/v1/canvas/asset-models/:assetModelId/model', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
   readAuditChain: { method: 'GET', path: '/api/v1/audit/chain', keyed: false, session: 'complete', access: { permission: 'audit.export' }, writes: false },
@@ -742,6 +745,7 @@ export const ROUTES = {
   readEngagementCost: { method: 'GET', path: '/api/v1/engagements/:engagementId/cost', keyed: false, session: 'complete', access: { permission: 'billing.view' }, writes: false },
   readFile: { method: 'GET', path: '/api/v1/files/:fileId', keyed: false, session: 'complete', access: 'own', writes: false },
   readIdentityProvider: { method: 'GET', path: '/api/v1/identity-providers/:providerId', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: false },
+  readInvitation: { method: 'POST', path: '/api/v1/invitations/read', keyed: false, session: 'none', access: 'open', writes: false },
   readLatestSimulationRun: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/runs/latest', keyed: false, session: 'complete', access: 'own', writes: false },
   readLineage: { method: 'GET', path: '/api/v1/lineage/upstream', keyed: false, session: 'complete', access: { permission: 'lineage.view' }, writes: false },
   readMapTile: { method: 'GET', path: '/api/v1/map-tiles/:z/:x/:y', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -866,6 +870,7 @@ export const ROUTES = {
   reportSignInRefusal: { method: 'POST', path: '/api/v1/connect/builds/:connectionId/sign-in-repairs', keyed: false, session: 'complete', access: { permission: 'connector.build' }, writes: true },
   requestAllowlistEntry: { method: 'POST', path: '/api/v1/actions/connections/:connectionId/actuation-allowlist/requests', keyed: false, session: 'complete', access: 'service', writes: true },
   requestComputeQuote: { method: 'POST', path: '/api/v1/billing/compute/quote-requests', keyed: false, session: 'complete', access: { permission: 'billing.manage' }, writes: true },
+  requestConnectionAccess: { method: 'POST', path: '/api/v1/governance/connection-access-requests', keyed: false, session: 'complete', access: 'service', writes: true },
   requestDeclassification: { method: 'POST', path: '/api/v1/governance/declassifications', keyed: false, session: 'complete', access: { permission: 'marking.declassify' }, writes: true },
   requestOrgExport: { method: 'POST', path: '/api/v1/org-exports', keyed: false, session: 'complete', access: { permission: 'org.export' }, writes: true },
   requestPasswordReset: { method: 'POST', path: '/api/v1/password-resets', keyed: false, session: 'none', access: 'open', writes: false },
@@ -1366,6 +1371,7 @@ export interface Routes {
   currentSession: typeof m30.currentSession;
   decideAllowlistRequest: typeof m2.decideAllowlistRequest;
   decideApproval: typeof m2.decideApproval;
+  decideConnectionAccess: typeof m16.decideConnectionAccess;
   decideDeviceAuthorisation: typeof m12.decideDeviceAuthorisation;
   decideFdeProposal: typeof m14.decideFdeProposal;
   decideHealProposal: typeof m19.decideHealProposal;
@@ -1575,6 +1581,7 @@ export interface Routes {
   listClearances: typeof m16.listClearances;
   listCloneLayouts: typeof m8.listCloneLayouts;
   listConformanceRuns: typeof m10.listConformanceRunsRoute;
+  listConnectionAccessRequests: typeof m16.listConnectionAccessRequests;
   listConnectionGrants: typeof m16.listConnectionGrants;
   listConnections: typeof m10.listConnectionsRoute;
   listConnectionSetupQuestions: typeof m22.listConnectionSetupQuestions;
@@ -1836,6 +1843,7 @@ export interface Routes {
   readAskProgress: typeof m4.readAskProgress;
   readAskReplayMarkings: typeof m4.readAskReplayMarkings;
   readAskThread: typeof m4.readAskThread;
+  readAskTurnValues: typeof m4.readAskTurnValues;
   readAskWebPolicy: typeof m4.readAskWebPolicy;
   readAssetModel: typeof m8.readAssetModel;
   readAuditChain: typeof m5.readAuditChain;
@@ -1871,6 +1879,7 @@ export interface Routes {
   readEngagementCost: typeof m6.readEngagementCost;
   readFile: typeof m15.readFile;
   readIdentityProvider: typeof m34.readProvider;
+  readInvitation: typeof m1.readInvitation;
   readLatestSimulationRun: typeof m33.readLatestSimulationRun;
   readLineage: typeof m18.readLineage;
   readMapTile: typeof m15.readMapTile;
@@ -1995,6 +2004,7 @@ export interface Routes {
   reportSignInRefusal: typeof m7.reportSignInRefusal;
   requestAllowlistEntry: typeof m2.requestAllowlistEntry;
   requestComputeQuote: typeof m6.requestComputeQuote;
+  requestConnectionAccess: typeof m16.requestConnectionAccess;
   requestDeclassification: typeof m16.requestDeclassification;
   requestOrgExport: typeof m38.requestOrgExport;
   requestPasswordReset: typeof m1.requestPasswordReset;

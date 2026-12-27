@@ -32,6 +32,13 @@ export const readAskThread = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+/** ENG-776: the values the asker's own answer was worked out with, for them alone. */
+export const readAskTurnValues = definePublicRoute({
+  name: 'readAskTurnValues', method: 'GET', path: '/ask/threads/:threadId/turns/:sequence/values', session: 'complete', ownRecords: true,
+  params: th.readTurnValues.params, response: th.readTurnValues.response, forwards: th.readTurnValues,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const renameAskThread = definePublicRoute({
   name: 'renameAskThread', method: 'PATCH', path: '/ask/threads/:threadId', session: 'complete', ownRecords: true,
   params: th.renameThread.params, body: th.renameThread.body, response: th.renameThread.response, forwards: th.renameThread,
@@ -238,7 +245,7 @@ export const runSharedAskTurn = definePublicRoute({
 
 export const ASK_ROUTES = [
   keepAskTurnChange, shareAskThread, listAskThreadShares, revokeAskThreadShare, listSharedAskThreads, readSharedAskThread, runSharedAskTurn,
-  createAskThread, listAskThreads, readAskThread, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, recomputeAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
+  createAskThread, listAskThreads, readAskThread, readAskTurnValues, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, recomputeAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
   listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,
 ];

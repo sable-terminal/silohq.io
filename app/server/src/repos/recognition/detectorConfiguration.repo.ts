@@ -13,6 +13,12 @@ export type { DetectorConfiguration };
 const SELECT = detectorConfigurationTable.select;
 
 export const detectorConfigurationRepo = {
+  /** How many checks are switched on across the organisation (ENG-778). */
+  async countEnabled(db: Queryable): Promise<number> {
+    const { rows } = await db.query('select count(*)::int as n from recognition.detector_configurations where enabled');
+    return (rows[0] as { n: number }).n;
+  },
+
   async listForType(db: Queryable, objectTypeId: string): Promise<DetectorConfiguration[]> {
     const { rows } = await db.query(
       `select ${SELECT} from recognition.detector_configurations where object_type_id = $1 order by detector_id`, [objectTypeId]);

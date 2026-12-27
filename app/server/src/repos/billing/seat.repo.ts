@@ -51,6 +51,21 @@ export const seatRepo = {
     return rows[0] as Seat | undefined;
   },
 
+  /**
+   * Active members who hold no seat, super admins first, then by when they joined (ENG-781): who seats that just arrived go to.
+   * Never a browser run's test identity.
+   */
+  async unseatedMembers(db: Queryable, limit: number): Promise<string[]> {
+    const { rows } = await db.query(
+      `select m.id from iam.memberships m
+       where m.status = 'active'
+         and not exists (select 1 from billing.seats s where s.organisation_id = m.organisation_id and s.membership_id = m.id and s.status = 'assigned')
+         and not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id)
+       order by iam.is_super_admin(m.organisation_id, m.id) desc, m.joined_at nulls last, m.created_at
+       limit $1`, [limit]);
+    return rows.map((row) => (row as { id: string }).id);
+  },
+
   /** Available seats in a scope's pool (or the organisation's, with no scope), for a tier. */
   async countAvailable(db: Queryable, scopeId: string | null, planTier: Seat['planTier']): Promise<number> {
     const { rows } = await db.query(

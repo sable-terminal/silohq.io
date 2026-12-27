@@ -23,6 +23,25 @@ export const createInvitation = defineContract({
   maxBodyBytes: 2048,
 });
 
+/**
+ * What an invitation is, for the page its link opens (ENG-781): the organisation by name, who invited them, the role, the
+ * team and the address, and whether that address already has an account (then their current password joins them). The
+ * token proves it is theirs; a link that is not valid answers as acceptInvitation would.
+ */
+export const readInvitation = defineContract({
+  service: 'auth', name: 'readInvitation', method: 'POST', path: '/v1/invitations/read', callers: ['gateway'],
+  context: 'none', idempotency: 'none',
+  body: z.strictObject({
+    organisationSlug: z.string().regex(/^[a-z0-9][a-z0-9-]{1,62}$/),
+    token: z.string().regex(/^silo_inv_[A-Za-z0-9_-]{43}$/, 'must be an invitation token'),
+  }),
+  response: z.object({
+    organisationName: z.string(), invitedBy: z.string().nullable(), role: z.string(), team: z.string().nullable(),
+    email: z.string(), expiresAt: z.iso.datetime({ offset: true }), existingAccount: z.boolean(),
+  }),
+  maxBodyBytes: 1024,
+});
+
 export const acceptInvitation = defineContract({
   service: 'auth', name: 'acceptInvitation', method: 'POST', path: '/v1/invitations/accept', callers: ['gateway'],
   // The link is single use, so a retry after success fails rather than repeats.

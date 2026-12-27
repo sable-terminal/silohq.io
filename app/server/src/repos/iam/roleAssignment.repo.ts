@@ -74,6 +74,16 @@ export const roleAssignmentRepo = {
     return (rows[0] as { id: string }).id;
   },
 
+  /**
+   * Someone who joined a team by invitation, made a Member of the whole organisation (ENG-777),
+   * through the definer function: a team admin may not grant organisation-wide. Null when they
+   * already were one.
+   */
+  async grantMemberOnJoining(db: Queryable, organisationId: string, membershipId: string, invitationId: string): Promise<string | null> {
+    const { rows } = await db.query('select iam.grant_member_on_joining($1, $2, $3) as id', [organisationId, membershipId, invitationId]);
+    return (rows[0] as { id: string | null }).id;
+  },
+
   /** The synthetic organisation's two members, each a Super admin (definer function: there alone, once). */
   async grantSyntheticMembers(db: Queryable, organisationId: string, first: string, second: string): Promise<void> {
     await db.query('select iam.grant_synthetic_members($1, $2, $3)', [organisationId, first, second]);

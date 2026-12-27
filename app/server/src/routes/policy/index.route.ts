@@ -19,6 +19,7 @@ import { transferViews } from '../../contracts/workspace/transfer.contract.ts';
 import { completeOwnGift } from '../../contracts/workspace/personalSource.contract.ts';
 import { transferApps } from '../../contracts/studio/transfer.contract.ts';
 import { transferOwnedConnections } from '../../contracts/connect-registry/ownership.contract.ts';
+import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import type { AdminDeps } from '../../services/policy/deps.service.ts';
 import { createPolicy } from '../../services/policy/policy.service.ts';
 
@@ -42,6 +43,12 @@ export const service = defineService({
       },
       transferApps: async (request, correlationId, membershipId, reason) => {
         await deps.services.call(transferApps, { body: { membershipId, reason } }, { request, correlationId });
+      },
+      notify: async (request, correlationId, item) => {
+        await deps.services.call(raiseNotification, { body: {
+          recipientMembershipId: item.recipientMembershipId, kind: item.kind, source: { connectionAccessRequestId: item.connectionAccessRequestId },
+          channels: ['in_app', 'email'],
+        } }, { request, correlationId });
       },
     };
     const decisions = decisionController(shared);
@@ -69,6 +76,8 @@ export const service = defineService({
       route(admin.reinstateMember, a.reinstateMember),
       route(gov.grantConnection, g.grantConnection), route(gov.revokeConnectionGrant, g.revokeConnectionGrant),
       route(gov.listConnectionGrants, g.listConnectionGrants),
+      route(gov.requestConnectionAccess, g.requestConnectionAccess), route(gov.listConnectionAccessRequests, g.listConnectionAccessRequests),
+      route(gov.decideConnectionAccess, g.decideConnectionAccess),
       route(gov.createMarking, g.createMarking), route(gov.listMarkings, g.listMarkings), route(gov.retireMarking, g.retireMarking),
       route(gov.createOwnMarking, g.createOwnMarking), route(gov.endOwnMarking, g.endOwnMarking),
       route(gov.shareOwnMarking, g.shareOwnMarking), route(gov.unshareOwnMarking, g.unshareOwnMarking),

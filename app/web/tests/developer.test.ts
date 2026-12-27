@@ -158,7 +158,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     await admin.goto(`${origin}/settings/people/?member=${developer.membershipId}`);
     const grant = admin.getByRole('form', { name: 'Grant a role' });
     await grant.getByRole('combobox', { name: 'Grant' }).selectOption({ label: 'Developer' });
-    await grant.getByRole('combobox', { name: 'Where' }).selectOption({ label: 'platform' });
+    await grant.getByRole('combobox', { name: 'Team' }).selectOption({ label: 'platform' });
     await grant.getByRole('button', { name: 'Grant' }).click();
     await admin.getByRole('table', { name: 'Their roles' }).getByRole('row').filter({ hasText: 'Developer' }).waitFor();
 

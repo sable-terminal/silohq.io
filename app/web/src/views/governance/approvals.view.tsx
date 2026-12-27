@@ -486,6 +486,56 @@ function ChainPane({ chainId, forYou, onDecided }: { chainId: string; forYou: bo
   return <ChainBody key={c.id} chain={c} pane forYou={forYou} onDecided={onDecided} />;
 }
 
+/**
+ * ENG-775: requests that a connected system be given to a team or the whole organisation, beyond what the person who made it
+ * may grant. A super admin sees each waiting one, with one click to give it or not; anyone else sees what they asked, waiting.
+ */
+function AccessRequests() {
+  const say = useToast();
+  const workspace = useWorkspace();
+  const people = useDirectory();
+  const connectionName = useConnectionNames();
+  const read = useQuery('listConnectionAccessRequests', { query: {} }, { refreshMs: 60_000 });
+  const decide = useMutation('decideConnectionAccess', { invalidates: ['listConnectionAccessRequests', 'listConnectionGrants'] });
+  const me = workspace.session.membershipId;
+  const waiting = (read.data?.requests ?? []).filter((r) => r.decidedAt === null);
+  if (waiting.length === 0) return null;
+  const toWhom = (r: (typeof waiting)[number]) => (r.wholeOrganisation ? 'everyone in the organisation' : people.scopeName(r.granteeScopeId));
+  return (
+    <section className={q.access} aria-label="Who may use a connected system">
+      <h2 className={q.accessTitle}>Who may use a connected system</h2>
+      <ul className={q.accessList}>
+        {waiting.map((r) => {
+          const theirs = r.requestedBy !== me;
+          const system = connectionName(r.connectionId);
+          return (
+            <li key={r.id} className={q.accessItem} data-access-request={r.id}>
+              <p>
+                {theirs ? <>{people.nameOf(r.requestedBy)} asks that {system} be given to {toWhom(r)}, to read.</>
+                  : <>You asked that {system} be given to {toWhom(r)}. It waits for a super admin.</>}
+                {' '}<Time value={r.createdAt} />
+              </p>
+              {theirs ? (
+                <div className={q.accessActions}>
+                  <Button size="sm" variant="primary" pending={decide.pending} onClick={async () => {
+                    const done = await decide.run({ params: { requestId: r.id }, body: { decision: 'approved' } });
+                    if (done.ok) say(`${system} is given to ${toWhom(r)}. ${people.nameOf(r.requestedBy)} is told.`);
+                  }}>Give it to them</Button>
+                  <Button size="sm" pending={decide.pending} onClick={async () => {
+                    const done = await decide.run({ params: { requestId: r.id }, body: { decision: 'declined' } });
+                    if (done.ok) say(`Not given. ${people.nameOf(r.requestedBy)} is told.`);
+                  }}>Not now</Button>
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+      {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
+    </section>
+  );
+}
+
 export function Approvals() {
   const [params, set] = useParams();
   const workspace = useWorkspace();
@@ -567,6 +617,7 @@ export function Approvals() {
         <div className={q.railTop}>
           <h1 className={q.railTitle}><Icon name="check" size={18} />Approvals</h1>
           <p className={q.railLead}>Nothing is written until it is approved. You approve exactly what you read: if it changes after you looked, your decision is refused.</p>
+          <AccessRequests />
           <Tabs tabs={tabs} current={view} label="Which approvals" onChange={(v) => set({ view: v === 'mine' ? undefined : v, all: undefined, chain: undefined })} />
         </div>
         <TabPanel id={view}>

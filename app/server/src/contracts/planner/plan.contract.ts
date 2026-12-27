@@ -284,6 +284,11 @@ export const planCalculation = z.strictObject({
   apiName: alias,
   displayName: z.string().min(1).max(200),
   recipe: calculationRecipe,
+  /**
+   * ENG-776: question, a calculation Ask worked out for this question alone (days late, days overdue, the difference of two
+   * amounts), carried in the plan as a person's own is; absent, a person's own.
+   */
+  origin: z.literal('question').optional(),
 });
 export type PlanCalculation = z.infer<typeof planCalculation>;
 

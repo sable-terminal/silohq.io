@@ -2,11 +2,11 @@
 // retry under the same key replays it without a second model call or charge.
 
 import type {
-  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runNamedPlan, runPlanBehind, suggestQuestions,
+  comparePlans, compileFailure, compilePlan, compileQuestion, copyPlanBinding, openPlanValues, draftPlanTable, getCompiledPlan, getVocabulary, measureMetrics, runCompiledPlan, runNamedPlan, runPlanBehind, suggestQuestions,
 } from '../../contracts/compile/compile.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import {
-  comparePlansOf, compiledPlan, compileFailureStatement, compileQuestion as compile, compileStructured, copyBinding, draftTable, keepOutcome, measureMetricsNow, replayOutcome, runNamedPlanNow, runBehind, runCompiled, suggestFirstQuestions, vocabularyOf, type CompileDeps,
+  comparePlansOf, compiledPlan, compileFailureStatement, compileQuestion as compile, compileStructured, copyBinding, openOwnValues, draftTable, keepOutcome, measureMetricsNow, replayOutcome, runNamedPlanNow, runBehind, runCompiled, suggestFirstQuestions, vocabularyOf, type CompileDeps,
 } from '../../services/compile/compile.service.ts';
 
 export function compileController(deps: CompileDeps): {
@@ -22,6 +22,7 @@ export function compileController(deps: CompileDeps): {
   runNamedPlan: RouteHandlers<typeof runNamedPlan>;
   suggestQuestions: RouteHandlers<typeof suggestQuestions>;
   copyPlanBinding: RouteHandlers<typeof copyPlanBinding>;
+  openPlanValues: RouteHandlers<typeof openPlanValues>;
   compileFailure: RouteHandlers<typeof compileFailure>;
 } {
   // The outcome's reference, kept when the outcome is: handle writes it, resultRef reads it.
@@ -47,6 +48,7 @@ export function compileController(deps: CompileDeps): {
     runNamedPlan: { handle: ({ body }, ctx) => runNamedPlanNow(deps, ctx, body.plan) },
     suggestQuestions: { handle: (_input, ctx) => suggestFirstQuestions(deps, ctx) },
     copyPlanBinding: { handle: ({ params, body }, ctx) => copyBinding(deps, ctx, params.bindingId, body.toBindingId) },
+    openPlanValues: { handle: ({ params, body }, ctx) => openOwnValues(deps, ctx, body.planId, params.bindingId) },
     compileFailure: {
       async handle({ body }, ctx) {
         const outcome = await compileFailureStatement(deps, ctx, body);

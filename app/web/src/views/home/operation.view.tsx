@@ -40,7 +40,7 @@ export interface Estate {
 }
 
 export interface Step {
-  id: 'connect' | 'model' | 'people' | 'app';
+  id: 'connect' | 'model' | 'people' | 'app' | 'ask';
   icon: IconName;
   title: string;
   copy: string;
@@ -66,6 +66,10 @@ export function useEstate(): Estate {
   const members = useQuery('listMembers', can.people === true ? { query: { limit: 500 } } : null, { staleMs: 60_000 });
   const apps = useQuery('listApps', can.apps === true ? { query: { filter: 'published', limit: 200 } } : null, { staleMs: 60_000 });
   const unseen = useUnseenTypes();
+  // ENG-781: someone who does not run the organisation (they may not list its members) gets their own first steps: asking,
+  // and an app of their own; connecting only while nothing is connected for them to use.
+  const runsIt = can.people === true;
+  const threads = useQuery('listAskThreads', can.people === false ? { query: { limit: 1 } } : null, { staleMs: 60_000 });
 
   const held = connections.data?.connections.filter((c) => c.status !== 'revoked');
   const live = held?.filter((c) => c.status === 'active').length ?? 0;
@@ -76,7 +80,17 @@ export function useEstate(): Estate {
   const steps: Step[] = [];
   // ENG-751: connecting a system is the whole of it. Silo makes its object types and links it to the other systems on its
   // own (C.H.A.O.S), so there is no separate step to model the organisation: until a type exists, connecting is not done.
-  if (can.connections === true) {
+  if (!runsIt && can.people === false) {
+    steps.push({
+      id: 'ask', icon: 'ask', title: 'Ask your first question', action: 'Ask Silo', href: '/ask/',
+      copy: types !== undefined && types > 0
+        ? 'Ask about your organisation\'s records in plain words. Silo shows how it worked each answer out, and what it read.'
+        : unseen ? 'Your organisation\'s systems are connected, but none is given to you yet: ask whoever connected them, or a super admin.'
+          : 'Once a system is connected and given to you, ask about its records in plain words.',
+      done: threads.data === undefined ? undefined : threads.data.threads.length > 0, settled: threads.data !== undefined || threads.status === 'error',
+    });
+  }
+  if (can.connections === true && (runsIt || (types !== undefined && types === 0 && !unseen))) {
     const modelled = types === undefined ? undefined : types > 0;
     steps.push({
       id: 'connect', icon: 'plug', title: 'Connect a system', action: held !== undefined && held.length > 0 ? 'See your systems' : 'Add a connection',
@@ -271,7 +285,7 @@ export function Setup({ estate, large }: { estate: Estate; large: boolean }) {
   return (
     <section className={[styles.card, large ? styles.setupLarge : styles.setup].join(' ')} aria-labelledby="home-setup">
       <div className={styles.cardHead}>
-        <h2 id="home-setup" className={styles.cardTitle}>Set up Silo</h2>
+        <h2 id="home-setup" className={styles.cardTitle}>{steps.some((s) => s.id === 'ask') ? 'Get started' : 'Set up Silo'}</h2>
         <span className={styles.cardNote}><span className={styles.mono}>{done} of {steps.length}</span> done</span>
       </div>
       <div className={styles.progress} aria-hidden="true">{steps.map((s) => <span key={s.id} data-done={s.done === true ? '' : undefined} />)}</div>

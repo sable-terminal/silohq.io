@@ -11,6 +11,7 @@ import type { Logger } from '../../infra/logger.infra.ts';
 import type { PaymentProvider } from '../../infra/payments/payments.infra.ts';
 import type { Databases, Queryable } from '../../infra/postgres.infra.ts';
 import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
+import { seatRepo } from '../../repos/billing/index.repo.ts';
 import { operatorAccessSessionRepo, outboxRepo } from '../../repos/platform/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -76,4 +77,24 @@ export async function recordEvent(db: Queryable, input: EventInput): Promise<voi
     id: uuidv7(), organisationId: input.organisationId, topic: auditEventMessage.topic, orderingKey: input.organisationId,
     event: auditEventMessage.name, schemaVersion: auditEventMessage.version, payload, correlationId: input.correlationId,
   });
+}
+
+/**
+ * ENG-781: seats that just arrived (a pilot started, a subscription's seats bought, a contract activated) go to the members
+ * already in the organisation who hold none, its founder first, as joining would have given them one. The rest stay free.
+ * Each is given its allowance on its first charge. Call in the transaction that made the seats.
+ */
+export async function seatWaitingMembers(db: Queryable, organisationId: string, correlationId: string): Promise<number> {
+  let seated = 0;
+  for (const membershipId of await seatRepo.unseatedMembers(db, 500)) {
+    const seat = await seatRepo.takeAvailable(db, null, undefined);
+    if (seat === undefined) break;
+    await seatRepo.update(db, seat.id, { status: 'assigned', membershipId });
+    await recordEvent(db, {
+      organisationId, correlationId, event: 'seat_assigned', actor: SYSTEM, subjectMembershipId: membershipId,
+      resource: { type: 'seat', id: seat.id }, detail: { how: 'seats_arrived' },
+    });
+    seated += 1;
+  }
+  return seated;
 }

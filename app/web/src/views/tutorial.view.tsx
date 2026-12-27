@@ -316,7 +316,7 @@ export const TUTORIALS = {
     { icon: 'key', title: 'People declare it', copy: 'Each session is approved and ended in Governance.', link: { label: 'Purpose sessions', href: '/governance/purposes/' } },
   ] },
   'settings.scopes': { steps: [
-    { icon: 'ontology', title: 'Make a scope', copy: 'A team, a site or a department.' },
+    { icon: 'ontology', title: 'Make a team', copy: 'A department, a site or a project group.' },
     { icon: 'people', title: 'Give roles in it', copy: 'What people may do, there.' },
   ] },
   'settings.principals': { steps: [

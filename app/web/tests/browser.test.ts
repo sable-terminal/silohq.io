@@ -313,8 +313,9 @@ describe('the web client in a browser', { skip }, () => {
     // An invitation's link: a name and a password, and the person is in.
     const token = await cell.invite('ivy@acme.example', 'Member');
     await page.goto(link(target, 'accept-invitation', token));
-    await page.getByRole('heading', { name: 'Join your organisation on Silo' }).waitFor();
-    await page.getByText('You were invited to acme, the short name your organisation signs in with.').waitFor();
+    // ENG-781: the page says what the invitation is: the organisation by name, who invited them and as what.
+    await page.getByRole('heading', { name: /^Join .+ on Silo$/ }).waitFor();
+    await page.getByText(/invited (you )?to join .+ as .*Member/).first().waitFor();
     await page.getByLabel('First name').fill('Ivy');
     await page.getByLabel('Last name').fill('Invited');
     await page.getByLabel('Password').fill(PASSWORD);
@@ -601,7 +602,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.context().close();
   });
 
-  test('what the person may not use is shown disabled, naming the permission it needs', async () => {
+  test('what the person may not use is not listed; reached directly, it says so once, in words, never a code (ENG-780)', async () => {
     await cell.member('mia@acme.example', 'Member');
     const page = await open();
     await page.goto(`${origin}/`);
@@ -612,16 +613,20 @@ describe('the web client in a browser', { skip }, () => {
       throw new Error(`${String(error)}\n${problems.join('\n')}\n${(await page.locator('main').textContent()) ?? ''}`);
     });
     const nav = page.getByRole('navigation', { name: 'Main' });
-    const scenarios = nav.locator('[aria-disabled="true"]', { hasText: 'Scenarios' });
     await shot(page, 'member-sidebar');
-    assert.equal(await scenarios.count(), 1);
-    assert.match((await scenarios.textContent())!, /Your role does not include Scenarios/);
+    assert.equal(await nav.getByText('Scenarios', { exact: true }).count(), 0, 'an area the person may not use is not listed');
     await page.getByRole('button', { name: 'New', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'Create' });
-    const invitation = create.locator('[aria-disabled="true"]', { hasText: 'Invitation' });
-    await invitation.waitFor();
-    assert.match((await invitation.textContent())!, /Not in your role: /);
+    await create.getByRole('heading').first().waitFor();
+    assert.equal(await create.getByText('Invitation', { exact: true }).count(), 0, 'nor is what they may not make');
     await shot(page, 'member-create');
+    await page.keyboard.press('Escape');
+    await page.goto(`${origin}/scenarios/list/`);
+    const refused = page.locator('[data-page-refused]');
+    await refused.getByRole('heading', { name: 'Scenarios is not part of your role' }).waitFor();
+    const said = (await refused.textContent()) ?? '';
+    assert.doesNotMatch(said, /\b[a-z_]+\.[a-z_]+(\.[a-z_]+)?\b/, 'no permission code');
+    assert.match(said, /Ask .+/, 'it says whom to ask');
     assert.deepEqual(problems, []);
     await page.context().close();
   });

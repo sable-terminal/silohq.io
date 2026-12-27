@@ -453,10 +453,14 @@ describe('the payment webhook (spec 74.5, 75.3)', () => {
     assert.equal(await status(), 'active');
     assert.equal((await events('subscription_created')).length, 1);
     assert.equal((await events('billing_status_changed')).length, 0);
-    // The seats bought arrive unassigned, billed from purchase (spec 72.2).
-    const seats = await rows(`select status, plan_tier from billing.seats where organisation_id = $1`, [org]);
+    // The seats bought arrive billed from purchase (spec 72.2); members already in the organisation without one take one
+    // each, as joining would have given them (ENG-781); the rest are free.
+    const seats = await rows(`select status, plan_tier, membership_id from billing.seats where organisation_id = $1`, [org]);
     assert.equal(seats.length, 10);
-    assert.ok(seats.every((s) => s.status === 'unassigned' && s.plan_tier === 'self_serve'));
+    assert.ok(seats.every((s) => s.plan_tier === 'self_serve'));
+    const members = (await rows(`select count(*)::int as n from iam.memberships where organisation_id = $1 and status = 'active'`, [org]))[0]!.n as number;
+    assert.equal(seats.filter((s) => s.status === 'assigned').length, Math.min(10, members));
+    assert.ok(seats.every((s) => s.status === 'assigned' || s.status === 'unassigned'));
     assert.equal((await events('seat_allocated')).length, 1);
   });
 

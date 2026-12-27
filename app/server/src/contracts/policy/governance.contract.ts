@@ -6,6 +6,7 @@
 // an endpoint here.
 
 import { z } from 'zod';
+import { connectionAccessRequestSchema } from '../../schemas/iam/connectionAccessRequest.schema.ts';
 import { connectionGrantSchema } from '../../schemas/iam/connectionGrant.schema.ts';
 import { fieldPolicySchema } from '../../schemas/iam/fieldPolicy.schema.ts';
 import { servicePrincipalSchema } from '../../schemas/iam/servicePrincipal.schema.ts';
@@ -66,6 +67,40 @@ export const listConnectionGrants = defineContract({
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ connectionId: z.uuid(), includeEnded: z.enum(['true', 'false']).default('false') }),
   response: z.object({ grants: z.array(connectionGrantView) }),
+});
+
+/** A request that a super admin give a connection to a team or the whole organisation (ENG-775). */
+export const connectionAccessRequestView = connectionAccessRequestSchema.pick({
+  id: true, connectionId: true, requestedBy: true, granteeScopeId: true, wholeOrganisation: true, access: true, createdAt: true,
+  decidedBy: true, decidedAt: true, decision: true,
+});
+
+/**
+ * ENG-775: the connection's owner, or an admin who grants on it, asks a super admin to give it to a team (scopeId) or to
+ * everyone (null). Asking again for the same returns the open request. Its super admins are told; their names come back.
+ */
+export const requestConnectionAccess = defineContract({
+  service: 'policy', name: 'requestConnectionAccess', method: 'POST', path: '/v1/connection-access-requests', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ connectionId: z.uuid(), scopeId: z.uuid().nullable() }),
+  response: z.object({ request: connectionAccessRequestView, superAdmins: z.array(z.string()) }), status: 201, maxBodyBytes: 512,
+});
+
+/** Requests waiting, to a super admin; one's own, decided ones too, to anyone else, or to a super admin with mine. */
+export const listConnectionAccessRequests = defineContract({
+  service: 'policy', name: 'listConnectionAccessRequests', method: 'GET', path: '/v1/connection-access-requests', callers: READERS,
+  context: 'organisation', idempotency: 'none',
+  query: z.strictObject({ connectionId: z.uuid().optional(), mine: z.enum(['true', 'false']).default('false') }),
+  response: z.object({ requests: z.array(connectionAccessRequestView) }),
+});
+
+/** A super admin's one click: approve (grants it, to read, as them) or decline. Deciding again changes nothing. */
+export const decideConnectionAccess = defineContract({
+  service: 'policy', name: 'decideConnectionAccess', method: 'POST', path: '/v1/connection-access-requests/:requestId/decide', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ requestId: z.uuid() }),
+  body: z.strictObject({ decision: z.enum(['approved', 'declined']) }),
+  response: connectionAccessRequestView, maxBodyBytes: 256,
 });
 
 // ----------------------------------------------------------------------------- markings and clearances

@@ -52,7 +52,7 @@ import { CHECK_RUN_STALE_MS, MAX_ASK_CHECKS } from '../../contracts/ask/check.co
 import type { AiAgent } from '../../models/workspace/aiAgent.model.ts';
 import { aiAgentHeld } from '../workspace/aiAgents.service.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
-import { comparePlans, compileQuestion, draftPlanTable, EFFORTS, runPlanBehind, type Effort } from '../../contracts/compile/compile.contract.ts';
+import { comparePlans, compileQuestion, draftPlanTable, EFFORTS, openPlanValues, runPlanBehind, type Effort } from '../../contracts/compile/compile.contract.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
@@ -425,6 +425,19 @@ export async function readThread(deps: AskDeps, ctx: Context, threadId: string):
   const me = member(ctx);
   return inTransaction(deps.databases.pool('control'), me.request, async (db) => threadViewOf(await ownThread(db, me, threadId, false)),
     { readOnly: true });
+}
+
+/** ENG-776: the values the asker's own turn was answered with, opened for them alone (the thread is theirs only). */
+export async function readTurnValues(deps: AskDeps, ctx: Context, threadId: string, sequence: number): Promise<{ values: Record<string, unknown> }> {
+  const me = member(ctx);
+  const turn = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, false);
+    return askTurnRepo.findBySequence(db, thread.id, sequence);
+  }, { readOnly: true });
+  if (turn === undefined || turn.manifestId === null) return { values: {} };
+  const opened = await deps.services.call(openPlanValues, { params: { bindingId: turn.id }, body: { planId: turn.manifestId } },
+    { request: me.request, correlationId: ctx.correlationId });
+  return { values: opened.parameters };
 }
 
 export async function listThreads(deps: AskDeps, ctx: Context, input: { search?: string | undefined; archived: boolean; limit: number })

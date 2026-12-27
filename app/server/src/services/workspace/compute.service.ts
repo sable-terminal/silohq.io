@@ -68,8 +68,16 @@ function stepFailure(doc: PipelineDocument, error: StepError): Failure {
   if (INFRASTRUCTURE.test(message)) return { class: 'infrastructure', message, hint: NOT_THEIRS.infrastructure, step: error.step };
   if (step?.op === 'code') return { class: 'implementation', message, hint: codeHint(message, step.source), step: error.step };
   if (step?.op === 'block' && !/^there is no block/.test(message)) return { class: 'implementation', message, hint: codeHint(message, ''), step: error.step };
-  // Silo's own steps say what is wrong in names: a column, an expression, a plan no assignment meets.
-  return { class: 'design', message, hint: message, step: error.step };
+  // Silo's own steps say what is wrong in names: a column, an expression, a plan no assignment meets. The person reads it
+  // in plain words (ENG-776: "the CEL expression does not type check" reached a procurement manager); whoever writes it
+  // again is told exactly.
+  return { class: 'design', message: plainDesign(message), hint: message, step: error.step };
+}
+
+/** ENG-776: a design fault as a person reads it: no expression language, no internal names. */
+export function plainDesign(message: string): string {
+  if (/\bCEL\b|does not compile|type check|expression/i.test(message)) return 'a condition or calculation Silo wrote for it did not hold together';
+  return message;
 }
 
 /** An error from another service or the runtime: a permission refused, or a part of Silo not answering. */

@@ -142,6 +142,9 @@ describe('a self-serve pilot by card (decision 2026-11-27; ENG-772)', () => {
     assert.deepEqual([entitlement.seats, entitlement.tokens_per_seat_period, entitlement.daily_token_limit], [3, 2500, 100], 'Professional\'s allowances');
     const seats = await rowsIn(cell.org, `select plan_tier from billing.seats where pilot_id = $1 and status <> 'released'`, [pilotId]);
     assert.deepEqual(seats.map((s) => s.plan_tier), Array(3).fill('enterprise'));
+    const [founderSeat] = await rowsIn(cell.org, `select pilot_id from billing.seats where membership_id = $1 and status = 'assigned'`, [root.membershipId]);
+    assert.equal(founderSeat?.pilot_id, pilotId, 'the founder takes one of its seats at once, as joining would have given them (ENG-781)');
+    assert.ok((await events(cell.org, 'seat_assigned')).length >= 1);
     assert.deepEqual(await statusOf(cell.org), { billing: 'active', plan: 'pilot' });
     const [invoice] = await rowsIn(cell.org, 'select pilot_id, amount from billing.invoices where stripe_invoice_id = $1', ['in_pilot_card']);
     assert.deepEqual([invoice!.pilot_id, invoice!.amount], [pilotId, '1440.00']);
@@ -156,8 +159,9 @@ describe('a self-serve pilot by card (decision 2026-11-27; ENG-772)', () => {
   });
 
   test('converting to a subscription credits the fee before the checkout and moves the members on', async () => {
-    const [seat] = await rowsIn(cell.org, `select id from billing.seats where pilot_id = $1 order by id limit 1`, [pilotId]);
-    await rowsIn(cell.org, `update billing.seats set status = 'assigned', membership_id = $2 where id = $1`, [seat!.id, root.membershipId]);
+    // ENG-781: the founder already sits on one of the pilot's seats, with any other member.
+    const seated = (await rowsIn(cell.org, `select count(*)::int as n from billing.seats where pilot_id = $1 and status = 'assigned'`, [pilotId]))[0]!.n as number;
+    assert.ok(seated >= 1);
 
     await cell.client('gateway').call(startCheckout, {
       body: { plan: 'professional', seats: 5 },
@@ -193,7 +197,7 @@ describe('a self-serve pilot by card (decision 2026-11-27; ENG-772)', () => {
     assert.deepEqual(await statusOf(cell.org), { billing: 'active', plan: 'professional' });
     assert.equal((await openEntitlement(cell.org))!.source, 'subscription');
     const [event] = await events(cell.org, 'pilot_converted');
-    assert.deepEqual([event!['to'], event!['credited'], event!['seats_moved']], ['subscription', true, 1]);
+    assert.deepEqual([event!['to'], event!['credited'], event!['seats_moved']], ['subscription', true, seated]);
   });
 });
 

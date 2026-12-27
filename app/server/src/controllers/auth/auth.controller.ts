@@ -1,6 +1,6 @@
 // The auth endpoints: contracts to the auth services. Nothing here decides anything.
 
-import type { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
+import type { acceptInvitation, createInvitation, listInvitations, readInvitation, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
 import type { confirmTotpEnrolment, makeRecoveryCodes, startTotpEnrolment, verifyMfa, verifyRecoveryCode } from '../../contracts/auth/mfa.contract.ts';
 import type { requestPasswordReset, resetPassword } from '../../contracts/auth/password.contract.ts';
 import type { login, resolveSession, revokeSession } from '../../contracts/auth/session.contract.ts';
@@ -24,6 +24,7 @@ export function authController(deps: AuthDeps): {
   resetPassword: RouteHandlers<typeof resetPassword>;
   createInvitation: RouteHandlers<typeof createInvitation>;
   acceptInvitation: RouteHandlers<typeof acceptInvitation>;
+  readInvitation: RouteHandlers<typeof readInvitation>;
   listInvitations: RouteHandlers<typeof listInvitations>;
   revokeInvitation: RouteHandlers<typeof revokeInvitation>;
   resendInvitation: RouteHandlers<typeof resendInvitation>;
@@ -62,6 +63,7 @@ export function authController(deps: AuthDeps): {
       replay: (invitationId, ctx) => invitations.readInvitation(deps, ctx, invitationId!),
     },
     acceptInvitation: { handle: (input, ctx) => invitations.acceptInvitation(deps, input.body, ctx.correlationId) },
+    readInvitation: { handle: (input) => invitations.readInvitationByToken(deps, input.body) },
     listInvitations: { handle: (_input, ctx) => invitations.listInvitations(deps, ctx) },
     revokeInvitation: { handle: (input, ctx) => invitations.revokeInvitation(deps, ctx, input.params.invitationId) },
     resendInvitation: {

@@ -204,13 +204,38 @@ export interface Blocked {
 
 const PERMISSIONS_FRESH_MS = 5 * 60_000;
 
+/** One permission as readMyPermissions says it: held, where, and whether a role the organisation makes may hold it. */
+export type HeldPermission = Output<'readMyPermissions'>['permissions'][number];
+
+/** Names in a sentence: "A", "A or B", "A, B or C". */
+function either(names: readonly string[]): string {
+  return names.length <= 1 ? names.join('') : `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}`;
+}
+
 /**
- * Why a control is not for this person, in their words (ENG-564): what it would let them do, and that an administrator
- * can give it; the permission's name last, for the administrator they ask.
+ * Why something is not for this person, in their words (ENG-564, ENG-777, ENG-780): what it would let them do, where they
+ * hold it when that is only some teams, and who can give it, by name. Never the permission's code.
  */
-export function notInRole(permission: string, description: string): string {
-  const what = description.trim().replace(/\.$/, '');
-  return `Not in your role: ${what.charAt(0).toLowerCase()}${what.slice(1)}. An administrator can give it to you (${permission}).`;
+export function refusalWords(entry: HeldPermission | undefined, superAdmins: readonly string[]): string {
+  const ask = superAdmins.length === 0 ? 'a super admin' : either(superAdmins);
+  if (entry === undefined) return `Your role does not allow this. Ask ${ask} if you need it.`;
+  const what = entry.description.trim().replace(/\.$/, '');
+  const doing = `${what.charAt(0).toLowerCase()}${what.slice(1)}`;
+  if (entry.held && !entry.organisationWide && entry.heldIn.length > 0) {
+    return `You may ${doing} only in ${either(entry.heldIn)}, and this is for the whole organisation. Ask ${ask} to give it to you everywhere.`;
+  }
+  if (!entry.inCustomRoles) return `Only a super admin may ${doing}. Ask ${ask} if you need it.`;
+  return `Your role does not let you ${doing}. Ask your team's administrator or ${ask} to add it to your role.`;
+}
+
+/** The person's permissions, indexed, with who can give them: one read for any number of controls. */
+export function useHeldPermissions(): { index: ReadonlyMap<string, HeldPermission>; superAdmins: readonly string[]; known: boolean } {
+  const held = useQuery('readMyPermissions', {}, { staleMs: PERMISSIONS_FRESH_MS });
+  return useMemo(() => ({
+    index: new Map((held.data?.permissions ?? []).map((p) => [p.id, p])),
+    superAdmins: held.data?.superAdmins ?? [],
+    known: held.data !== undefined,
+  }), [held.data]);
 }
 
 /** Whether the person may call a route, before they try: undefined while not yet known. */
@@ -222,7 +247,7 @@ export function usePermit(name: RouteName): { allowed: boolean | undefined; bloc
   const entry = held.data.permissions.find((p) => p.id === permission);
   // A permission the catalogue does not know is the server's to refuse; never guessed here.
   if (entry === undefined || entry.held) return { allowed: true, blocked: undefined };
-  return { allowed: false, blocked: { reason: 'permission', permission, message: notInRole(permission, entry.description) } };
+  return { allowed: false, blocked: { reason: 'permission', permission, message: refusalWords(entry, held.data.superAdmins) } };
 }
 
 /** One read of the person's permissions, for a list of controls: why each route would be refused, if it would. */
@@ -238,7 +263,7 @@ export function usePermits(): (name: RouteName) => Blocked | undefined {
       const permission = permissionOf(name);
       const entry = permission === undefined ? undefined : index.get(permission);
       if (permission === undefined || entry === undefined || entry.held) return undefined;
-      return { reason: 'permission' as const, permission, message: notInRole(permission, entry.description) };
+      return { reason: 'permission' as const, permission, message: refusalWords(entry, held.data?.superAdmins ?? []) };
     };
   }, [held.data, status.paused]);
 }

@@ -150,11 +150,13 @@ describe('the scan (D414)', () => {
     const ncrs = manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === 'ncrs'))!;
     assert.equal(reached.length, 1, JSON.stringify(reached.map((x) => x.computation)).slice(0, 400));
     assert.equal(reached[0]!.computation.scan?.about?.objectId, singleSourceObjectId(r.cell.org, ncrs.id, connectionId, 'ncrs', 'NCR-1'));
-    const shown = (await r.gateway.call(listScanFindings, { query: { limit: 20 } }, r.cell.as(r.root))).findings.find((x) => x.detector === 'problem_reach')!;
+    const listed = await r.gateway.call(listScanFindings, { query: { limit: 20 } }, r.cell.as(r.root));
+    assert.ok(listed.checksOn > 0, 'the checks the scan set up are counted as on (ENG-778)');
+    const shown = listed.findings.find((x) => x.detector === 'problem_reach')!;
     // Named by its type's title as the reader sees it: its number where profiling chose it (this cell cannot profile, so its first text).
     const title = ncrs.properties.find((p) => p.identityId === ncrs.titlePropertyIdentityId)!.apiName;
     assert.equal(shown.about?.title, title === 'number' ? 'NCR-1' : (NCRS[0] as Record<string, string>)[title]);
-    assert.deepEqual(Object.fromEntries(shown.reached.map((x) => [x.name, x.count])), { 'Build Parts': 6, Builds: 6, Returns: 2 });
+    assert.deepEqual(Object.fromEntries(shown.reached.map((x) => [x.name, x.count])), { 'Build parts': 6, Builds: 6, Returns: 2 });
     assert.deepEqual(shown.parties, [{ name: 'Customer', count: 4 }]);
   });
 

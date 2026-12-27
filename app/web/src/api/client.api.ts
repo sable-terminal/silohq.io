@@ -116,7 +116,10 @@ export class ApiError extends Error {
     if (this.code === 'contract.request_invalid') return entrySentence(this.issues);
     // References to Silo's own specification and decisions ("(spec 56.4)", "(open decision 32.8)",
     // "(D375)") help engineers reading logs, never a person reading the page.
-    const text = this.message.replace(/\s*\((?:spec|open decision|decision|chapter|ch\.?|D)\s?\d[^)]*\)/gi, '').trim();
+    // Nor a permission's code (ENG-780): "(ontology.propose)" goes, and "you do not hold ontology.propose" is said in words.
+    const text = this.message.replace(/\s*\((?:spec|open decision|decision|chapter|ch\.?|D)\s?\d[^)]*\)/gi, '')
+      .replace(/\byou do not hold [a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+/gi, 'your role does not allow this')
+      .replace(/\s*\([a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)+\)/g, '').trim();
     if (text === '') return 'Something went wrong.';
     const first = text.charAt(0).toUpperCase() + text.slice(1);
     return /[.!?]$/.test(first) ? first : `${first}.`;

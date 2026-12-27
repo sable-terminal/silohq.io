@@ -65,7 +65,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     const invite = page.getByRole('form', { name: 'Invite' });
     await invite.getByLabel('Invite by email').fill('dana@acme.example');
     await invite.getByRole('combobox', { name: /^As/ }).selectOption({ label: 'Member' });
-    await invite.getByRole('combobox', { name: /^In/ }).selectOption({ label: 'platform' });
+    await invite.getByRole('combobox', { name: /^Team/ }).selectOption({ label: 'platform' });
     await invite.getByRole('button', { name: 'Invite' }).click();
     await page.getByText('Invitation sent to dana@acme.example.').waitFor();
     assert.deepEqual(problems, []);
@@ -74,7 +74,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   test('a scope created beneath another, in the tree; a member added to it and listed there', async () => {
     await nav().getByRole('link', { name: 'Teams' }).click();
     const form = page.getByRole('form', { name: 'New team', exact: true });
-    await form.getByLabel('New team', { exact: true }).fill('payments');
+    await form.getByLabel('Team name', { exact: true }).fill('payments');
     await form.getByLabel('Kind').selectOption({ index: 1 });
     await form.getByLabel('Beneath').selectOption({ label: 'platform' });
     await form.getByRole('button', { name: 'Create' }).click();
@@ -86,8 +86,8 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     const add = drawer.getByRole('form', { name: 'Add a member' });
     await add.getByLabel('Person').selectOption({ index: 1 });
     await add.getByRole('button', { name: 'Add', exact: true }).click();
-    await page.getByText('Added to the scope').waitFor();
-    await drawer.getByRole('table', { name: 'Scope members' }).getByRole('row').nth(1).waitFor();
+    await page.getByText('Added to the team').waitFor();
+    await drawer.getByRole('table', { name: 'Team members' }).getByRole('row').nth(1).waitFor();
     await page.keyboard.press('Escape');
     assert.deepEqual(problems, []);
   });
@@ -177,13 +177,13 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await web.click();
     await page.getByText(before === 'true' ? 'Ask will not search the web' : 'Ask may search the web', { exact: true }).waitFor();
     await page.getByRole('switch', { name: 'Ask may search the web', checked: before !== 'true' }).waitFor();
-    await page.getByRole('button', { name: 'Set for a scope' }).click();
-    const scope = page.getByRole('dialog', { name: 'Web search in a scope' });
-    await scope.getByLabel('Scope', { exact: true }).selectOption({ index: 1 });
-    await scope.getByRole('switch', { name: 'Web search on in this scope' }).click();
-    await scope.getByRole('button', { name: 'Save for this scope' }).click();
-    await page.getByText('Saved: web search is off in this scope').waitFor();
-    await page.getByRole('table', { name: 'Web context in scopes' }).getByText('Off', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Set for a team' }).click();
+    const scope = page.getByRole('dialog', { name: 'Web search in a team' });
+    await scope.getByLabel('Team', { exact: true }).selectOption({ index: 1 });
+    await scope.getByRole('switch', { name: 'Web search on in this team' }).click();
+    await scope.getByRole('button', { name: 'Save for this team' }).click();
+    await page.getByText('Saved: web search is off in this team').waitFor();
+    await page.getByRole('table', { name: 'Web context in teams' }).getByText('Off', { exact: true }).waitFor();
     assert.deepEqual(problems, []);
   });
 

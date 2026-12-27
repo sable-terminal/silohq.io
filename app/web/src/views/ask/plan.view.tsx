@@ -3,9 +3,11 @@
 // How Silo answered a question, in words (spec 36.3): the types it read, the filters and the
 // period as the asker wrote them, the links it walked, how it grouped and counted, and in what
 // order. Read from the compiled plan, which holds references and parameters, never values: a
-// filter's value is a parameter, said as "a value you gave".
+// filter's value is a parameter. ENG-776: the asker's own values are read beside it (their turn's, for them alone) and
+// said as they gave them ("is less than 10"), so a value read wrongly can be seen; anyone else reads "a value you gave".
 
 import type { Output } from '../../api/client.api.ts';
+import { useQuery } from '../../data/query.data.ts';
 import { useVocabulary, type Lookup } from '../../hooks/vocabulary.hook.ts';
 import styles from './ask.view.module.css';
 
@@ -17,19 +19,43 @@ const OPS: Record<string, string> = {
 };
 const FNS: Record<string, string> = { count: 'counted', sum: 'the sum of', min: 'the lowest', max: 'the highest', avg: 'the average of', count_distinct: 'the number of different' };
 
-export function planWords(plan: Plan, lookup: Lookup | undefined): string[] {
+type Values = Readonly<Record<string, unknown>> | undefined;
+
+/** A value as the asker gave it: a list joined, a long one shortened. */
+function said(value: unknown): string {
+  if (Array.isArray(value)) return value.map(said).join(', ');
+  if (typeof value === 'string') return `“${value.length > 60 ? `${value.slice(0, 57)}…` : value}”`;
+  return String(value);
+}
+
+export function planWords(plan: Plan, lookup: Lookup | undefined, values?: Values): string[] {
+  const valueOf = (ref: { param: string } | undefined) => {
+    if (ref === undefined) return '';
+    const v = values?.[ref.param];
+    return v === undefined ? ' a value you gave' : ` ${said(v)}`;
+  };
   const nodeName = (i: number) => {
     const node = plan.nodes[i];
     if (node === undefined) return 'objects';
     return node.objectTypeId !== undefined ? lookup?.typeName(node.objectTypeId, true) ?? 'objects' : lookup?.interfaces.get(node.interfaceId ?? '')?.displayName ?? 'objects';
   };
   // D381: a value read from the text is named as the plan names it.
-  const extracted = new Map((plan.extract ?? []).map((x) => [x.id, x.displayName]));
+  const extracted = new Map([...(plan.extract ?? []).map((x) => [x.id, x.displayName] as const),
+    // ENG-776: a value Silo worked out for this question (days late), named as the plan names it.
+    ...(plan.calculate ?? []).map((c) => [c.id, c.displayName] as const)]);
   const prop = (id: string | undefined) => (id === undefined ? 'objects' : extracted.get(id) ?? lookup?.propertyName(id) ?? 'a property');
   const lines: string[] = [];
   lines.push(`Read ${nodeName(0)}.`);
   for (const x of plan.extract ?? []) {
     lines.push(`Had Silo's AI read ${x.displayName} from each one's ${x.from.map((id) => prop(id)).join(' and ')}: “${x.find}”.`);
+  }
+  for (const c of plan.calculate ?? []) {
+    const r = c.recipe;
+    const how = r.kind === 'days_between' ? `the days from ${prop(r.from)} to ${prop(r.to)}`
+      : r.kind === 'days_since' ? `the days since ${prop(r.from)}` : r.kind === 'days_until' ? `the days until ${prop(r.to)}`
+        : r.kind === 'arithmetic' ? `${prop(r.a)} ${({ add: 'plus', subtract: 'minus', multiply: 'times', divide: 'divided by', percent: 'as a percentage of' } as Record<string, string>)[r.op] ?? r.op} ${r.b !== undefined ? prop(r.b) : String(r.number)}`
+          : r.kind === 'compare' ? `whether ${prop(r.a)} ${OPS[r.op] ?? r.op} ${r.b !== undefined ? prop(r.b) : String(r.number)}` : 'a saved set';
+    lines.push(`Worked out ${c.displayName} for each: ${how}.`);
   }
   plan.hops.forEach((hop) => {
     const link = lookup?.links.get(hop.linkTypeId);
@@ -41,7 +67,7 @@ export function planWords(plan: Plan, lookup: Lookup | undefined): string[] {
   plan.nodes.forEach((node, i) => {
     for (const f of node.filters) {
       lines.push(f.op === 'search' ? `Kept the ${nodeName(i).toLowerCase()} with every word you gave (in ${prop(f.property)}).`
-        : `Kept ${nodeName(i)} where ${prop(f.property)} ${OPS[f.op] ?? f.op}${f.value !== undefined ? ' a value you gave' : ''}.`);
+        : `Kept ${nodeName(i)} where ${prop(f.property)} ${OPS[f.op] ?? f.op}${valueOf(f.value)}.`);
     }
     if (node.period !== undefined) lines.push(`Limited ${nodeName(i)} by ${prop(node.period.property)} to “${node.period.asWritten}”.`);
   });
@@ -60,7 +86,13 @@ export function planWords(plan: Plan, lookup: Lookup | undefined): string[] {
   return lines;
 }
 
-export function PlanWords({ plan }: { plan: Plan }) {
+export function PlanWords({ plan, values }: { plan: Plan; values?: Values }) {
   const { lookup } = useVocabulary();
-  return <ol className={styles.planWords}>{planWords(plan, lookup).map((line, i) => <li key={i}>{line}</li>)}</ol>;
+  return <ol className={styles.planWords}>{planWords(plan, lookup, values).map((line, i) => <li key={i}>{line}</li>)}</ol>;
+}
+
+/** ENG-776: the plan in words with the asker's own values, read beside it from their turn. */
+export function TurnPlanWords({ plan, threadId, sequence }: { plan: Plan; threadId: string; sequence: number }) {
+  const values = useQuery('readAskTurnValues', { params: { threadId, sequence } }, { staleMs: 30 * 60_000 });
+  return <PlanWords plan={plan} values={values.data?.values} />;
 }

@@ -14,13 +14,14 @@ import { Checklist, type ChecklistStep } from '../../components/checklist.compon
 import { Section } from '../../components/page.component.tsx';
 import { ErrorMessage } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
-import { usePermit, useQuery } from '../../data/query.data.ts';
+import { useHeldPermissions, usePermit, useQuery } from '../../data/query.data.ts';
 import { useRefreshWhile } from '../../hooks/refresh.hook.ts';
 import { isActive } from '../../shell/jobs.shell.tsx';
 import { typeHref } from '../../navigation/links.navigation.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { plural } from '../../utils/format.util.ts';
 import { useMakeTypes } from './makeTypes.view.ts';
+import { useWhoMayUseStep } from './whoMayUse.view.tsx';
 import type { Connection } from './words.view.ts';
 
 type Pattern = Output<'listOntologyRelationships'>['patterns'][number];
@@ -44,6 +45,8 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
 }) {
   const make = useMakeTypes(connection.id, connection.name);
   const canModel = usePermit('startDeriveAndApplyOntology').allowed;
+  const { superAdmins } = useHeldPermissions();
+  const who = useWhoMayUseStep(connection);
   const map = useQuery('listOntologyRelationships', typed ? { query: { connectionId: connection.id, limit: 500 } } : null, { staleMs: 15_000 });
   const counts = linkCounts(map.data?.patterns ?? []);
   const modelling = make.job !== undefined && isActive(make.job);
@@ -55,6 +58,9 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
     id: 'connected', title: 'Connected', state: 'done',
     detail: connection.lastHealthyAt === null ? 'Live: people can query it.' : <>Live, last checked <Time value={connection.lastHealthyAt} />.</>,
   });
+
+  // ENG-775: who should use it, asked once it is connected.
+  if (who !== undefined) steps.push(who);
 
   // Modelled: Silo starts it on its own when the system goes live; a step it could not take says why.
   const failed = make.job !== undefined && !isActive(make.job) && (make.job.status === 'failed' || make.job.status === 'interrupted');
@@ -75,7 +81,7 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
       id: 'modelled', title: 'Modelled', state: failed ? 'failed' : 'todo',
       detail: failed ? `Silo could not make its object types: ${make.job?.failureMessage ?? 'something went wrong'}. Try again.`
         : typed ? `${plural(untyped, 'table')} it reads ${untyped === 1 ? 'is' : 'are'} not object types yet.`
-          : canModel === false ? 'Someone who may change the model makes its object types: Silo does it on its own when they activate a system.'
+          : canModel === false ? `Its object types are made by someone who may change the model: an Admin${superAdmins.length > 0 ? ` or ${superAdmins.slice(0, 2).join(' or ')}` : ''}. Ask one of them to open this page and choose Model it now.`
             : 'Silo makes a system\'s object types on its own when it goes live; it has not yet for this one.',
       action: canModel === false ? undefined : <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={() => void make.run()}>{failed ? 'Try again' : 'Model it now'}</Button>,
       body: make.error !== undefined ? <ErrorMessage error={make.error} /> : undefined,
@@ -108,7 +114,9 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
 
   steps.push({
     id: 'ready', title: 'Ready to ask about', state: typed && untyped === 0 ? 'done' : 'waiting',
-    detail: typed && untyped === 0 ? `Ask about ${connection.name} on its own or with your other systems.` : 'People can ask about it once it is modelled.',
+    detail: typed && untyped === 0
+      ? (who?.state === 'todo' ? `You may ask about ${connection.name} now; others may once you say who uses it, above.` : `Ask about ${connection.name} on its own or with your other systems.`)
+      : 'People can ask about it once it is modelled.',
     action: typed && untyped === 0 ? <LinkButton variant="primary" href="/ask/">Ask about it</LinkButton> : undefined,
   });
 

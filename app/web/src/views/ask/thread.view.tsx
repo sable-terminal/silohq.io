@@ -37,7 +37,7 @@ import { OPERATION_LABEL } from '../explorer/chain.view.ts';
 import { StartAnalysis } from '../explorer/start.view.tsx';
 import { SelectField } from '../../components/field.component.tsx';
 import { ActionForm } from '../explorer/object.view.tsx';
-import { PlanWords } from './plan.view.tsx';
+import { PlanWords, TurnPlanWords } from './plan.view.tsx';
 import { ScenarioInThread, WhatIf } from './simulate.view.tsx';
 import { HowRead, Marked } from '../files/fileText.view.tsx';
 import { keepDraftNotes } from '../studio/tableDraft.view.ts';
@@ -46,6 +46,7 @@ import { STATUS as CHANGE_STATUS } from '../governance/changes.view.tsx';
 import styles from './ask.view.module.css';
 import { EffortSlider, useEffort, type Effort } from './effort.view.tsx';
 import { ComputationFailed, ComputedAnswer } from './computed.view.tsx';
+import { GiveYourselfAccess } from '../connect/whoMayUse.view.tsx';
 
 type Thread = Output<'readAskThread'>;
 type Turn = Thread['turns'][number];
@@ -252,7 +253,7 @@ export function Answer({ threadId, turn, shown, inline = false }: { threadId: st
       {turn.manifestId !== null && turn.chain !== null ? <AnsweredInSteps turn={turn} manifestId={turn.manifestId} chain={turn.chain} /> : null}
       {inline ? <AnswerNext threadId={threadId} turn={turn} /> : (
         <>
-          {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} /> : null}
+          {turn.manifestId !== null && turn.chain === null ? <HowAnswered planId={turn.manifestId} threadId={threadId} sequence={turn.sequence} /> : null}
           {turn.manifestId !== null && turn.chain === null ? <AnalyseFurther threadId={threadId} turn={turn} /> : null}
           {turn.manifestId !== null && turn.chain === null ? <KeepAsTable threadId={threadId} turn={turn} planId={turn.manifestId} /> : null}
           {turn.manifestId !== null && turn.chain === null ? <KeepAsCheck threadId={threadId} sequence={turn.sequence} /> : null}
@@ -380,13 +381,13 @@ function AnalyseFurther({ threadId, turn }: { threadId: string; turn: Turn }) {
 }
 
 /** How Silo answered, read when opened. */
-function HowAnswered({ planId }: { planId: string }) {
+function HowAnswered({ planId, threadId, sequence }: { planId: string; threadId: string; sequence: number }) {
   const [open, setOpen] = useState(false);
   const plan = useQuery('readCompiledPlan', open ? { params: { planId } } : null, { staleMs: 30 * 60_000 });
   return (
     <details className={styles.how} onToggle={(e) => setOpen((e.target as HTMLDetailsElement).open)}>
       <summary>How Silo answered</summary>
-      {plan.data !== undefined ? <PlanWords plan={plan.data.plan} /> : plan.status === 'error' ? <ErrorMessage error={plan.error} /> : open ? <Loading label="Reading the plan" block={false} /> : null}
+      {plan.data !== undefined ? <TurnPlanWords plan={plan.data.plan} threadId={threadId} sequence={sequence} /> : plan.status === 'error' ? <ErrorMessage error={plan.error} /> : open ? <Loading label="Reading the plan" block={false} /> : null}
     </details>
   );
 }
@@ -461,6 +462,7 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
             if (said === null) return undefined;
             return turn.refusalReason === 'bound_exceeded' ? <>A narrower question would work: {said}</> : <>What to do: {said}.</>;
           })()}
+          {/not been given/.test(turn.narrowing ?? advice.get(turn.id) ?? '') ? <GiveYourselfAccess /> : null}
         </Banner>
       ) : null}
       {turn.outcome === 'clarification' && turn.clarificationOptions !== null ? (

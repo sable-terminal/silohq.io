@@ -37,7 +37,9 @@ type DecisionInput = Input<'confirmOntologyDecisions'>['body']['decisions'][numb
 type Choice = { action: 'accept' | 'reject' | 'correct'; names?: { a: string; b: string } };
 
 function decisionTitle(d: Decision): string {
-  return d.kind === 'object_type' ? d.definition.displayName : `${d.definition.forwardName} (${d.definition.from} → ${d.definition.to})`;
+  // ENG-779: the types in words, never as their API names ("purchase_orders").
+  const said = (apiName: string) => apiName.replace(/_/g, ' ');
+  return d.kind === 'object_type' ? d.definition.displayName : `${d.definition.forwardName} (${said(d.definition.from)} → ${said(d.definition.to)})`;
 }
 
 function DecisionRow({ decision, choice, onChoose, editable }: { decision: Decision; choice: Choice | undefined; onChoose: (c: Choice | undefined) => void; editable: boolean }) {
@@ -60,12 +62,13 @@ function DecisionRow({ decision, choice, onChoose, editable }: { decision: Decis
           </div>
           {editable && decision.status === 'undecided' ? (
             <span className={styles.row}>
-              <Button size="sm" variant={choice?.action === 'accept' ? 'primary' : 'secondary'} onClick={() => onChoose(choice?.action === 'accept' ? undefined : { action: 'accept' })}>Accept</Button>
-              <Button size="sm" variant={choice?.action === 'correct' ? 'primary' : 'secondary'} onClick={() => {
+              {/* ENG-779: each says whether it is chosen (pressing it again takes the choice back). */}
+              <Button size="sm" aria-pressed={choice?.action === 'accept'} variant={choice?.action === 'accept' ? 'primary' : 'secondary'} onClick={() => onChoose(choice?.action === 'accept' ? undefined : { action: 'accept' })}>Accept</Button>
+              <Button size="sm" aria-pressed={choice?.action === 'correct'} variant={choice?.action === 'correct' ? 'primary' : 'secondary'} onClick={() => {
                 setOpen(true);
                 onChoose({ action: 'correct', names });
               }}>Correct</Button>
-              <Button size="sm" variant={choice?.action === 'reject' ? 'danger' : 'ghost'} onClick={() => onChoose(choice?.action === 'reject' ? undefined : { action: 'reject' })}>Reject</Button>
+              <Button size="sm" aria-pressed={choice?.action === 'reject'} variant={choice?.action === 'reject' ? 'danger' : 'ghost'} onClick={() => onChoose(choice?.action === 'reject' ? undefined : { action: 'reject' })}>Reject</Button>
             </span>
           ) : null}
         </div>
@@ -165,8 +168,14 @@ function Review({ proposalId }: { proposalId: string }) {
               const r = await merge.run({ params: { proposalId } });
               if (r.ok) say(`Applied: the model is now version ${r.data.version.sequence}, and people can use it`);
             }}>Apply to the model</Button>
-            : <Button variant="primary" pending={approve.pending} blocked={approve.blocked ?? (mine && p.secondReviewer.required ? `Drafted from ${p.secondReviewer.system ?? 'a system'} that needs a second person: someone else approves it` : undecided.length > 0 ? 'Decide each drafted type first' : undefined)}
+            : <Button variant="primary" pending={approve.pending || decide.pending} blocked={approve.blocked ?? (mine && p.secondReviewer.required ? `Drafted from ${p.secondReviewer.system ?? 'a system'} that needs a second person: someone else approves it`
+              // ENG-779: what is chosen on the page counts; it is recorded first. Only what nobody has decided holds it back.
+              : undecided.some((d) => choices[d.id] === undefined) ? `Decide each drafted type and link first: ${undecided.filter((d) => choices[d.id] === undefined).length} left` : undefined)}
               onClick={async () => {
+                if (chosen.length > 0) {
+                  await sendDecisions();
+                  return;
+                }
                 const r = await approve.run({ params: { proposalId }, body: { permission: p.requires.confirm && !approvedBy('ontology.confirm') ? 'ontology.confirm' : 'ontology.manage' } });
                 if (!r.ok) return;
                 if (r.data.status !== 'approved') {

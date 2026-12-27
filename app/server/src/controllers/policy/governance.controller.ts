@@ -14,6 +14,9 @@ export function governanceController(deps: AdminDeps): {
   grantConnection: RouteHandlers<typeof gov.grantConnection>;
   revokeConnectionGrant: RouteHandlers<typeof gov.revokeConnectionGrant>;
   listConnectionGrants: RouteHandlers<typeof gov.listConnectionGrants>;
+  requestConnectionAccess: RouteHandlers<typeof gov.requestConnectionAccess>;
+  listConnectionAccessRequests: RouteHandlers<typeof gov.listConnectionAccessRequests>;
+  decideConnectionAccess: RouteHandlers<typeof gov.decideConnectionAccess>;
   createMarking: RouteHandlers<typeof gov.createMarking>;
   listMarkings: RouteHandlers<typeof gov.listMarkings>;
   retireMarking: RouteHandlers<typeof gov.retireMarking>;
@@ -56,6 +59,13 @@ export function governanceController(deps: AdminDeps): {
   return {
     grantConnection: { handle: (input, ctx) => grants.grantConnection(deps, ctx, input.body) },
     revokeConnectionGrant: { handle: (input, ctx) => grants.revokeConnectionGrant(deps, ctx, input.params.grantId) },
+    requestConnectionAccess: { handle: (input, ctx) => grants.requestConnectionAccess(deps, ctx, input.body) },
+    listConnectionAccessRequests: {
+      handle: async (input, ctx) => ({
+        requests: await grants.listConnectionAccessRequests(deps, ctx, { connectionId: input.query.connectionId, mine: input.query.mine === 'true' }),
+      }),
+    },
+    decideConnectionAccess: { handle: (input, ctx) => grants.decideConnectionAccess(deps, ctx, input.params.requestId, input.body.decision) },
     listConnectionGrants: {
       handle: async (input, ctx) => ({
         grants: await grants.listConnectionGrants(deps, ctx, input.query.connectionId, input.query.includeEnded === 'true'),

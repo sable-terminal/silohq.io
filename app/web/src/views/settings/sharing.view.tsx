@@ -28,8 +28,8 @@ type Level = Output<'readSharingPolicy'>['organisation']['viewSharingPolicy'];
 type WebScope = Output<'readAskWebPolicy'>['scopes'][number];
 const crumbs = [{ label: 'Settings', href: '/settings/' }];
 const LEVELS: Record<Level, string> = {
-  open: 'Open: with people, scopes or everyone',
-  scope_only: 'Within scopes only',
+  open: 'Open: with people, teams or everyone',
+  scope_only: 'Within teams only',
   explicit_only: 'Only with named people',
   disabled: 'No sharing',
 };
@@ -66,8 +66,8 @@ export function SharingPolicy() {
   const narrowable = useQuery('listMyPermittedScopes', { query: { permission: 'scope.sharing.narrow' } });
   const [narrowing, setNarrowing] = useState<{ scopeId: string; level: Level } | undefined>();
   return (
-    <Page title="Sharing policy" description="What saved answers, apps and scenarios may be shared, and with whom. A scope can narrow this for its members, never widen it." crumbs={crumbs} width="narrow"
-      actions={(narrowable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setNarrowing({ scopeId: '', level: 'scope_only' })}>Narrow in a scope</Button> : undefined}>
+    <Page title="Sharing policy" description="What saved answers, apps and scenarios may be shared, and with whom. A team can narrow this for its members, never widen it." crumbs={crumbs} width="narrow"
+      actions={(narrowable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setNarrowing({ scopeId: '', level: 'scope_only' })}>Narrow in a team</Button> : undefined}>
       <QueryView query={read} what="The sharing policy">
         {(p) => (
           <div className={styles.stack} data-grow-host="">
@@ -75,7 +75,7 @@ export function SharingPolicy() {
             <Section title="Your organisation">
               <div className={styles.form}>
                 <SelectField label="Sharing saved answers, apps and scenarios" value={p.organisation.viewSharingPolicy} disabled={setOrg.pending || setOrg.blocked !== undefined}
-                  hint={setOrg.blocked?.message ?? 'A scope can narrow this for its members, never widen it.'}
+                  hint={setOrg.blocked?.message ?? 'A team can narrow this for its members, never widen it.'}
                   onChange={(e) => void setOrg.run({ body: { viewSharingPolicy: e.target.value as Level, orgWideSharingPermitted: p.organisation.orgWideSharingPermitted } })}
                   options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} />
                 <Checkbox label="Something may be shared with everyone in the organisation at once" checked={p.organisation.orgWideSharingPermitted} disabled={setOrg.pending || setOrg.blocked !== undefined}
@@ -86,10 +86,10 @@ export function SharingPolicy() {
             <Panel>
               <span className={styles.muted}>For you, where you work now: {LEVELS[p.effective.viewSharingPolicy].toLowerCase()}{p.effective.orgWideSharingPermitted ? ', and with everyone at once' : ''}.</span>
             </Panel>
-            <Section title="Narrower in scopes">
-              {p.scopes.length === 0 ? <EmptyNote>No scope narrows it.</EmptyNote> : (
-                <DataTable label="Scope sharing policies" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
-                  { id: 'scope', header: 'Scope', primary: true, cell: (s) => people.scopeName(s.scopeId) },
+            <Section title="Narrower in teams">
+              {p.scopes.length === 0 ? <EmptyNote>No team narrows it.</EmptyNote> : (
+                <DataTable label="Team sharing policies" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
+                  { id: 'scope', header: 'Team', primary: true, cell: (s) => people.scopeName(s.scopeId) },
                   { id: 'level', header: 'Sharing', cell: (s) => LEVELS[s.viewSharingPolicy] },
                   { id: 'by', header: 'Set', cell: (s) => <span>{people.nameOf(s.setBy)}, <Time value={s.setAt} /></span> },
                   { id: 'act', header: <span className="visually-hidden">Change</span>, align: 'end', cell: (s) => (narrowable.data?.scopes.some((x) => x.id === s.scopeId) === true
@@ -100,8 +100,8 @@ export function SharingPolicy() {
           </div>
         )}
       </QueryView>
-      <Dialog open={narrowing !== undefined} onClose={() => { setNarrowing(undefined); setScope.reset(); }} title="Sharing in a scope" size="sm" busy={setScope.pending}
-        description="Members of the scope, and of the scopes under it, may share no more widely than this.">
+      <Dialog open={narrowing !== undefined} onClose={() => { setNarrowing(undefined); setScope.reset(); }} title="Sharing in a team" size="sm" busy={setScope.pending}
+        description="Members of the team, and of the teams under it, may share no more widely than this.">
         {narrowing !== undefined ? (
           <form className={styles.form} onSubmit={async (e) => {
             e.preventDefault();
@@ -111,7 +111,7 @@ export function SharingPolicy() {
               say('Saved');
             }
           }}>
-            <SelectField label="Scope" required value={narrowing.scopeId} placeholder="Choose a scope" onChange={(e) => setNarrowing({ ...narrowing, scopeId: e.target.value })}
+            <SelectField label="Team" required value={narrowing.scopeId} placeholder="Choose a team" onChange={(e) => setNarrowing({ ...narrowing, scopeId: e.target.value })}
               options={(narrowable.data?.scopes ?? []).map((s) => ({ value: s.id, label: `${indent(s.depth)}${s.name}` }))} />
             <SelectField label="Sharing there" value={narrowing.level} onChange={(e) => setNarrowing({ ...narrowing, level: e.target.value as Level })}
               options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} hint="Wider than the organisation's own policy has no effect." />
@@ -136,7 +136,7 @@ export function AskWeb() {
   const [editing, setEditing] = useState<WebScope | 'new' | undefined>();
   return (
     <Page title="Ask and the web" description="Whether Ask may search the web for outside context. What it finds is shown apart from your data, each source cited, and only the search words leave the organisation." crumbs={crumbs} width="narrow"
-      actions={(manageable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setEditing('new')}>Set for a scope</Button> : undefined}>
+      actions={(manageable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setEditing('new')}>Set for a team</Button> : undefined}>
       <QueryView query={read} what="The web context policy">
         {(p) => (
           <div className={styles.stack} data-grow-host="">
@@ -144,13 +144,13 @@ export function AskWeb() {
             {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
             <Panel>
               <Switch label="Ask may search the web" checked={p.enabled} disabled={set.pending} blocked={set.blocked}
-                hint="Off here turns it off everywhere in the organisation. On, a scope may still turn it off or limit its domains."
+                hint="Off here turns it off everywhere in the organisation. On, a team may still turn it off or limit its domains."
                 onChange={(on) => void set.run({ body: { enabled: on } }).then((r) => r.ok && say(r.data.enabled ? 'Ask may search the web' : 'Ask will not search the web'))} />
             </Panel>
-            <Section title="In scopes" description="Off in any scope a member sits in or under turns it off for them.">
-              {p.scopes.length === 0 ? <EmptyNote>No scope sets its own.</EmptyNote> : (
-                <DataTable label="Web context in scopes" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
-                  { id: 'scope', header: 'Scope', primary: true, cell: (s) => people.scopeName(s.scopeId) },
+            <Section title="In teams" description="Off in any team a member sits in or under turns it off for them.">
+              {p.scopes.length === 0 ? <EmptyNote>No team sets its own.</EmptyNote> : (
+                <DataTable label="Web context in teams" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
+                  { id: 'scope', header: 'Team', primary: true, cell: (s) => people.scopeName(s.scopeId) },
                   { id: 'on', header: 'Web search', width: 'sm', cell: (s) => (s.enabled ? <Badge tone="ok">On</Badge> : <Badge>Off</Badge>) },
                   { id: 'domains', header: 'Domains', cell: (s) => (s.allowedDomains.length > 0 ? `Only ${s.allowedDomains.join(', ')}` : s.blockedDomains.length > 0 ? `Not ${s.blockedDomains.join(', ')}` : 'Any') },
                   { id: 'marked', header: 'Marked data', cell: (s) => (!s.markedData ? '—' : s.coveredMarkings > 0 ? `On despite ${s.coveredMarkings} marking${s.coveredMarkings === 1 ? '' : 's'}` : 'Held: off') },
@@ -176,27 +176,27 @@ function WebScopeDialog({ current, scopes, onClose }: { current: WebScope | unde
     blocked: current?.blockedDomains.join(', ') ?? '', cover: (current?.coveredMarkings ?? 0) > 0,
   });
   return (
-    <Dialog open onClose={onClose} title="Web search in a scope" size="sm" busy={set.pending}>
+    <Dialog open onClose={onClose} title="Web search in a team" size="sm" busy={set.pending}>
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const r = await set.run({ params: { scopeId: f.scopeId }, body: { enabled: f.enabled, allowedDomains: domainsOf(f.allowed), blockedDomains: domainsOf(f.blocked), coverMarkedData: f.enabled && f.cover } });
         if (r.ok) {
-          say(r.data.enabled ? 'Saved: web search is on in this scope, within its domains' : 'Saved: web search is off in this scope');
+          say(r.data.enabled ? 'Saved: web search is on in this team, within its domains' : 'Saved: web search is off in this team');
           onClose();
         }
       }}>
-        <SelectField label="Scope" required value={f.scopeId} placeholder="Choose a scope" disabled={current !== undefined} onChange={(e) => setF({ ...f, scopeId: e.target.value })}
+        <SelectField label="Team" required value={f.scopeId} placeholder="Choose a team" disabled={current !== undefined} onChange={(e) => setF({ ...f, scopeId: e.target.value })}
           options={scopes.map((s) => ({ value: s.id, label: `${indent(s.depth)}${s.name}` }))} />
-        <Switch label="Web search on in this scope" checked={f.enabled} onChange={(on) => setF({ ...f, enabled: on })} />
+        <Switch label="Web search on in this team" checked={f.enabled} onChange={(on) => setF({ ...f, enabled: on })} />
         {f.enabled ? (
           <>
             <TextArea label="Only these domains (optional)" rows={2} value={f.allowed} onChange={(e) => setF({ ...f, allowed: e.target.value })} hint="Separated by commas or spaces, such as gov.uk, ons.gov.uk." />
             <TextArea label="Never these domains (optional)" rows={2} value={f.blocked} onChange={(e) => setF({ ...f, blocked: e.target.value })} />
-            <Checkbox label="On despite marked data in this scope" checked={f.cover} onChange={(e) => setF({ ...f, cover: e.target.checked })} hint="You must hold every marking held there now." />
+            <Checkbox label="On despite marked data in this team" checked={f.cover} onChange={(e) => setF({ ...f, cover: e.target.checked })} hint="You must hold every marking held there now." />
           </>
         ) : null}
         {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
-        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={set.pending} disabled={f.scopeId === ''}>Save for this scope</Button></FormActions>
+        <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={set.pending} disabled={f.scopeId === ''}>Save for this team</Button></FormActions>
       </form>
     </Dialog>
   );

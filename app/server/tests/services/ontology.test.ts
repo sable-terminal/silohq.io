@@ -475,9 +475,9 @@ describe('derivation and confirmation (spec 22)', () => {
         where t.api_name = 'contacts'`));
     assert.deepEqual(rows.map((r) => r.confirmed_by), [root.membershipId], 'the confirming person confirmed every mapping');
 
-    // The waiting link: its branch is rebased onto the main that now holds its types, then confirmed.
+    // The waiting link, confirmed as the Proposals page does, with no rebase asked for (ENG-779: its untouched branch is
+    // brought up to the main that now holds its types, so the link is not refused for types it cannot find).
     const follow = await gateway.call(getProposal, { params: { proposalId: outcome.followUpProposalId! } }, cell.as(root));
-    await gateway.call(rebaseBranch, { params: { branchId: follow.branchId }, body: {} }, cell.as(root));
     const link = follow.decisions[0]!;
     const linked = await gateway.call(confirmDecisions, { params: { proposalId: follow.id }, body: { decisions: [{ decisionId: link.id, action: 'accept' }] } },
       keyed(root));

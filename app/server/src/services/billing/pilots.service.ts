@@ -30,7 +30,7 @@ import { contractRepo, entitlementRepo, pilotRepo, seatRepo, subscriptionRepo } 
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { AppError, fromDatabaseError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
-import { recordEvent, requirePermission, SYSTEM, type BillingDeps } from './deps.service.ts';
+import { recordEvent, requirePermission, seatWaitingMembers, SYSTEM, type BillingDeps } from './deps.service.ts';
 import { majorAmount, PILOT, PILOT_ENTITLEMENT } from './plans.service.ts';
 import { upsertProviderInvoice, writeBillingStatus } from './webhook.service.ts';
 
@@ -101,6 +101,7 @@ export async function beginPilot(db: Queryable, pilot: Pilot, now: Date, correla
     organisationId, correlationId, event: 'seat_allocated', actor: SYSTEM, resource: { type: 'pilot', id: pilot.id },
     detail: { seats: pilot.seats, plan_tier: 'enterprise', source: 'pilot' },
   });
+  await seatWaitingMembers(db, organisationId, correlationId);
   await organisationRepo.setPlan(db, organisationId, 'pilot');
   const status = await organisationRepo.lockBillingStatus(db, organisationId);
   if (status !== undefined) await writeBillingStatus(db, organisationId, status, 'active', correlationId, { source: 'pilot_started' });

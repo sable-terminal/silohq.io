@@ -126,6 +126,10 @@ export async function startRecognitionCell(services: {
     embeddings?: boolean;
     /** ENG-760: each link auth would have emailed (createConnectCell onEmailed; npm run try shows them). */
     onEmailed?: (email: EmailedLink) => void;
+    /** ENG-783: connect-runtime's own settings beyond the bounds (npm run try: the Silo Agent's endpoint). */
+    connectRuntimeEnv?: Record<string, string>;
+    /** ENG-782: services auth calls, started before it (billing, in npm run try with its stand-in provider). */
+    early?: Parameters<typeof createConnectCell>[0] extends infer O ? O extends { early?: infer E } ? E : never : never;
   } = {}): Promise<RecognitionCell> {
   const failing = new Set<string>();
   const api: Server = createServer((req, res) => {
@@ -191,12 +195,13 @@ export async function startRecognitionCell(services: {
     ...(options.portBase === undefined ? {} : { portBase: options.portBase }),
     ...(options.keep === undefined ? {} : { keep: options.keep }), ...(options.keys === undefined ? {} : { keys: options.keys }),
     ...(options.onEmailed === undefined ? {} : { onEmailed: options.onEmailed }),
+    ...(options.early === undefined ? {} : { early: options.early }),
   });
   const bounds = options.bounds ?? { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');
   await cell.start(createConnectRuntimeService({
     ...(options.siloStore === undefined ? {} : { siloStore: options.siloStore }), ...(options.seriesStore === undefined ? {} : { seriesStore: options.seriesStore }),
-  }), 'connect-runtime', 'test_app', bounds);
+  }), 'connect-runtime', 'test_app', { ...bounds, ...options.connectRuntimeEnv });
   await cell.start(pushdownService, 'pushdown-compiler', 'test_app');
   await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile, ...options.modelGatewayEnv });
   await cell.start(createMeteringService(), 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: LOCAL.natsUrl });

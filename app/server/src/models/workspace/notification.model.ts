@@ -34,6 +34,7 @@ export interface Notification {
   developerBudgetWarningId: string | null;
   standingNameAnswerId: string | null;
   fdeEscalationId: string | null;
+  connectionAccessRequestId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -63,7 +64,9 @@ export interface Notification {
     | 'developer_budget_reached'
     | 'developer_budget_yours'
     | 'standing_answer_used'
-    | 'compliance_review';
+    | 'compliance_review'
+    | 'connection_access_requested'
+    | 'connection_access_decided';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -103,6 +106,7 @@ export interface NewNotification {
   developerBudgetWarningId?: string | null;
   standingNameAnswerId?: string | null;
   fdeEscalationId?: string | null;
+  connectionAccessRequestId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -132,7 +136,9 @@ export interface NewNotification {
     | 'developer_budget_reached'
     | 'developer_budget_yours'
     | 'standing_answer_used'
-    | 'compliance_review';
+    | 'compliance_review'
+    | 'connection_access_requested'
+    | 'connection_access_decided';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -176,6 +182,7 @@ export const notificationTable: TableSpec<Notification> = {
     developerBudgetWarningId: '"developer_budget_warning_id"',
     standingNameAnswerId: '"standing_name_answer_id"',
     fdeEscalationId: '"fde_escalation_id"',
+    connectionAccessRequestId: '"connection_access_request_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -212,6 +219,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"developer_budget_warning_id" as "developerBudgetWarningId"',
     '"standing_name_answer_id" as "standingNameAnswerId"',
     '"fde_escalation_id" as "fdeEscalationId"',
+    '"connection_access_request_id" as "connectionAccessRequestId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

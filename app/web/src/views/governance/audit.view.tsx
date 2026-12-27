@@ -19,7 +19,7 @@ import { EmptyNote, EmptyState } from '../../components/states.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
-import { usePages, useQuery } from '../../data/query.data.ts';
+import { useHeldPermissions, usePages, useQuery } from '../../data/query.data.ts';
 import { useConnectionNames } from '../../hooks/connections.hook.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
 import { useParams } from '../../hooks/params.hook.ts';
@@ -76,10 +76,18 @@ function Events() {
         : e.resourceType === 'scope' ? people.scopeName(id) : undefined;
     return name === undefined || name === 'a connected system' ? kind : `${kind}: ${name}`;
   };
-  const pages = usePages('listAuditEvents', (cursor) => ({ query: {
+  // ENG-777: an Admin of a team reads its log, not the whole organisation's; the page opens on their team.
+  const { index } = useHeldPermissions();
+  const wide = index.get('audit.read')?.organisationWide === true;
+  const permitted = useQuery('listMyPermittedScopes', index.get('audit.read') !== undefined && !wide ? { query: { permission: 'audit.read' } } : null);
+  const teams = permitted.data?.scopes ?? [];
+  const team = params.get('team') ?? (wide ? '' : teams[0]?.id ?? '');
+  const waitingForTeam = !wide && team === '';
+  const pages = usePages('listAuditEvents', waitingForTeam ? null : (cursor) => ({ query: {
     limit: 100, ...(cursor !== undefined ? { cursor } : {}), ...(dayStart(from) !== undefined ? { from: dayStart(from)! } : {}), ...(dayEnd(to) !== undefined ? { to: dayEnd(to)! } : {}),
     ...(event !== '' ? { event } : {}), ...(member !== '' ? { membershipId: member } : {}), ...(resource !== '' ? { resourceId: resource } : {}),
-  } }), (p) => p.nextCursor, [from, to, event, member, resource]);
+    ...(team !== '' ? { scopeId: team } : {}),
+  } }), (p) => p.nextCursor, [from, to, event, member, resource, team, waitingForTeam]);
   return (
     <Section title="Events">
       <Toolbar>
@@ -89,6 +97,13 @@ function Events() {
         <SelectField label="Person" value={member} onChange={(e) => set({ member: e.target.value })} placeholder="Anyone"
           options={people.members.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
         <TextField label="On (its id)" value={resource} onChange={(e) => set({ resource: e.target.value.trim() })} spellCheck={false} />
+        {!wide && teams.length > 0 ? (
+          <SelectField label="Team" value={team} onChange={(e) => set({ team: e.target.value })}
+            options={teams.map((t) => ({ value: t.id, label: t.name }))} />
+        ) : wide ? (
+          <SelectField label="Team" value={team} onChange={(e) => set({ team: e.target.value })} placeholder="The whole organisation"
+            options={people.scopes.map((t) => ({ value: t.id, label: t.name }))} />
+        ) : null}
       </Toolbar>
       <PagesView pages={pages} what="Events" isEmpty={(p) => p.every((x) => x.events.length === 0)} empty={<EmptyState icon="document" kind="none" title="No event matches" />}>
         {(p) => (

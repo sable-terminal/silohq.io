@@ -29,7 +29,7 @@ type Grant = Output<'listConnectionGrants'>['grants'][number];
 type GranteeKind = Input<'grantConnection'>['body']['grantee']['kind'];
 type Authority = Connection['policyAuthority'];
 
-const KIND: Record<GranteeKind, string> = { membership: 'A person', scope: 'A team (scope)', role: 'A role', service_principal: 'An automation' };
+const KIND: Record<GranteeKind, string> = { membership: 'A person', scope: 'A team', role: 'A role', service_principal: 'An automation' };
 
 const AUTHORITY: Record<Authority, { label: string; hint: string }> = {
   owner_set: { label: 'Its owner', hint: 'The connection\'s owner sets who approves writes through it.' },
@@ -52,7 +52,7 @@ function useGranteeNames() {
     principalsBlocked: principalsPermit.blocked?.message,
     nameOf(g: Grant): { kind: string; name: string } {
       if (g.granteeMembershipId !== null) return { kind: 'Person', name: people.nameOf(g.granteeMembershipId) };
-      if (g.granteeScopeId !== null) return { kind: 'Scope', name: people.scopeName(g.granteeScopeId) };
+      if (g.granteeScopeId !== null) return { kind: 'Team', name: people.scopeName(g.granteeScopeId) };
       if (g.granteeRoleId !== null) return { kind: 'Role', name: roles.data?.roles.find((r) => r.id === g.granteeRoleId)?.name ?? 'a role' };
       return { kind: 'Automation', name: principals.data?.servicePrincipals.find((p) => p.id === g.granteeServicePrincipalId)?.name ?? 'an automation' };
     },
@@ -68,8 +68,13 @@ function GrantDialog({ connection, open, onClose }: { connection: Connection; op
   const [access, setAccess] = useState<'read' | 'write'>('read');
   const [descendants, setDescendants] = useState(true);
   const [until, setUntil] = useState('');
+  // ENG-775: only the teams this person may give it to; a super admin, any. Beyond them, Who may use it asks a super admin.
+  const held = useQuery('readMyPermissions', {}, { staleMs: 5 * 60_000 });
+  const superAdmin = held.data?.superAdmin === true;
+  const permitted = useQuery('listMyPermittedScopes', superAdmin ? null : { query: { permission: 'connection.grant' } });
+  const grantable = new Set([...(permitted.data?.scopes ?? []).map((x) => x.id), ...(connection.owningScopeId !== undefined && connection.owningScopeId !== null ? [connection.owningScopeId] : [])]);
   const options = kind === 'membership' ? names.people.members.filter((m) => m.status === 'active').map((m) => ({ value: m.membershipId, label: m.displayName }))
-    : kind === 'scope' ? names.people.scopes.map((s) => ({ value: s.id, label: s.name }))
+    : kind === 'scope' ? names.people.scopes.filter((x) => superAdmin || grantable.has(x.id)).map((x) => ({ value: x.id, label: x.name }))
     : kind === 'role' ? names.roles.map((r) => ({ value: r.id, label: r.name }))
     : names.principals.map((p) => ({ value: p.id, label: p.name }));
   const kindBlocked = kind === 'role' ? names.rolesBlocked : kind === 'service_principal' ? names.principalsBlocked : undefined;
@@ -80,7 +85,7 @@ function GrantDialog({ connection, open, onClose }: { connection: Connection; op
       body: { connectionId: connection.id, grantee: { kind, id }, access, ...(kind === 'scope' ? { includeDescendants: descendants } : {}), ...(expiresAt !== undefined ? { expiresAt } : {}) },
     });
     if (r.ok) {
-      say(`Access granted to ${options.find((o) => o.value === id)?.label ?? 'them'}`);
+      say(`${options.find((o) => o.value === id)?.label ?? 'They'} may now ${access === 'write' ? 'read and write through' : 'read'} ${connection.name}`);
       onClose();
     }
   };
@@ -91,11 +96,12 @@ function GrantDialog({ connection, open, onClose }: { connection: Connection; op
         <RadioGroup name="grantee-kind" label="Grant to" value={kind} onChange={(k) => {
           setKind(k);
           setId('');
-        }} options={(Object.keys(KIND) as GranteeKind[]).map((k) => ({ value: k, label: KIND[k] }))} />
+        }} options={(Object.keys(KIND) as GranteeKind[]).filter((k) => k !== 'role' || superAdmin).map((k) => ({ value: k, label: KIND[k] }))} />
         <SelectField label={KIND[kind].replace(/^An? /, '').replace(/^./, (c) => c.toUpperCase())} required value={id} onChange={(e) => setId(e.target.value)}
           options={options} placeholder={kindBlocked ?? (options.length === 0 ? 'None to choose' : 'Choose')} disabled={kindBlocked !== undefined}
           error={fieldError(grant.error, 'grantee.id')} />
-        {kind === 'scope' ? <Checkbox label="Include the scopes beneath it" checked={descendants} onChange={() => setDescendants(!descendants)} /> : null}
+        {kind === 'scope' ? <Checkbox label="Include the teams beneath it" checked={descendants} onChange={() => setDescendants(!descendants)}
+          hint={superAdmin ? undefined : 'Only the teams you may give it to are listed. For another team, or everyone, use Who may use it on the Overview: Silo asks a super admin for you.'} /> : null}
         <RadioGroup name="grant-access" label="Access" value={access} onChange={setAccess} options={[
           { value: 'read', label: 'Read', hint: 'Query it, as themselves.' },
           { value: 'write', label: 'Write', hint: 'Also propose Actions that change records in it, once writes are enabled.' },

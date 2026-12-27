@@ -10,7 +10,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type ReactNode } from 'react';
 import { ApiError, isApiError } from '../api/client.api.ts';
-import { notInRole, useQuery } from '../data/query.data.ts';
+import { refusalWords, useQuery } from '../data/query.data.ts';
 import { Button, LinkButton } from './button.component.tsx';
 import { CopyButton } from './copy.component.tsx';
 import { Icon, type IconName } from './icon.component.tsx';
@@ -110,7 +110,9 @@ function useRefusal(error: unknown): string | undefined {
   const held = useQuery('readMyPermissions', permission === undefined ? null : {}, { staleMs: 5 * 60_000 });
   if (permission === undefined) return undefined;
   const entry = held.data?.permissions.find((p) => p.id === permission);
-  return entry === undefined ? `Not in your role. An administrator can give it to you (${permission}).` : notInRole(permission, entry.description);
+  // Held everywhere and refused all the same (a marking, a resource of someone else's): the server's own words say why.
+  if (entry !== undefined && entry.held && entry.organisationWide) return undefined;
+  return refusalWords(entry, held.data?.superAdmins ?? []);
 }
 
 /** A failure inside a form or beside a control: one line, with the reference. */

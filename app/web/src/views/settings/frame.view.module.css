@@ -92,3 +92,12 @@
     border-bottom: 1px solid var(--border);
   }
 }
+
+/* ENG-780: the settings not listed for this person, said once at the foot of the list. */
+.hiddenNote {
+  margin: 16px 0 0;
+  padding: 4px 10px;
+  color: var(--text-muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}

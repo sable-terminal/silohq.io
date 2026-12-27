@@ -13,7 +13,7 @@ import { createOrganisationClaims } from '../../services/auth/organisationClaims
 import { sendSignupDeclinedEmail, sendSignupEmail } from '../../contracts/notify/authEmail.contract.ts';
 import { allocateSeatPool, assignSeat, listSeats, releaseSeat, unassignSeat } from '../../contracts/auth/seats.contract.ts';
 import { seatsController } from '../../controllers/auth/seats.controller.ts';
-import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
+import { acceptInvitation, createInvitation, listInvitations, readInvitation, resendInvitation, revokeInvitation } from '../../contracts/auth/invitation.contract.ts';
 import { issueClientSession, resolveClientSession } from '../../contracts/auth/clientSession.contract.ts';
 import {
   createDeveloperCredential, describeIdentity, issueDeveloperSession, readDeveloperTerms, listDeveloperCredentials, recordDeveloperRequests, resolveBearerSession,
@@ -181,7 +181,7 @@ export function createAuthService(options: AuthOptions = {}): ServiceDefinition 
           route(requestPasswordReset, controller.requestPasswordReset),
           route(resetPassword, controller.resetPassword),
           route(createInvitation, controller.createInvitation),
-          route(acceptInvitation, controller.acceptInvitation),
+          route(acceptInvitation, controller.acceptInvitation), route(readInvitation, controller.readInvitation),
           route(listInvitations, controller.listInvitations), route(revokeInvitation, controller.revokeInvitation),
           route(resendInvitation, controller.resendInvitation),
           route(listSignInOptions, federation.listSignInOptions),

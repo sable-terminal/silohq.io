@@ -48,8 +48,8 @@ export const notificationRepo = {
          ontology_element_id, kind, channel, delivered_at, acknowledge_due_at, pipeline_run_id, support_ticket_message_id, support_ticket_id,
          use_case_question_id, background_job_id, pipeline_update_id, pipeline_join_link_id, storage_allowance_warning_id,
          compute_allowance_warning_id, data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id, standing_name_answer_id,
-         fde_escalation_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30)
+         fde_escalation_id, connection_access_request_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31)
        on conflict do nothing returning ${notificationTable.select}`,
       [row.id, row.organisationId, row.recipientMembershipId, row.automationRunActionId ?? null, row.approvalChainId ?? null,
         row.findingId ?? null, row.simulationRunId ?? null, row.operatorAccessSessionId ?? null, row.receiptId ?? null,
@@ -57,7 +57,7 @@ export const notificationRepo = {
         row.deliveredAt ?? null, row.acknowledgeDueAt ?? null, row.pipelineRunId ?? null, row.supportTicketMessageId ?? null, row.supportTicketId ?? null,
         row.useCaseQuestionId ?? null, row.backgroundJobId ?? null, row.pipelineUpdateId ?? null, row.pipelineJoinLinkId ?? null,
         row.storageAllowanceWarningId ?? null, row.computeAllowanceWarningId ?? null, row.dataSiloViewId ?? null, row.dataSiloStreamBatchId ?? null,
-        row.developerBudgetWarningId ?? null, row.standingNameAnswerId ?? null, row.fdeEscalationId ?? null]);
+        row.developerBudgetWarningId ?? null, row.standingNameAnswerId ?? null, row.fdeEscalationId ?? null, row.connectionAccessRequestId ?? null]);
     // D-53: a standing answer's notices have no once-only index (each use is told), so a new one is always inserted.
     if (inserted.rows[0]) return { notification: inserted.rows[0] as Notification, created: true };
     const { rows } = await db.query(
@@ -74,13 +74,15 @@ export const notificationRepo = {
          and compute_allowance_warning_id is not distinct from $21 and data_silo_view_id is not distinct from $22
          and data_silo_stream_batch_id is not distinct from $23 and developer_budget_warning_id is not distinct from $24
          and standing_name_answer_id is not distinct from $25 and fde_escalation_id is not distinct from $26
+         and connection_access_request_id is not distinct from $27
        order by created_at desc limit 1`,
       [row.organisationId, row.recipientMembershipId, row.kind, row.channel ?? 'in_app', row.automationRunActionId ?? null,
         row.approvalChainId ?? null, row.findingId ?? null, row.simulationRunId ?? null, row.operatorAccessSessionId ?? null,
         row.receiptId ?? null, row.actionEventSubscriptionId ?? null, row.objectViewLayoutId ?? null, row.ontologyElementId ?? null, row.pipelineRunId ?? null,
         row.supportTicketMessageId ?? null, row.useCaseQuestionId ?? null, row.backgroundJobId ?? null, row.pipelineUpdateId ?? null,
         row.pipelineJoinLinkId ?? null, row.storageAllowanceWarningId ?? null, row.computeAllowanceWarningId ?? null, row.dataSiloViewId ?? null,
-        row.dataSiloStreamBatchId ?? null, row.developerBudgetWarningId ?? null, row.standingNameAnswerId ?? null, row.fdeEscalationId ?? null]);
+        row.dataSiloStreamBatchId ?? null, row.developerBudgetWarningId ?? null, row.standingNameAnswerId ?? null, row.fdeEscalationId ?? null,
+        row.connectionAccessRequestId ?? null]);
     return { notification: rows[0] as Notification, created: false };
   },
 

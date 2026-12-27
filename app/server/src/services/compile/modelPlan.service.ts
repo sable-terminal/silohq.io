@@ -27,9 +27,11 @@ import { MAX_STEPS, type AnalysisStepInput } from '../../contracts/compile/analy
 import { FILTER_OPS } from '../../contracts/connect/manifest.contract.ts';
 import type { MetricView } from '../../contracts/ontology/manifest.contract.ts';
 import {
-  CALENDAR_UNITS, EXTRACT_TYPES, MEASURE_FUNCTIONS, PLAN_SCHEMA_VERSION, queryPlan, TO_DATE_UNITS, TRAILING_UNITS,
-  type Clarification, type PlanExtract, type PlanFilter, type PlanParameters, type PlanPeriod, type QueryPlan, type QueryPlanInput, type Refusal,
+  ARITHMETIC_OPS, CALENDAR_UNITS, COMPARE_OPS, EXTRACT_TYPES, MEASURE_FUNCTIONS, PLAN_SCHEMA_VERSION, queryPlan, TO_DATE_UNITS, TRAILING_UNITS,
+  type CalculationRecipe, type Clarification, type PlanCalculation, type PlanExtract, type PlanFilter, type PlanParameters, type PlanPeriod, type QueryPlan,
+  type QueryPlanInput, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
+import { calculationAccess } from '../planner/calculation.service.ts';
 import type { PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { uuidv5 } from '../../utils/siloObjectId.util.ts';
 import { computeCheck, UNITS, type Computation } from '../../contracts/workspace/compute.contract.ts';
@@ -65,6 +67,8 @@ export const modelPlanSchema = z.object({
     objectType: z.string().max(200),
     filters: z.array(modelFilter).max(20).optional(),
     period: modelPeriod.optional(),
+    /** ENG-776: the parent keeps only objects linked to at least one here ("suppliers with a contract"). Not on the root. */
+    required: z.boolean().optional(),
   })).min(1).max(8),
   hops: z.array(z.object({
     from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional(),
@@ -106,6 +110,24 @@ export const modelPlanSchema = z.object({
   })).max(5).optional(),
   /** One thing recorded more than once counted once: the root's properties or extract names whose values name it. */
   once: z.array(z.string().max(200)).max(5).optional(),
+  /**
+   * ENG-776: a value worked out from each object's own properties for this question alone (days late, days overdue, the
+   * difference of two amounts, whether one is more than another), on a node's type; its name is then used like a property's.
+   */
+  calculate: z.array(z.object({
+    name: z.string().regex(/^[a-z][a-z0-9_]{0,62}$/),
+    label: z.string().min(1).max(100),
+    node: z.int().min(0).max(7).optional(),
+    kind: z.enum(['days_between', 'days_since', 'days_until', 'arithmetic', 'compare']),
+    /** days_between: from and to; days_since: from; days_until: to. */
+    from: z.string().max(200).optional(),
+    to: z.string().max(200).optional(),
+    /** arithmetic and compare: a, the op, and b (another property) or number. */
+    a: z.string().max(200).optional(),
+    op: z.enum([...ARITHMETIC_OPS, ...COMPARE_OPS]).optional(),
+    b: z.string().max(200).optional(),
+    number: z.number().finite().optional(),
+  })).max(5).optional(),
 });
 
 export const UNANSWERABLE = ['outside_vocabulary', 'needs_values', 'cross_system_ordering', 'not_a_question'] as const;
@@ -263,6 +285,15 @@ export const INSTRUCTIONS = [
   'Where the question asks for each or every one of something ("each claim on the policy", "every shipment to Leeds"), that is nodes[0]; what narrows it (the policy, Leeds) is a further node, reached by a hop, carrying the filter.',
   'Where the question is about everything with a shared shape ("everything with a status"), nodes[0] may name an interface instead: then use only its properties, with no hops and no period.',
   'Filters compare a property of a node with a literal from the question. Use is_null and is_not_null without a value, and in with a list.',
+  // ENG-776: the walk's late deliveries, overdue work and idle opportunities could not be asked: no filter compares two properties or a date with today.
+  'To compare two properties of the same record, or a date with today, add to calculate a value worked out from each object\'s own properties, then filter, measure, group or sort by its name like a property:',
+  'days_between from one date to another (days late: from the date it was due or required to the date it arrived or was done; positive when later), days_since a date (days overdue: since the due date; days idle: since the last activity), days_until a date (days left),',
+  'arithmetic (add, subtract, multiply, divide or percent) of a with b, another property, or with a number (an amount over budget: subtract the budget from the actual), and compare (gt, gte, lt, lte, eq, ne) of a with b or a number, which is yes or no.',
+  'Late is days late gt 0; overdue is not done (its completion date is_null, or its status not a closed one) and days since the due date gt 0; "no activity for 60 days" is days since the last activity gt 60. Never compute dates or differences yourself.',
+  // ENG-776: "orders raised without a contract even though we have a contract with that supplier" counted every order without one.
+  'To keep only records that have at least one linked record ("suppliers with a contract", "orders whose supplier has a contract"), hop to that link\'s node and set required on it. Every condition in the question must narrow the plan: none is left out.',
+  // ENG-776: "open pipeline by stage" included won and lost.
+  'Open, live, current or outstanding records (open opportunities, the open pipeline, live orders) exclude the closed values a property lists (won, lost, closed, cancelled, completed): filter them out with ne or in.',
   // D409: a coded column's meanings, as a person declared them while setting the system up.
   'A property listing values (an enum) holds only those: compare it with the one or ones that mean what the asker said ("refused" is "declined", "still pending" is "open"), written exactly as listed.',
   // D417: "Ryedale's jobs that are still open" was asked back, where jobs hold no status, only when each was completed.
@@ -541,6 +572,54 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     }
     nodes[0] = { ...root, properties: new Map([...read, ...root.properties]) };
   }
+  // ENG-776: values worked out from each object's own properties for this question (days late, overdue, a difference),
+  // checked as the planner checks a person's own calculation, then named in the plan like the type's own properties.
+  const calculate: PlanCalculation[] = [];
+  for (const c of m.calculate ?? []) {
+    if (iface !== undefined) return { refusal: refuse('compile.interface_plan', 'a value is worked out on one type, not across an interface', { element: { kind: 'interface', id: iface.type.id } }) };
+    const at = c.node ?? 0;
+    const t = nodes[at];
+    if (t === undefined) return { refusal: refuse('compile.plan_invalid', 'a calculation names a node the plan does not have', { element: { kind: 'plan' } }) };
+    const id = (name: string | undefined): string | Refusal => {
+      if (name === undefined) return refuse('compile.calculation_incomplete', `${c.label} is missing a property it is worked out from`, { element: { kind: 'plan' } });
+      return propertyByName(t, name)?.property.identityId
+        ?? refuse('compile.property_unknown', `${t.type.displayName} has no property called ${name.slice(0, 100)}`, { element: { kind: 'property', name: name.slice(0, 200) } });
+    };
+    let recipe: CalculationRecipe | Refusal;
+    const second = (): { b: string } | { number: number } | Refusal => {
+      if (c.b !== undefined) { const b = id(c.b); return typeof b === 'string' ? { b } : b; }
+      if (c.number !== undefined) return { number: c.number };
+      return refuse('compile.calculation_incomplete', `${c.label} needs another property or a number`, { element: { kind: 'plan' } });
+    };
+    if (c.kind === 'days_between') {
+      const from = id(c.from); const to = id(c.to);
+      recipe = typeof from !== 'string' ? from : typeof to !== 'string' ? to : { kind: 'days_between', from, to };
+    } else if (c.kind === 'days_since') {
+      const from = id(c.from);
+      recipe = typeof from !== 'string' ? from : { kind: 'days_since', from };
+    } else if (c.kind === 'days_until') {
+      const to = id(c.to);
+      recipe = typeof to !== 'string' ? to : { kind: 'days_until', to };
+    } else {
+      const a = id(c.a); const rest = second();
+      const ops: readonly string[] = c.kind === 'arithmetic' ? ARITHMETIC_OPS : COMPARE_OPS;
+      recipe = typeof a !== 'string' ? a : 'code' in rest ? rest as Refusal
+        : c.op === undefined || !ops.includes(c.op) ? refuse('compile.calculation_incomplete', `${c.label} needs one of ${ops.join(', ')}`, { element: { kind: 'plan' } })
+          : { kind: c.kind, op: c.op, a, ...rest } as CalculationRecipe;
+    }
+    if (!('kind' in recipe)) return { refusal: recipe };
+    const planned: PlanCalculation = {
+      id: uuidv5(t.type.id, `calculate:${c.name}:${JSON.stringify(recipe)}`), objectTypeId: t.type.id, apiName: c.name, displayName: c.label.trim(), recipe,
+      origin: 'question',
+    };
+    const access = calculationAccess(t, planned);
+    if ('code' in access) return { refusal: access };
+    calculate.push(planned);
+    // Named on every node of its type, first, so the plan's own use of the name means the value worked out.
+    for (const [j, n] of nodes.entries()) {
+      if (n.type.id === t.type.id) nodes[j] = { ...n, properties: new Map([[planned.id, { ...access, property: { ...access.property, apiName: c.name } }], ...n.properties]) };
+    }
+  }
   const prop = (node: number, name: string): PropertyAccess | Refusal => {
     const t = nodes[node];
     if (t === undefined) return refuse('compile.plan_invalid', 'the plan names a node it does not have', { element: { kind: 'plan' } });
@@ -555,7 +634,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     if (!('filters' in conditions)) return conditions;
     planNodes.push({
       ...(iface === undefined ? { objectTypeId: nodes[i]!.type.id } : { interfaceId: iface.type.id }), filters: conditions.filters,
-      ...(conditions.period === undefined ? {} : { period: conditions.period }),
+      ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}),
     });
   }
 
@@ -692,6 +771,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     schemaVersion: PLAN_SCHEMA_VERSION, ontologyVersionId: access.manifest.version.id, nodes: planNodes, hops, select,
     ...(aggregate === undefined ? {} : { aggregate }), sort, ...(m.limit === undefined ? {} : { limit: m.limit }),
     ...(asOf === undefined ? {} : { asOf }), ...(history === undefined ? {} : { history }), extract, distinct,
+    ...(calculate.length === 0 ? {} : { calculate }),
   });
   if (!parsed.success) {
     // Where it does not hold together, by path and rule (structure only), so the model may be told (D386).

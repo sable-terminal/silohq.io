@@ -5,7 +5,7 @@ import * as sharing from '../../services/ask/shares.service.ts';
 import * as changes from '../../services/ask/changes.service.ts';
 import type { keepAskTurnChange } from '../../contracts/ask/thread.contract.ts';
 import type {
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, recomputeTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, readTurnValues, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, recomputeTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
@@ -25,6 +25,7 @@ export function askController(deps: AskDeps) {
     } satisfies RouteHandlers<typeof createThread>,
     listThreads: { handle: async (input, ctx) => ({ threads: await asking.listThreads(deps, ctx, input.query) }) } satisfies RouteHandlers<typeof listThreads>,
     getThread: { handle: (input, ctx) => asking.getThread(deps, ctx, input.params.threadId) } satisfies RouteHandlers<typeof getThread>,
+    readTurnValues: { handle: (input, ctx) => asking.readTurnValues(deps, ctx, input.params.threadId, input.params.sequence) as never } satisfies RouteHandlers<typeof readTurnValues>,
     renameThread: {
       handle: (input, ctx) => asking.renameThread(deps, ctx, input.params.threadId, input.body.title),
     } satisfies RouteHandlers<typeof renameThread>,

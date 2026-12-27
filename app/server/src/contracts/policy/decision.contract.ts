@@ -110,7 +110,15 @@ export const listMyPermissions = defineContract({
       id: z.string(), description: z.string(), held: z.boolean(),
       /** Whether a role the organisation makes may hold it: not Silo staff's, nor one kept to Super admin. */
       inCustomRoles: z.boolean(),
+      /** Held for the whole organisation, not only in some teams (ENG-777). */
+      organisationWide: z.boolean(),
+      /** Where it is held when only in some teams: their names, the highest of each branch. */
+      heldIn: z.array(z.string()),
     })),
+    /** Who can give any permission: the organisation's active super admins, by name (at most five), for a refusal to name (ENG-780). */
+    superAdmins: z.array(z.string()),
+    /** Whether the caller is one: a refusal offers them to give themselves access, as no one implicitly has it (ENG-775). */
+    superAdmin: z.boolean(),
   }),
 });
 

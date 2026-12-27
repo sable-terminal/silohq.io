@@ -25,7 +25,7 @@ import type { OntologyManifest } from '../../contracts/ontology/manifest.contrac
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Finding } from '../../models/recognition/finding.model.ts';
 import {
-  detectorRepo, detectorRunRepo, detectorThresholdRepo, findingConnectionRepo, findingLinkRepo, findingMarkingRepo, findingObjectRepo, findingRepo,
+  detectorConfigurationRepo, detectorRepo, detectorRunRepo, detectorThresholdRepo, findingConnectionRepo, findingLinkRepo, findingMarkingRepo, findingObjectRepo, findingRepo,
   findingReturnRepo, findingScoreRepo, lensDispositionRepo, lensRepo, personalDispositionRepo,
 } from '../../repos/recognition/index.repo.ts';
 import { carryLenses } from './carry.service.ts';
@@ -296,8 +296,13 @@ async function tune(db: Queryable, who: Parameters<typeof recordEvent>[1], corre
  * sources aside: a list, not an alarm), none the organisation dismissed. What each is about is named by its title as
  * the reader may see it, read as a set of those objects (a query, never an opening).
  */
-export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limit: number): Promise<{ findings: z.infer<typeof scanFindingView>[]; withheld: number }> {
-  const names = await inTransaction(deps.databases.pool('control'), actor(ctx).request, async (db) => new Map((await detectorRepo.listActive(db)).map((d) => [d.key, d.name])), { readOnly: true });
+export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limit: number)
+  : Promise<{ findings: z.infer<typeof scanFindingView>[]; withheld: number; checksOn: number }> {
+  const { names, checksOn } = await inTransaction(deps.databases.pool('control'), actor(ctx).request, async (db) => ({
+    names: new Map((await detectorRepo.listActive(db)).map((d) => [d.key, d.name])),
+    // ENG-778: how many checks are switched on across the organisation, so an empty list can say why it is empty.
+    checksOn: await detectorConfigurationRepo.countEnabled(db),
+  }), { readOnly: true });
   const found: FindingView[] = [];
   let withheld = 0;
   for (const detector of SCAN_DETECTORS.filter((d) => d !== 'single_source')) {
@@ -375,6 +380,7 @@ export async function listScanFindings(deps: RecognitionDeps, ctx: Context, limi
       };
     }),
     withheld,
+    checksOn,
   };
 }
 

@@ -127,6 +127,8 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   developer_budget_yours: 'Work you do from code is nearing or has used a Developer Mode budget',
   standing_answer_used: 'Silo answered questions about links in a system connected later, under an answer you let stand',
   compliance_review: 'A regulatory requirement of what the AI engineer builds waits for you, as compliance officer',
+  connection_access_requested: 'Someone asked that a connected system be given to more people: it waits for you',
+  connection_access_decided: 'A super admin decided who may use a system you connected',
 };
 
 /** A notification by email: what it is about and a link to it in the product, nothing more. */

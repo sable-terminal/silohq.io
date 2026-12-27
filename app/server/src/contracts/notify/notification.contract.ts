@@ -51,6 +51,9 @@ export const NOTIFICATION_KINDS = [
   'standing_answer_used',
   // ENG-763: a regulatory requirement of what the AI engineer builds waits on the compliance officer; by fde-orchestrator.
   'compliance_review',
+  // ENG-775: someone asked that a connection be given to a team or the whole organisation (its super admins are told), and
+  // what a super admin decided (the asker is told); by policy.
+  'connection_access_requested', 'connection_access_decided',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -82,13 +85,14 @@ const source = z.union([
   z.strictObject({ developerBudgetWarningId: z.uuid() }),
   z.strictObject({ standingNameAnswerId: z.uuid() }),
   z.strictObject({ fdeEscalationId: z.uuid() }),
+  z.strictObject({ connectionAccessRequestId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({
   service: 'notify', name: 'raiseNotification', method: 'POST', path: '/v1/notifications',
   // ask, connector-builder, schema-inference: work done after its request returned (background work, 4 Dec 2026).
   callers: ['scheduler', 'approvals', 'recognition', 'simulation', 'actions', 'admin-portal', 'studio', 'ontology', 'workspace', 'fde-orchestrator', 'ask', 'connector-builder',
-    'schema-inference', 'conformance', 'connector-maintenance', 'files', 'canvas-layout', 'metering', 'warehouse-access'],
+    'schema-inference', 'conformance', 'connector-maintenance', 'files', 'canvas-layout', 'metering', 'warehouse-access', 'policy'],
   // One item per recipient, kind, channel and source (unique in the table): a repeat returns it.
   context: 'organisation', idempotency: 'none',
   body: z.strictObject({

@@ -60,6 +60,7 @@ function Summary({ attention, estate }: { attention: Attention; estate: Estate }
     const left = estate.steps.length - done;
     return <p className={styles.summary}>Nothing waits on you. Silo is set up but for <strong data-tone="accent">{left === 1 ? 'one step' : `${left} steps`}</strong>: {done} of {estate.steps.length} done.</p>;
   }
+  if (!estate.setUp && estate.steps.some((s) => s.id === 'ask')) return <p className={styles.summary}>Welcome to Silo. Ask about your organisation's records, and this page fills with what needs you.</p>;
   if (!estate.setUp) return <p className={styles.summary}>Welcome to Silo. Connect the systems your organisation runs on, and this page fills with what needs you.</p>;
   return <p className={styles.summary}>Nothing waits on you. {estate.held !== undefined && estate.held.length > 0 ? 'Silo is watching your systems and will say here when something needs you.' : ''}</p>;
 }

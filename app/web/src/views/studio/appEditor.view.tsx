@@ -505,7 +505,7 @@ function Release({ app }: { app: App }) {
   const last = releases.data?.releases[0];
   return (
     <div className={styles.stack} data-grow-host="">
-      <Section title="Rollout" description="A version approved in stages reaches each stage's scopes when its stage is released; everyone else keeps the version before.">
+      <Section title="Rollout" description="A version approved in stages reaches each stage's teams when its stage is released; everyone else keeps the version before.">
         <QueryView query={releases} what="Releases" isEmpty={(d) => d.releases.length === 0} empty={<EmptyNote>No staged release yet: an approval in stages starts one.</EmptyNote>}>
           {() => rolling !== undefined ? (
             <Panel>
@@ -531,12 +531,12 @@ function Release({ app }: { app: App }) {
           ) : null}
         </QueryView>
       </Section>
-      <Section title="Published to scopes" description="Everyone in a scope, and the scopes within it, can open the published version from their directory.">
+      <Section title="Published to teams" description="Everyone in a team, and the teams within it, can open the published version from their directory.">
         <div className={styles.stack} data-grow-host="">
-          <QueryView query={publications} what="Publications" isEmpty={(d) => d.publications.length === 0} empty={<EmptyNote>Not published to any scope.</EmptyNote>}>
+          <QueryView query={publications} what="Publications" isEmpty={(d) => d.publications.length === 0} empty={<EmptyNote>Not published to any team.</EmptyNote>}>
             {(d) => (
               <DataTable label="Publications" rows={d.publications} rowKey={(p) => p.id} columns={[
-                { id: 'scope', header: 'Scope', primary: true, cell: (p) => nameOf(p.scopeId) },
+                { id: 'scope', header: 'Team', primary: true, cell: (p) => nameOf(p.scopeId) },
                 { id: 'mobile', header: 'On mobile', width: 'sm', cell: (p) => (p.mobileEnabled ? 'Yes' : 'No') },
                 { id: 'by', header: 'Published by', cell: (p) => people.nameOf(p.publishedBy) },
                 { id: 'when', header: 'Since', width: 'sm', cell: (p) => <Time value={p.publishedAt} /> },
@@ -545,7 +545,7 @@ function Release({ app }: { app: App }) {
             )}
           </QueryView>
           {published !== undefined ? (
-            <form className={styles.rowEnd} aria-label="Publish to a scope" onSubmit={async (e) => {
+            <form className={styles.rowEnd} aria-label="Publish to a team" onSubmit={async (e) => {
               e.preventDefault();
               const r = await publish.run({ params: { appId }, body: { scopeId, mobileEnabled: mobile } });
               if (r.ok) {
@@ -553,12 +553,12 @@ function Release({ app }: { app: App }) {
                 say(`Published to ${nameOf(r.data.scopeId)}`);
               }
             }}>
-              <SelectField label="Publish to" value={scopeId} placeholder={scopes.data === undefined ? 'Listing…' : (scopes.data.scopes.length === 0 ? 'No scope where you may publish' : 'Choose a scope')}
+              <SelectField label="Publish to" value={scopeId} placeholder={scopes.data === undefined ? 'Listing…' : (scopes.data.scopes.length === 0 ? 'No team where you may publish' : 'Choose a team')}
                 onChange={(e) => setScopeId(e.target.value)} options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: `${'— '.repeat(s.depth)}${s.name}` }))} />
               <Checkbox label="Also on mobile" checked={mobile} onChange={(e) => setMobile(e.target.checked)} />
               <Button type="submit" pending={publish.pending} blocked={publish.blocked} disabled={scopeId === ''}>Publish</Button>
             </form>
-          ) : <p className={styles.muted}>A reviewed, published version is published to scopes.</p>}
+          ) : <p className={styles.muted}>A reviewed, published version is published to teams.</p>}
           {publish.error !== undefined ? <ErrorMessage error={publish.error} /> : null}
         </div>
       </Section>
@@ -576,7 +576,7 @@ function Release({ app }: { app: App }) {
         onConfirm={() => withdraw.run({ params: { appId, publicationId: withdrawing! } }).then((r) => {
           if (r.ok) say('Withdrawn');
           return r;
-        })}><p>Members who reach the app only through this scope can no longer open it.</p></ConfirmDialog>
+        })}><p>Members who reach the app only through this team can no longer open it.</p></ConfirmDialog>
     </div>
   );
 }

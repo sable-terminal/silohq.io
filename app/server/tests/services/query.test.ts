@@ -996,6 +996,32 @@ describe('a question through the model (spec 26.2 to 26.5, 26.9, 26.10)', () => 
     for (const value of ['Acme Ltd', 'R1', 'i3', 'tok_valid']) assert.ok(!prompt.includes(value), value);
   });
 
+  test('ENG-776: a question\'s own calculation (days since a date) is worked out per object, filtered on and shown, never stored as the organisation\'s', async () => {
+    modelReplies.push({
+      outcome: 'plan',
+      plan: {
+        nodes: [{ objectType: 'invoice', filters: [{ property: 'status', op: 'eq', value: 'open' }, { property: 'age_days', op: 'gt', value: 30 }] }],
+        calculate: [{ name: 'age_days', label: 'Days since issued', node: 0, kind: 'days_since', from: 'issued_on' }],
+        select: [{ node: 0, property: 'invoice_id' }, { node: 0, property: 'age_days' }], sort: [{ property: 'issued_on', direction: 'asc' }],
+      },
+    });
+    const out = await gateway.call(compileQuestion, { body: { question: 'Which open invoices were issued more than a month ago, and how long ago?' } }, keyed(root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 600));
+    if (out.outcome !== 'answer') return;
+    const day = 86_400_000;
+    const expected = INVOICES.filter((i) => i.status === 'open' && (Date.now() - Date.parse(i.issued_on)) / day > 30).map((i) => i.id).sort();
+    const got = out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort();
+    assert.deepEqual(got, expected);
+    for (const o of out.result.page.objects) {
+      const issued = INVOICES.find((i) => i.id === o.values['invoice_id'])!.issued_on;
+      const age = Number(o.values['age_days']);
+      assert.ok(Math.abs(age - Math.floor((Date.now() - Date.parse(issued)) / day)) <= 1, `age of ${String(o.values['invoice_id'])}: ${age}`);
+    }
+    const plan = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query('select manifest from ontology.compiled_manifests where id = $1', [out.planId])).rows[0]);
+    const calculations = JSON.stringify(plan?.manifest ?? {});
+    assert.ok(calculations.includes('"origin":"question"'), 'the calculation is marked as the question\'s own');
+  });
+
   test('the model is never told what the reader cannot see', async () => {
     modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
     const out = await gateway.call(compileQuestion, { body: { question: 'What does each invoice amount to?' } }, keyed(viewer));

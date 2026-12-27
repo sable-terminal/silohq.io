@@ -1554,7 +1554,7 @@ declare
 begin
   return case p_role
     when 'Member' then v_member
-    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'data_silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration', 'developer.manage', 'developer.use'] || v_member
+    when 'Admin' then array['scope.manage', 'admin.delegate', 'member.invite', 'member.suspend', 'session.revoke', 'service_principal.manage', 'connection.grant', 'connection.manage', 'connection.credential.rotate', 'connection.reconnect', 'connector.verify', 'connector.heal_review', 'connector.enable_writes', 'connector.edit', 'agent.view', 'agent.enrol', 'agent.manage', 'automation.manage', 'app.manage', 'audit.read', 'estate.view', 'file.delete', 'file.manage', 'discovery.authorise', 'discovery.review', 'seat.allocate', 'silo.create', 'silo.import', 'silo.manage', 'data_silo.manage', 'stream.enable', 'stream.manage', 'scope.sharing.narrow', 'recognition.configure', 'ontology.propose', 'marking.manage', 'member.model_read', 'skill.approve', 'fde.requirement_administration', 'developer.manage', 'developer.use'] || v_member
     when 'Security reviewer' then array['audit.read', 'audit.export', 'lineage.read', 'lineage.view', 'fde.view']
     when 'Billing' then array['billing.manage', 'billing.view', 'tokens.purchase', 'seat.allocate', 'seat.release']
     when 'Physical operations' then array['actuation.approve']
@@ -3052,6 +3052,55 @@ create trigger invitations_frozen before update on iam.invitations
     'id', 'organisation_id', 'email', 'token_hash', 'role_id', 'scope_id', 'invited_by', 'created_at', 'expires_at');
 grant select, insert, update on iam.invitations to silo_app;
 grant select on iam.invitations to silo_report;
+
+-- Someone invited into a team is a Member of the whole organisation (decision 2026-12-27, ENG-777):
+-- they belong to their team, and the role they were invited with applies there, but what every
+-- member may do (Ask, Home, their own work) is theirs everywhere. A team admin may not grant
+-- organisation-wide, so this is given here, once, for the invitation just accepted, as given by
+-- whoever invited them. Answers the assignment, or null when they already hold Member so.
+create function iam.grant_member_on_joining(p_organisation_id uuid, p_membership_id uuid, p_invitation_id uuid) returns uuid
+language plpgsql
+security definer
+set search_path = pg_catalog
+as $$
+declare
+  v_role       uuid;
+  v_invited_by uuid;
+  v_invited_as uuid;
+  v_scope      uuid;
+  v_refusal    text;
+  v_id         uuid := platform.uuid_v7();
+begin
+  if nullif(current_setting('app.org_id', true), '')::uuid is distinct from p_organisation_id then
+    raise exception 'a joining member is granted in the organisation''s own context' using errcode = 'insufficient_privilege';
+  end if;
+  select i.invited_by, i.role_id, i.scope_id into v_invited_by, v_invited_as, v_scope
+    from iam.invitations i join iam.memberships m on m.organisation_id = i.organisation_id and m.id = i.accepted_membership_id
+   where i.organisation_id = p_organisation_id and i.id = p_invitation_id and i.accepted_membership_id = p_membership_id
+     and m.status = 'active';
+  if v_invited_by is null then
+    raise exception 'only the member who accepted the invitation joins by it' using errcode = 'insufficient_privilege';
+  end if;
+  -- The inviter must still be able to give what they invited with, where they invited to: an admin who has lost the
+  -- authority since leaves their invitations dead, as the delegation trigger would for the team role itself.
+  v_refusal := iam.check_grant(p_organisation_id, v_invited_by, v_invited_as, v_scope);
+  if v_refusal is not null then
+    raise exception '%', v_refusal using errcode = 'insufficient_privilege';
+  end if;
+  select id into v_role from iam.roles where organisation_id = p_organisation_id and name = 'Member' and system_role;
+  if exists (select 1 from iam.role_assignments
+              where organisation_id = p_organisation_id and membership_id = p_membership_id and role_id = v_role
+                and revoked_at is null
+                and num_nonnulls(on_scope_id, on_connection_id, on_silo_id, on_view_id, on_object_type_id, on_app_id) = 0) then
+    return null;
+  end if;
+  insert into iam.role_assignments (id, organisation_id, membership_id, role_id, granted_by)
+  values (v_id, p_organisation_id, p_membership_id, v_role, v_invited_by);
+  return v_id;
+end
+$$;
+revoke all on function iam.grant_member_on_joining(uuid, uuid, uuid) from public;
+grant execute on function iam.grant_member_on_joining(uuid, uuid, uuid) to silo_auth;
 
 -- ===========================================================================
 -- Key retirement guard. Replaced when connect.connection_credentials exists.
@@ -5167,6 +5216,49 @@ create trigger connection_grants_frozen before update on iam.connection_grants
 
 grant select, insert, update on iam.connection_grants to silo_app;
 grant select on iam.connection_grants to silo_report;
+
+-- Asking a super admin to give a connection to people beyond what the asker may grant (decision 2026-12-27, ENG-775):
+-- the maker of a connection says who should use it; a team admin grants their own team at once, and the whole
+-- organisation or another team waits here for a super admin's one click, which makes the grant as that super admin.
+create table iam.connection_access_requests (
+  id                    uuid primary key,
+  organisation_id       uuid not null references iam.organisations (id),
+  connection_id         uuid not null,
+  requested_by          uuid not null,
+  -- The team asked for, or null with whole_organisation for everyone in it (Members, Admins and super admins).
+  grantee_scope_id      uuid,
+  whole_organisation    boolean not null default false,
+  access                text not null default 'read' check (access in ('read', 'write')),
+  created_at            timestamptz not null default now(),
+  decided_by            uuid,
+  decided_at            timestamptz,
+  decision              text check (decision in ('approved', 'declined')),
+  unique (organisation_id, id),
+  foreign key (organisation_id, requested_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, decided_by) references iam.memberships (organisation_id, id),
+  foreign key (organisation_id, grantee_scope_id) references iam.scopes (organisation_id, id),
+  check (whole_organisation = (grantee_scope_id is null)),
+  check ((decided_at is null) = (decision is null) and (decided_at is null) = (decided_by is null))
+);
+comment on table iam.connection_access_requests is
+  'A request that a super admin give a connection to a team or the whole organisation (ENG-775).';
+-- One open request per connection and target.
+create unique index connection_access_requests_open on iam.connection_access_requests (
+  organisation_id, connection_id, coalesce(grantee_scope_id, '00000000-0000-0000-0000-000000000000'::uuid))
+  where decided_at is null;
+create index connection_access_requests_waiting on iam.connection_access_requests (organisation_id, created_at desc)
+  where decided_at is null;
+create index connection_access_requests_requested_by on iam.connection_access_requests (organisation_id, requested_by);
+create index connection_access_requests_decided_by on iam.connection_access_requests (organisation_id, decided_by)
+  where decided_by is not null;
+create index connection_access_requests_scope on iam.connection_access_requests (organisation_id, grantee_scope_id)
+  where grantee_scope_id is not null;
+select platform.enable_tenant_rls('iam.connection_access_requests');
+create trigger connection_access_requests_frozen before update on iam.connection_access_requests
+  for each row execute function platform.freeze_columns(
+    'id', 'organisation_id', 'connection_id', 'requested_by', 'grantee_scope_id', 'whole_organisation', 'access', 'created_at');
+grant select, insert, update on iam.connection_access_requests to silo_app;
+grant select on iam.connection_access_requests to silo_report;
 
 -- ===========================================================================
 -- iam.field_policies (ch 57.4): deny, mask or redact a source field or a property
@@ -14435,6 +14527,9 @@ create table workspace.notifications (
   -- ENG-763: a regulatory requirement of what the AI engineer builds waits on the compliance officer. Its foreign key is
   -- added after fde.fde_escalations exists.
   fde_escalation_id        uuid,
+  -- ENG-775: someone asked that a connection be given to a team or the whole organisation (super admins are told), and
+  -- what a super admin decided (the asker is told).
+  connection_access_request_id uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -14446,7 +14541,8 @@ create table workspace.notifications (
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
                                                          'compute_allowance_reached', 'data_silo_view_removed',
                                                          'data_silo_stream_paused', 'developer_budget_reached',
-                                                         'developer_budget_yours', 'standing_answer_used', 'compliance_review')),
+                                                         'developer_budget_yours', 'standing_answer_used', 'compliance_review',
+                                                         'connection_access_requested', 'connection_access_decided')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -14463,12 +14559,13 @@ create table workspace.notifications (
   foreign key (organisation_id, pipeline_update_id) references workspace.pipeline_updates (organisation_id, id),
   foreign key (organisation_id, pipeline_join_link_id) references workspace.pipeline_join_links (organisation_id, id),
   foreign key (organisation_id, standing_name_answer_id) references ontology.standing_name_answers (organisation_id, id),
+  foreign key (organisation_id, connection_access_request_id) references iam.connection_access_requests (organisation_id, id),
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
                       pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
                       data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id, standing_name_answer_id,
-                      fde_escalation_id) = 1),
+                      fde_escalation_id, connection_access_request_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -14502,6 +14599,8 @@ create table workspace.notifications (
            when 'developer_budget_yours' then developer_budget_warning_id is not null
            when 'standing_answer_used' then standing_name_answer_id is not null
            when 'compliance_review' then fde_escalation_id is not null
+           when 'connection_access_requested' then connection_access_request_id is not null
+           when 'connection_access_decided' then connection_access_request_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -14541,6 +14640,11 @@ create unique index notifications_once_use_case_question
 create unique index notifications_once_fde_escalation
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, fde_escalation_id)
   where fde_escalation_id is not null;
+create unique index notifications_once_connection_access_request
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, connection_access_request_id)
+  where connection_access_request_id is not null;
+create index notifications_connection_access_request on workspace.notifications (organisation_id, connection_access_request_id)
+  where connection_access_request_id is not null;
 create index notifications_support_message on workspace.notifications (organisation_id, support_ticket_message_id)
   where support_ticket_message_id is not null;
 create index notifications_support_ticket on workspace.notifications (organisation_id, support_ticket_id) where support_ticket_id is not null;

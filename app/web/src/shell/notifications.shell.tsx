@@ -79,6 +79,9 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'use_case_question': return { text: 'The AI engineer has a question for you about a use case', href: hrefWith('/studio/engineer/', { question: n.useCaseQuestionId }), icon: 'sparkle' };
     // ENG-763: a regulatory requirement waits on them as compliance officer: the AI engineer's page lists what waits on them.
     case 'compliance_review': return { text: 'A regulatory requirement of what the AI engineer builds waits for you, as compliance officer', href: hrefWith('/studio/engineer/', { review: n.fdeEscalationId }), icon: 'shield' };
+    // ENG-775: a connected system someone asked be given to more people waits for a super admin; and the asker is told the answer.
+    case 'connection_access_requested': return { text: 'Someone asked that a connected system be given to more people: it waits for you', href: '/governance/approvals/', icon: 'connect' };
+    case 'connection_access_decided': return { text: 'A super admin decided who may use a system you connected', href: '/governance/approvals/?view=asked', icon: 'connect' };
     // Background work (4 Dec 2026): it opens where the result is.
     // 8 Dec 2026: what finished, by the job's kind, whatever the notice's age.
     case 'job_finished': return { text: (n.jobKind == null ? undefined : FINISHED[n.jobKind]) ?? 'Something you asked Silo to work on has finished', href: hrefWith('/notifications/', { job: n.backgroundJobId }), icon: 'success' };

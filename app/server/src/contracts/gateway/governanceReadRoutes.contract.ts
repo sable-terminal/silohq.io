@@ -31,6 +31,28 @@ export const revokeConnectionGrant = definePublicRoute({
     call: (i) => ({ params: i.params }), reply: (o) => o,
   });
 
+/** ENG-775: ask a super admin to give a connection to a team or the whole organisation. */
+export const requestConnectionAccess = definePublicRoute({
+    name: 'requestConnectionAccess', method: 'POST', path: '/governance/connection-access-requests', session: 'complete',
+    decidedByService: 'policy lets the connection\'s owner, or connection.grant at its owning scope, ask',
+    body: g.requestConnectionAccess.body, response: g.requestConnectionAccess.response, status: g.requestConnectionAccess.status,
+    forwards: g.requestConnectionAccess, call: (i) => ({ body: i.body }), reply: (o) => o,
+  });
+
+export const listConnectionAccessRequests = definePublicRoute({
+    name: 'listConnectionAccessRequests', method: 'GET', path: '/governance/connection-access-requests', session: 'complete',
+    decidedByService: 'policy shows a super admin every request waiting, and anyone else their own',
+    query: g.listConnectionAccessRequests.query, response: g.listConnectionAccessRequests.response, forwards: g.listConnectionAccessRequests,
+    call: (i) => ({ query: i.query }), reply: (o) => o,
+  });
+
+export const decideConnectionAccess = definePublicRoute({
+    name: 'decideConnectionAccess', method: 'POST', path: '/governance/connection-access-requests/:requestId/decide', session: 'complete',
+    decidedByService: 'policy lets a super admin alone decide, and grants as them',
+    params: g.decideConnectionAccess.params, body: g.decideConnectionAccess.body, response: g.decideConnectionAccess.response,
+    forwards: g.decideConnectionAccess, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
+  });
+
 export const listMarkings = definePublicRoute({
     name: 'listMarkings', method: 'GET', path: '/governance/markings', session: 'complete',
     decidedByService: 'policy lists every marking to a marking.manage holder and narrows the list for others',
@@ -126,6 +148,9 @@ export const GOVERNANCE_READ_ROUTES = [getClearanceRule,
   listConnectionGrants,
   grantConnectionRoute,
   revokeConnectionGrant,
+  requestConnectionAccess,
+  listConnectionAccessRequests,
+  decideConnectionAccess,
   listMarkings,
   listResourceMarkings,
   listClearances,

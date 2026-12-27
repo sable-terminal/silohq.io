@@ -110,6 +110,22 @@ export const membershipRepo = {
     return rows.map((row) => (row as { id: string }).id);
   },
 
+  /** The organisation's active super admins by name, longest-standing first (ENG-780): who a refusal says can give it. */
+  async superAdminNames(db: Queryable, limit: number): Promise<string[]> {
+    return (await membershipRepo.superAdmins(db, limit)).map((a) => a.name).filter((name) => name.length > 0);
+  },
+
+  /** The organisation's active super admins, longest-standing first: who is told of a request only they decide (ENG-775). */
+  async superAdmins(db: Queryable, limit: number): Promise<{ membershipId: string; name: string }[]> {
+    const { rows } = await db.query(
+      `select m.id as "membershipId", btrim(p.first_name || ' ' || p.last_name) as name from iam.memberships m
+       join iam.member_profiles p on p.membership_id = m.id
+       where m.status = 'active' and iam.is_super_admin(m.organisation_id, m.id)
+         and not exists (select 1 from iam.test_members t where t.organisation_id = m.organisation_id and t.membership_id = m.id)
+       order by m.created_at limit $1`, [limit]);
+    return rows as { membershipId: string; name: string }[];
+  },
+
   /** Members with the scopes they sit in; within a scope's subtree when one is named. Never a browser run's test identity (ENG-628). */
   async listWithScopes(db: Queryable, filter: { withinScopeId?: string | undefined; membershipId?: string | undefined; limit: number })
     : Promise<MemberSummary[]> {

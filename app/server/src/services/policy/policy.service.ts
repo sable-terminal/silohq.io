@@ -200,8 +200,12 @@ export interface Policy {
   decideFor(subject: Subject, request: Omit<DecisionRequest, 'actor' | 'purposeSessionIds'>): Promise<Reason>;
   /** The live scopes where the resolved actor holds a scoped permission, by the same rule as decideFor (W7). */
   scopesFor(subject: Subject, permission: string): Promise<Scope[]>;
-  /** The catalogue permissions the resolved actor holds anywhere: with no scope named, as decideFor decides, or on some live scope. */
-  heldAnywhere(subject: Subject): Promise<Set<string>>;
+  /**
+   * The catalogue permissions the resolved actor holds anywhere (with no scope named, as decideFor decides, or on some
+   * live scope), and where (ENG-777): organisation-wide, or only in
+   * some teams, named (the highest of each branch), so a refusal can say "only in Engineering".
+   */
+  heldWhere(subject: Subject): Promise<Map<string, { organisationWide: boolean; scopes: string[] }>>;
   /** Steps 3 to 5, for a plan about to be built. */
   access(request: AccessRequest): Promise<AccessResult>;
   /** The markings on these resources, by resource id. */
@@ -471,12 +475,12 @@ export function createPolicy(deps: PolicyDeps): Policy {
         && (subject.owner === undefined || decide(subject.owner, permission, scope.path, undefined) === 'allowed')
         && (creators === undefined || creatorsAllow(creators, subject, scope.path)));
     },
-    async heldAnywhere(subject) {
+    async heldWhere(subject) {
       const { organisationId } = subject.actor;
       const context = { organisationId, ...(subject.actor.membershipId ? { membershipId: subject.actor.membershipId } : {}),
         ...(subject.actor.servicePrincipalId ? { servicePrincipalId: subject.actor.servicePrincipalId } : {}) };
       const scopes = await inTransaction(control, context, (db) => scopeRepo.list(db, false), { readOnly: true });
-      const held = new Set<string>();
+      const held = new Map<string, { organisationWide: boolean; scopes: string[] }>();
       const creators = await creatorsOf(subject);
       for (const [permission, category] of deps.catalogue) {
         if (subject.actor.servicePrincipalId !== undefined && category === 'authorising') continue;
@@ -484,7 +488,14 @@ export function createPolicy(deps: PolicyDeps): Policy {
         const at = (path: string | null): boolean => decide(subject.authority, permission, path, undefined) === 'allowed'
           && (subject.owner === undefined || decide(subject.owner, permission, path, undefined) === 'allowed')
           && (permission !== CONNECTION_CREATE || creatorsAllow(creators, subject, path));
-        if (at(null) || scopes.some((scope) => at(scope.path))) held.add(permission);
+        const there = scopes.filter((scope) => at(scope.path));
+        if (!at(null) && there.length === 0) continue;
+        const organisationWide = decide(subject.authority, permission, null, undefined, true) === 'allowed'
+          && (subject.owner === undefined || decide(subject.owner, permission, null, undefined, true) === 'allowed')
+          && (permission !== CONNECTION_CREATE || creatorsAllow(creators, subject, null));
+        const paths = new Set(there.map((scope) => scope.path));
+        const highest = there.filter((scope) => ![...paths].some((path) => path !== scope.path && within(path, scope.path)));
+        held.set(permission, { organisationWide, scopes: organisationWide ? [] : highest.map((scope) => scope.name) });
       }
       return held;
     },

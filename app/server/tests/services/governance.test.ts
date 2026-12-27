@@ -8,10 +8,11 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
 import { createRole, createScope, createScopeType, grantRole, reinstateMember, removeMember, renameOrganisation, suspendMember } from '../../src/contracts/policy/admin.contract.ts';
-import { authorise, declassificationDecision, resolveAccess } from '../../src/contracts/policy/decision.contract.ts';
+import { authorise, declassificationDecision, listMyPermissions, resolveAccess } from '../../src/contracts/policy/decision.contract.ts';
 import {
   applyMarking, approvePurposeDefinition, approvePurposeSession, createFieldPolicy, createMarking, createPurposeDefinition, createServicePrincipal, declarePurpose,
   endPurposeSession, approveClearance, getClearanceRule, setClearanceRule, grantClearance, grantConnection, grantPrincipalRole, grantPurposeEligibility, listConnectionGrants, listPurposeEligibility, listMarkings,
+  decideConnectionAccess, listConnectionAccessRequests, requestConnectionAccess,
   revokeClearance, revokeConnectionGrant, revokeServicePrincipal, setPurposeDefinitionStatus,
 } from '../../src/contracts/policy/governance.contract.ts';
 import type { CallInput } from '../../src/contracts/endpoint.contract.ts';
@@ -118,6 +119,54 @@ describe('connection grants (spec 57.3, 56.7 rule 6, 56.8)', () => {
     const listed = await cell.call(listConnectionGrants, { query: { connectionId: connections['crm']! } }, olly);
     assert.ok(listed.grants.every((g) => g.revokedAt === null));
     await assert.rejects(cell.call(listConnectionGrants, { query: { connectionId: connections['crm']! } }, sam), { code: 'policy.not_permitted' });
+  });
+});
+
+describe('asking a super admin to give a connection to more people (ENG-775)', () => {
+  test('the owner asks for everyone; a super admin gives it with one click, to read, as them; the asker sees it decided', async () => {
+    const wiki = await connection('Wiki', olly, scopes['engineering']!);
+    const asked = await cell.call(requestConnectionAccess, { body: { connectionId: wiki, scopeId: null } }, olly);
+    assert.deepEqual([asked.request.wholeOrganisation, asked.request.granteeScopeId, asked.request.decidedAt], [true, null, null]);
+    assert.ok(asked.superAdmins.length >= 1, 'who decides is named');
+    assert.equal((await cell.call(requestConnectionAccess, { body: { connectionId: wiki, scopeId: null } }, olly)).request.id, asked.request.id, 'asking again returns it');
+    await assert.rejects(cell.call(requestConnectionAccess, { body: { connectionId: wiki, scopeId: null } }, sam), { code: 'connection_access.not_yours' });
+    assert.ok((await cell.call(listConnectionAccessRequests, { query: {} }, root)).requests.some((r) => r.id === asked.request.id), 'a super admin sees it waiting');
+    assert.deepEqual((await cell.call(listConnectionAccessRequests, { query: {} }, sam)).requests, [], 'anyone else, only their own');
+    await assert.rejects(cell.call(decideConnectionAccess, { params: { requestId: asked.request.id }, body: { decision: 'approved' } }, eve),
+      { code: 'connection_access.super_admin_only' });
+    assert.equal(await accessTo(sam, wiki), 'none');
+    const decided = await cell.call(decideConnectionAccess, { params: { requestId: asked.request.id }, body: { decision: 'approved' } }, root);
+    assert.deepEqual([decided.decision, decided.decidedBy], ['approved', root.membershipId]);
+    assert.equal(await accessTo(sam, wiki), 'read', 'everyone in the organisation, Members included');
+    assert.equal(await accessTo(eve, wiki), 'read', 'Admins too');
+    assert.equal(await accessTo(ann, wiki), 'read', 'and super admins');
+    assert.equal((await cell.call(decideConnectionAccess, { params: { requestId: asked.request.id }, body: { decision: 'declined' } }, ann)).decision, 'approved',
+      'deciding again changes nothing');
+    const mine = (await cell.call(listConnectionAccessRequests, { query: { mine: 'true' } }, olly)).requests;
+    assert.equal(mine.find((r) => r.id === asked.request.id)?.decision, 'approved');
+    assert.ok((await cell.events('connection_access_requested')).some((e) => e.resource?.id === wiki));
+    assert.ok((await cell.events('connection_access_decided')).some((e) => e.resource?.id === wiki && e.detail['decision'] === 'approved'));
+  });
+
+  test('declined, nothing is given; a super admin asking gives it at once', async () => {
+    const notes = await connection('Notes', olly, scopes['engineering']!);
+    const asked = await cell.call(requestConnectionAccess, { body: { connectionId: notes, scopeId: scopes['sales']! } }, olly);
+    await cell.call(decideConnectionAccess, { params: { requestId: asked.request.id }, body: { decision: 'declined' } }, ann);
+    assert.equal(await accessTo(sam, notes), 'none');
+    const given = await cell.call(requestConnectionAccess, { body: { connectionId: notes, scopeId: scopes['sales']! } }, root);
+    assert.equal(given.request.decision, 'approved');
+    assert.equal(await accessTo(sam, notes), 'read');
+  });
+
+  test('a person\'s permissions say where they hold each, and who can give more (ENG-777, ENG-780)', async () => {
+    const held = await cell.call(listMyPermissions, {}, eve);
+    const invite = held.permissions.find((p) => p.id === 'member.invite')!;
+    assert.deepEqual([invite.held, invite.organisationWide, invite.heldIn], [true, false, ['engineering']]);
+    const blocks = held.permissions.find((p) => p.id === 'block.use')!;
+    assert.deepEqual([blocks.held, blocks.organisationWide], [true, true], 'a Member everywhere');
+    assert.equal(held.superAdmin, false);
+    assert.ok(held.superAdmins.length >= 2);
+    assert.equal((await cell.call(listMyPermissions, {}, root)).superAdmin, true);
   });
 });
 
@@ -308,7 +357,7 @@ describe('field policies (spec 57.4)', () => {
     const forOlly = await access(olly, { fields });
     assert.deepEqual(forOlly.fields.map((f) => f.effect), ['redact', 'mask', 'allow']);
     const forEve = await access(eve, { fields });
-    assert.deepEqual(forEve.fields.map((f) => f.effect), ['redact', 'allow', 'allow'], 'eve holds Admin, not Member');
+    assert.deepEqual(forEve.fields.map((f) => f.effect), ['redact', 'mask', 'allow'], 'eve, Admin in Engineering, is a Member everywhere (ENG-777)');
     await assert.rejects(cell.call(createFieldPolicy, { body: { target: { connectionId: plain, fieldPath: 'x' }, effect: 'deny', appliesTo: {} } }, max),
       { code: 'policy.not_permitted' });
   });

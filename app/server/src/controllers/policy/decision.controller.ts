@@ -3,9 +3,9 @@
 import type { authorise, declassificationDecision, listHeldPermissions, listMyPermissions, listPermittedScopes, readMarkingBanner, resolveAccess } from '../../contracts/policy/decision.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
-import { permissionRepo, scopeMembershipRepo } from '../../repos/iam/index.repo.ts';
+import { membershipRepo, permissionRepo, scopeMembershipRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
-import { actorOf, AUDITED_DENIALS, recordCeilingRefusal, recordDenial, type AdminDeps } from '../../services/policy/deps.service.ts';
+import { actorOf, AUDITED_DENIALS, contextOf, recordCeilingRefusal, recordDenial, type AdminDeps } from '../../services/policy/deps.service.ts';
 import * as governance from '../../services/policy/governance.service.ts';
 
 /** Callers that may ask a decision for a member who is not present: actions, for a webhook's owner (DM6, D-37). */
@@ -73,9 +73,21 @@ export function decisionController(deps: AdminDeps): {
     listMyPermissions: {
       async handle(_input, ctx) {
         const resolved = await deps.policy.resolve(actorOf(ctx));
-        const held = resolved.reason === 'allowed' ? await deps.policy.heldAnywhere(resolved.subject) : new Set<string>();
+        const held = resolved.reason === 'allowed' ? await deps.policy.heldWhere(resolved.subject) : new Map<string, { organisationWide: boolean; scopes: string[] }>();
         const described = await inTransaction(deps.databases.pool('control'), {}, (db) => permissionRepo.listDescribed(db), { readOnly: true });
-        return { permissions: described.map((p) => ({ id: p.id, description: p.description, held: held.has(p.id), inCustomRoles: p.inCustomRoles })) };
+        const admins = resolved.reason !== 'allowed' ? [] : await inTransaction(deps.databases.pool('control'), contextOf(resolved.subject.actor),
+          (db) => membershipRepo.superAdmins(db, 50), { readOnly: true });
+        const superAdmins = admins.map((a) => a.name).filter((name) => name.length > 0).slice(0, 5);
+        const superAdmin = ctx.request.membershipId !== undefined && admins.some((a) => a.membershipId === ctx.request.membershipId);
+        return {
+          permissions: described.map((p) => {
+            const where = held.get(p.id);
+            return { id: p.id, description: p.description, held: where !== undefined, inCustomRoles: p.inCustomRoles,
+              organisationWide: where?.organisationWide === true, heldIn: where?.scopes ?? [] };
+          }),
+          superAdmins,
+          superAdmin,
+        };
       },
     },
     listPermittedScopes: {

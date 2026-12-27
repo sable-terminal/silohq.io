@@ -614,6 +614,17 @@ export async function boundParameters(deps: CompileDeps, ctx: HandlerContext, pl
   return JSON.parse(Buffer.from(opened.items[0]!, 'base64').toString('utf8')) as PlanParameters;
 }
 
+/** ENG-776: a binding's values, opened only for the member who bound them (their own question's values). */
+export async function openOwnValues(deps: CompileDeps, ctx: HandlerContext, planId: string, bindingId: string): Promise<{ parameters: PlanParameters }> {
+  const row = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => planBindingRepo.findById(db, bindingId), { readOnly: true });
+  if (row === undefined || ctx.request.membershipId === undefined || row.createdByMembershipId !== ctx.request.membershipId) {
+    throw new AppError('not_found', 'there are no values of yours bound to that plan', { code: 'compile.binding_unknown' });
+  }
+  const opened = await boundParameters(deps, ctx, planId, bindingId);
+  if ('code' in opened && 'reason' in opened) throw new AppError('validation', String(opened.reason), { code: String(opened.code) });
+  return { parameters: opened as PlanParameters };
+}
+
 export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, input: QuestionInput): Promise<CompileOutcome> {
   // How hard to work on it, as the person set it: low keeps to the fast model (a correction goes back to it, and nothing is
   // escalated); medium and high send corrections and escalations to the strongest.
@@ -660,7 +671,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     remedy: 'turn a connection\'s records into object types, then approve and apply them (Ontology, Proposals)',
   } : access.types.size === 0 ? {
     code: 'compile.nothing_visible', reason: 'no object type is available to you to ask about',
-    remedy: 'the object types come from connections you have not been given: ask an administrator for access to them',
+    remedy: 'the object types come from connected systems you have not been given: whoever connected them, or a super admin, can give you access',
   } : undefined;
   if (empty !== undefined && input.replies !== true) return refused(empty);
   // D393: the asker's pipelines the model may name, where the agent (if any) may run them; a name that looks like a record value is left out.
@@ -1228,6 +1239,8 @@ export async function suggestFirstQuestions(deps: CompileDeps, ctx: HandlerConte
       const titles = ran?.outcome === 'answer' ? ran.result.columns.find((c) => c.apiName === who.apiName)?.references?.titles ?? {} : {};
       const names = ran?.outcome === 'answer'
         ? ran.result.page.groups.map((g) => g.key[who.apiName]).filter((v): v is string => typeof v === 'string' && v.trim() !== '')
+          // ENG-776: an identifier whose record's title could not be read ("ACC-328") names nothing a person asks about.
+          .filter((v) => titles[v] !== undefined || !/(_id|_code|_ref|Id)$/.test(who.apiName))
           .map((v) => (titles[v] ?? v).trim()).filter((v) => v.length <= 60 && !v.includes(' / '))
         : [];
       if (names[0] !== undefined) fromData.push({ text: spent ? `How much has been spent at ${names[0]}?` : `What is the total ${total} for ${names[0]}?`, objectTypeId: t.id, basis: 'from_data', ...why(t) });

@@ -228,7 +228,9 @@ export const listScanFindings = defineContract({
   service: 'recognition', name: 'listScanFindings', method: 'GET', path: '/v1/recognition/scan/findings', callers: CALLERS,
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ limit: z.coerce.number().int().min(1).max(100).default(20) }),
-  response: z.object({ findings: z.array(scanFindingView), withheld: z.int() }),
+  response: z.object({ findings: z.array(scanFindingView), withheld: z.int(),
+    /** ENG-778: the checks switched on across the organisation; none on means an empty list is not an all-clear. */
+    checksOn: z.int() }),
 });
 
 export const listFindings = defineContract({

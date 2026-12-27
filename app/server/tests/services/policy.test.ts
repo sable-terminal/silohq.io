@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto';
 import { after, before, describe, test } from 'node:test';
 import type pg from 'pg';
 import { loadConfig, type Config } from '../../src/config/index.config.ts';
-import { acceptInvitation, createInvitation, listInvitations, resendInvitation, revokeInvitation } from '../../src/contracts/auth/invitation.contract.ts';
+import { acceptInvitation, createInvitation, listInvitations, readInvitation, resendInvitation, revokeInvitation } from '../../src/contracts/auth/invitation.contract.ts';
 import { login } from '../../src/contracts/auth/session.contract.ts';
 import { authorise } from '../../src/contracts/policy/decision.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
@@ -195,6 +195,10 @@ describe('invitations and decisions (spec 55.6, 56.7, 57)', () => {
   test('the admin administers their subtree and nothing outside it', async () => {
     assert.deepEqual(await may(admin, 'member.invite', 'platform'), { decision: 'allow', reason: 'allowed' });
     assert.deepEqual(await may(admin, 'member.invite', 'sales'), { decision: 'deny', reason: 'not_granted' });
+    // ENG-777: a Member everywhere, Admin in their team, where they may propose model changes for what they connect.
+    assert.equal((await may(admin, 'block.use')).decision, 'allow');
+    assert.equal((await may(admin, 'ontology.propose', 'engineering')).decision, 'allow');
+    assert.equal((await may(admin, 'ontology.propose', 'sales')).decision, 'deny');
     assert.equal((await may(admin, 'clearance.grant')).decision, 'deny');
     await assert.rejects(invite(admin, 'sam@acme.example', 'Member', 'sales'), { category: 'forbidden', code: 'auth.not_permitted' });
     await assert.rejects(invite(admin, 'sam@acme.example', 'Billing', 'platform'), { category: 'forbidden', code: 'auth.grant_refused' });
@@ -205,11 +209,23 @@ describe('invitations and decisions (spec 55.6, 56.7, 57)', () => {
   test('the admin invites a member for Platform, who may query but not invite', async () => {
     await invite(admin, 'max@acme.example', 'Member', 'platform');
     await assert.rejects(invite(admin, 'max@acme.example', 'Member', 'platform'), { code: 'invitation.already_open' });
+    // ENG-781: its page says what it is, read with its token alone.
+    const token = invitations.findLast((i) => i.email === 'max@acme.example')!.token;
+    const about = await gateway.call(readInvitation, { body: { organisationSlug: 'acme', token } });
+    assert.deepEqual([about.role, about.team, about.email, about.existingAccount, about.invitedBy], ['Member', 'platform', 'max@acme.example', false, 'Eve Engineer']);
+    assert.ok(about.organisationName.length > 0);
+    await assert.rejects(gateway.call(readInvitation, { body: { organisationSlug: 'acme', token: `silo_inv_${'A'.repeat(43)}` } }), { code: 'auth.invitation_invalid' });
     member = await accept('max@acme.example');
+    await assert.rejects(gateway.call(readInvitation, { body: { organisationSlug: 'acme', token } }), { code: 'auth.invitation_invalid' }, 'used, it says nothing');
     assert.equal((await may(member, 'query.compile')).decision, 'allow');
     assert.equal((await may(member, 'query.compile', 'platform')).decision, 'allow');
-    assert.equal((await may(member, 'query.compile', 'sales')).decision, 'deny');
+    // ENG-777: invited into a team, a Member of the whole organisation: what every member may do is theirs everywhere.
+    assert.equal((await may(member, 'query.compile', 'sales')).decision, 'allow');
+    assert.equal((await may(member, 'block.use')).decision, 'allow');
     assert.equal((await may(member, 'member.invite', 'platform')).decision, 'deny');
+    const held = await inTx(app, { orgId: org }, async () => (await app.query(
+      `select role_id, on_scope_id, granted_by from iam.role_assignments where membership_id = $1 and revoked_at is null`, [member.membershipId])).rows);
+    assert.deepEqual(held, [{ role_id: roles['Member'], on_scope_id: null, granted_by: admin.membershipId }], 'Member once, organisation-wide, as given by its inviter');
     await assert.rejects(invite(member, 'zoe@acme.example', 'Member', 'platform'), { code: 'auth.not_permitted' });
   });
 

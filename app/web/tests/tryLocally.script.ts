@@ -30,11 +30,12 @@
 // claude-opus-5-5. Embeddings stay with Vertex AI's Gemini routes or the stand-in.
 //
 // Not here: a language model for Ask unless a Vertex project is named (without one, Ask and typed
-// questions are refused, as in a cell with none configured), and billing and the Warehouse's own services: their pages say they could
-// not load. Import Siloes load into a stand-in warehouse kept on disk (D400).
+// questions are refused, as in a cell with none configured), and the Warehouse's own services: their pages say they could
+// not load. Import Siloes load into a stand-in warehouse kept on disk (D400). Billing runs against a stand-in payment
+// provider (ENG-782): its checkout is a page here whose Pay button does what the provider would (the subscription, or a
+// pilot's paid invoice, told to Silo by a signed webhook), so a sign-up opens once paid; no card is taken.
 // The audit log, lineage, undo, live state, discovery, the AI FDE, exit exports, residency and
-// rendering run as in a cell. Without billing, a
-// sign-up's checkout or pilot does not start; an Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
+// rendering run as in a cell. An Enterprise enquiry is received. Siloes start switched off, as for any organisation; an admin switches them on. It needs the local stack running
 // (`npm run db:up` and `npm run infra:up` in app/server).
 
 import { execFile, spawnSync } from 'node:child_process';
@@ -47,6 +48,9 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { saveObjectSet } from '../../server/src/contracts/ontology/objectSet.contract.ts';
 import { createAdminPortalService } from '../../server/src/routes/admin-portal/index.route.ts';
+import { createBillingService } from '../../server/src/routes/billing/index.route.ts';
+import { FAKE_API_KEY, FAKE_WEBHOOK_SECRET, startFakePayments } from '../../server/tests/services/fakePayments.helper.ts';
+import { CELL_ID } from '../../server/tests/db/fixtures.helper.ts';
 import { service as approvalsService } from '../../server/src/routes/approvals/index.route.ts';
 import { createAskService } from '../../server/src/routes/ask/index.route.ts';
 import { service as conformanceService } from '../../server/src/routes/conformance/index.route.ts';
@@ -204,11 +208,23 @@ if (vertexProject !== undefined) {
   metadataHost = `127.0.0.1:${(metadata.address() as { port: number }).port}`;
   metadata.unref();
 }
+// ENG-783: what each model costs, in pounds per million tokens (list prices at about $1.25 to the pound), so every call's
+// cost is recorded (platform.model_calls.provider_cost) and a run's spend can be added up.
+const PRICES: Record<string, { inputPerMillion: string; outputPerMillion: string; cacheReadPerMillion?: string; cacheWritePerMillion?: string }> = {
+  'gemini-2.5-flash': { inputPerMillion: '0.24', outputPerMillion: '2.00' },
+  'gemini-2.5-pro': { inputPerMillion: '1.00', outputPerMillion: '8.00' },
+  'gemini-embedding-001': { inputPerMillion: '0.12', outputPerMillion: '0' },
+  'claude-sonnet-5-5': { inputPerMillion: '1.60', outputPerMillion: '8.00', cacheReadPerMillion: '0.08', cacheWritePerMillion: '2.00' },
+  'claude-opus-5-5': { inputPerMillion: '3.20', outputPerMillion: '16.00', cacheReadPerMillion: '0.16', cacheWritePerMillion: '4.00' },
+};
+const priced = (model: string) => (PRICES[model] === undefined ? {} : { pricing: PRICES[model] });
 // The connector builder's model, and (the UI walkthrough) Ask's: questions compiled by the same model, so Ask can be used here too.
-const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number) => ({
+// ENG-776: questions worked out in steps on Gemini 2.5 Pro, as the UK cell does (SILO_TRY_VERTEX_ADVANCED_MODEL); the rest on Flash.
+const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number, model = process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash') => ({
   role, provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
-  model: process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash', zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens,
+  model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, ...priced(model),
 });
+const vertexAdvancedModel = process.env['SILO_TRY_VERTEX_ADVANCED_MODEL'] ?? 'gemini-2.5-pro';
 const claudeKeyFile = process.env['SILO_TRY_CLAUDE_KEY_FILE'];
 const claudeOnVertex = process.env['SILO_TRY_CLAUDE_VERTEX'] === '1' && vertexProject !== undefined;
 const claudeModel = process.env['SILO_TRY_CLAUDE_MODEL'] ?? 'claude-opus-5-5';
@@ -219,11 +235,11 @@ const claudeRegion = process.env['SILO_TRY_CLAUDE_REGION'] ?? 'europe-west1';
 if (claudeKeyFile !== undefined && !existsSync(claudeKeyFile)) throw new Error(`SILO_TRY_CLAUDE_KEY_FILE: there is no file at ${claudeKeyFile}`);
 const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, effort: string, model = claudeModel) => (claudeOnVertex ? {
   role, provider: 'vertex_claude', endpoint: `https://${claudeRegion}-aiplatform.googleapis.com`, project: vertexProject, region: claudeRegion,
-  model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort,
+  model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort, ...priced(model),
 } : {
   // Anthropic's own API on a personal key keeps what it is sent for a time: a route for this machine only (refused in production).
   role, provider: 'anthropic', endpoint: 'https://api.anthropic.com', region: 'global', model, zeroRetention: false, localTesting: true,
-  auth: { kind: 'api_key_file', file: claudeKeyFile }, timeoutMs, maxOutputTokens, effort,
+  auth: { kind: 'api_key_file', file: claudeKeyFile }, timeoutMs, maxOutputTokens, effort, ...priced(model),
 });
 const useClaude = claudeKeyFile !== undefined || claudeOnVertex;
 /**
@@ -237,7 +253,7 @@ const tryFde = process.env['SILO_TRY_FDE'] === '1';
 const embeddingRoute = vertexProject === undefined ? [] : [{
   role: 'embedding', provider: 'vertex_ai', endpoint: `https://${vertexRegion}-aiplatform.googleapis.com`, project: vertexProject, region: vertexRegion,
   model: process.env['SILO_TRY_EMBEDDING_MODEL'] ?? 'gemini-embedding-001', zeroRetention: true, auth: { kind: 'workload_identity' },
-  timeoutMs: 60_000, dimensions: 1536, embedBatch: 1,
+  timeoutMs: 60_000, dimensions: 1536, embedBatch: 1, ...priced(process.env['SILO_TRY_EMBEDDING_MODEL'] ?? 'gemini-embedding-001'),
 }];
 // D404: no Claude and no cloud: a model on this machine (an OpenAI-compatible server, such as Ollama at
 // http://127.0.0.1:11434) for every role a model plays: SILO_TRY_SELF_HOSTED_URL, SILO_TRY_SELF_HOSTED_MODEL (default
@@ -258,7 +274,7 @@ const builderModel = selfHostedUrl !== undefined ? [
   { ...claudeRoute('document_extraction', 180_000, 16_000, 'low', claudeFastModel), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
   ...(tryFde ? [claudeRoute('fde', 290_000, 32_000, 'high')] : []),
 ] : vertexProject === undefined ? [] : [
-  vertexRoute('connector_generation', 240_000, 65_535), vertexRoute('compile', 120_000, 16_384), vertexRoute('compile_advanced', 120_000, 16_384),
+  vertexRoute('connector_generation', 240_000, 65_535), vertexRoute('compile', 120_000, 16_384), vertexRoute('compile_advanced', 180_000, 32_768, vertexAdvancedModel),
   // D381: values read from records' text (an amount in a receipt email), sent as plain text.
   { ...vertexRoute('document_extraction', 120_000, 16_384), documentMediaTypes: ['text/plain', 'application/pdf', 'image/png', 'image/jpeg'] },
 ];
@@ -283,6 +299,41 @@ else await buildExport();
 console.log(reuse ? 'Starting Silo with your saved data…' : setAsideAt !== undefined
   ? `Starting a fresh Silo. Your saved data is set aside, not deleted (${path.relative(process.cwd(), aside(setAsideAt).folder)}): \`npm run try -- --restore\` brings it back.`
   : 'Starting Silo for the first time…');
+// ENG-782: the stand-in payment provider, its customers, subscriptions and invoices kept beside the rest; paying on its page
+// tells Silo as the provider would, by a signed webhook to the gateway.
+mkdirSync(kept, { recursive: true });
+const payments = await startFakePayments({
+  port: portBase + 950, state: path.join(kept, 'payments.json'),
+  hosted: {
+    async deliver(payload, signature) {
+      const answer = await fetch(`http://127.0.0.1:${port}/api/v1/hooks/payments`, {
+        method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': signature }, body: payload,
+      });
+      if (!answer.ok) throw new Error(`Silo did not take the payment's notice (${answer.status})`);
+    },
+  },
+});
+// ENG-783: the Silo Agent's endpoint, so a database on this machine is reached as a customer's is, through a real agent
+// (agent/, built and enrolled into a pool with a token its page issues). Its CA and server certificate are made once and
+// kept, so an agent enrolled stays enrolled; agent-endpoint.json says where it is and what to trust.
+const agentDir = path.join(kept, 'agent-endpoint');
+mkdirSync(agentDir, { recursive: true });
+const agentServerName = `agent.${CELL_ID}.silohq.io`;
+const agentKeys = path.join(agentDir, 'keys.json');
+if (!existsSync(agentKeys)) {
+  // Loaded by its path: its Node web crypto types are the server's, not this project's DOM ones.
+  const helper = await import(String(new URL('../../server/tests/services/agent.helper.ts', import.meta.url))) as {
+    testAgentCa(): Promise<{ certificatePem: string; keyPem: string }>; testEndpointTls(hostname: string): Promise<{ cert: string; key: string }>;
+  };
+  const ca = await helper.testAgentCa();
+  const tls = await helper.testEndpointTls(agentServerName);
+  writeFileSync(agentKeys, JSON.stringify({ ca, tls }), { mode: 0o600 });
+}
+const { ca: agentCa, tls: agentTls } = JSON.parse(readFileSync(agentKeys, 'utf8')) as { ca: { certificatePem: string; keyPem: string }; tls: { cert: string; key: string } };
+writeFileSync(path.join(agentDir, 'ca.pem'), agentCa.certificatePem);
+writeFileSync(path.join(agentDir, 'endpoint.pem'), agentTls.cert);
+const agentPort = portBase + 960;
+writeFileSync(path.join(kept, 'agent-endpoint.json'), JSON.stringify({ port: agentPort, serverName: agentServerName, certFile: path.join(agentDir, 'endpoint.pem') }));
 const r = await startRecognitionCell([
   { definition: compileService, name: 'compile' },
   // Findings, Lenses and detectors (spec 38), against the cell's stand-in model.
@@ -367,6 +418,15 @@ const r = await startRecognitionCell([
 ], {
   extraRoutes: [...builderModel, ...embeddingRoute],
   portBase,
+  connectRuntimeEnv: {
+    AGENT_ENDPOINT_PORT: String(agentPort), AGENT_ENDPOINT_HOST: agentServerName, AGENT_ENDPOINT_TLS_CERT_FILE: path.join(agentDir, 'endpoint.pem'),
+    AGENT_ENDPOINT_TLS_KEY: agentTls.key, AGENT_CA_CERT_FILE: path.join(agentDir, 'ca.pem'), AGENT_CA_KEY: agentCa.keyPem,
+  },
+  // Billing before auth, so a completed sign-up starts its checkout or pilot (ENG-782).
+  early: [{
+    definition: createBillingService({ sweep: false }), name: 'billing', login: 'test_billing',
+    extra: { PAYMENTS_API_URL: payments.url, PAYMENTS_API_KEY: FAKE_API_KEY, PAYMENTS_WEBHOOK_SECRET: FAKE_WEBHOOK_SECRET, PAYMENTS_VAT_TAX_RATE: 'txr_localVAT' },
+  }],
   // ENG-760: no email leaves the local Silo, so each link Silo would have emailed (a sign-up's, an invitation's, a password
   // reset's) is shown here and kept in tryData.local/<port>/emails.txt, to open in the browser as the email's link.
   onEmailed: (email) => {

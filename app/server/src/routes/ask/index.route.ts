@@ -4,7 +4,7 @@
 
 import { listAskThreadShares, listSharedAskThreads, readSharedAskThread, revokeAskThreadShare, runSharedAskTurn, shareAskThread } from '../../contracts/ask/share.contract.ts';
 import { keepAskTurnChange,
-  archiveThread, askQuestion, createThread, getThread, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, recomputeTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
+  archiveThread, askQuestion, createThread, getThread, readTurnValues, listThreads, renameThread, readAskProgress, readAskWebPolicy, rerunTurn, recomputeTurn, draftTurnTable, listTurnBehind, setAskWebPolicy, setAskWebScopePolicy, widenThreadScope,
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
 import { askChecksJob, askTurnJob } from '../../services/ask/ask.service.ts';
@@ -50,7 +50,7 @@ export function createAskService(options: {
       const c = askController(askDeps);
       return {
         routes: [
-          route(createThread, c.createThread), route(listThreads, c.listThreads), route(getThread, c.getThread),
+          route(createThread, c.createThread), route(listThreads, c.listThreads), route(getThread, c.getThread), route(readTurnValues, c.readTurnValues),
           route(renameThread, c.renameThread), route(archiveThread, c.archiveThread), route(widenThreadScope, c.widenThreadScope),
           route(shareAskThread, c.shareAskThread), route(listAskThreadShares, c.listAskThreadShares), route(revokeAskThreadShare, c.revokeAskThreadShare),
           route(listSharedAskThreads, c.listSharedAskThreads), route(readSharedAskThread, c.readSharedAskThread), route(runSharedAskTurn, c.runSharedAskTurn),

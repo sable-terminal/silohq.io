@@ -19,6 +19,7 @@ import { placeOf, trailOf } from '../navigation/places.navigation.ts';
 import { AskLauncher } from './ask.shell.tsx';
 import { Banners } from './banners.shell.tsx';
 import { useWorkspace, WorkspaceProvider } from './context.shell.tsx';
+import { PageGate } from './pageGate.shell.tsx';
 import { PaymentGate } from './paymentGate.shell.tsx';
 import { Header } from './header.shell.tsx';
 import { rememberPlace, SearchPalette } from './search.shell.tsx';
@@ -102,7 +103,7 @@ function Frame({ children }: { children: ReactNode }) {
       <div className={styles.frame}>
         <main id="main" className={styles.main} tabIndex={-1}>
           <div className={styles.content}>
-            <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+            <Boundary what="This page" resetKey={pathname}><PageGate>{children}</PageGate></Boundary>
           </div>
         </main>
         <SearchPalette />
@@ -127,7 +128,7 @@ function Frame({ children }: { children: ReactNode }) {
             <AreaTabs />
             {/* The page takes what the area's tabs leave, so a page the window's height never scrolls by the tabs' height. */}
             <div className={styles.content}>
-              <Boundary what="This page" resetKey={pathname}>{children}</Boundary>
+              <Boundary what="This page" resetKey={pathname}><PageGate>{children}</PageGate></Boundary>
             </div>
           </main>
           <Boundary what="The page beside">

@@ -14,6 +14,8 @@ export const CONNECT_EVENTS = [
   // spec 14.10
   'connector_created', 'connector_manifest_versioned', 'manifest_expression_rejected', 'connection_created', 'connection_granted',
   'connection_grant_revoked', 'connection_ownership_transferred', 'policy_authority_delegated', 'policy_authority_revoked',
+  // ENG-775: a connection asked for a team or the whole organisation beyond what the asker grants, and a super admin's decision.
+  'connection_access_requested', 'connection_access_decided',
   // spec 44.8: every change of a connection's policy authority mode, from and to.
   'policy_authority_changed',
   // D375: whether types drafted from a system need a second reviewer, from and to.

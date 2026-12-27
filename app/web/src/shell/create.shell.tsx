@@ -1,8 +1,8 @@
 'use client';
 
 // The + menu: everything a person can make, grouped by what they are doing. Each item opens the
-// place it is made in with its form open. An item the person may not make is shown disabled with
-// the permission it needs.
+// place it is made in with its form open. An item the person may not make is not listed (ENG-780);
+// one paused for a cell move is shown disabled with why.
 
 import Link from 'next/link';
 import { Button } from '../components/button.component.tsx';
@@ -23,7 +23,8 @@ export function CreateMenu() {
       renderTrigger={(props) => <Button {...props} variant="primary" icon="plus" aria-label="New"><span className={styles.newText}>New</span></Button>}>
       {(close) => (
         <div className={styles.grid}>
-          {CREATE.map((group) => (
+          {CREATE.map((group) => ({ ...group, items: group.items.filter((item) => blockedOf(item.route)?.reason !== 'permission') }))
+            .filter((group) => group.items.length > 0).map((group) => (
             <section key={group.label} className={styles.group} aria-labelledby={`create-${group.label}`}>
               <h2 id={`create-${group.label}`} className={styles.groupTitle}>{group.label}</h2>
               <ul className={styles.items}>

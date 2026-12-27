@@ -31,6 +31,26 @@ type AskRefusal = Extract<CompileOutcome, { outcome: 'refusal' }>['reason'];
 type RunRefusal = Extract<RunOutcomeView, { outcome: 'refused' }>['reason'];
 
 /** A compile refusal in Ask's closed set (spec 36.8: no_plan, bound_exceeded, capability_missing, unsupported, daily_limit). */
+
+/**
+ * ENG-776: what a refused question says to do, where compile named no remedy: every refusal says why (the walk's "could
+ * not turn that into a question" said nothing more). Compile's reasons are plain words but for a few written for whoever
+ * reads the logs; those are said for the person.
+ */
+export function sayRefusal(refusal: { code: string; reason: string }): string {
+  switch (refusal.code) {
+    case 'compile.plan_invalid':
+    case 'compile.could_not_compile':
+      return 'Silo could not work out how to answer it from what your organisation has in Silo, so it gave no answer rather than guess. Ask about one thing at a time, naming the kind of record (purchase orders, work orders) and what to count, total or list';
+    case 'compile.not_a_question':
+      return 'Silo answers one question about your records at a time. For an overview, ask each part on its own: spend this year, the open pipeline by stage, open work by priority';
+    case 'compile.model_output_invalid':
+      return 'Silo\'s AI did not give a usable reading of the question, so nothing was guessed. Ask it again, perhaps in other words';
+    default:
+      return refusal.reason.replace(/\s*\([^)]*(?:nodes|plan|steps)\.[^)]*\)/g, '').replace(/[.;\s]+$/, '');
+  }
+}
+
 export function askRefusalOf(refusal: Refusal): AskRefusal {
   const code = refusal.code;
   if (code.startsWith('metering.')) return 'daily_limit';
@@ -101,7 +121,7 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
       }, { request: caller.request, correlationId: caller.correlationId, idempotencyKey: request.chargeKey });
       switch (out.outcome) {
         case 'refusal':
-          return { outcome: 'refusal', reason: askRefusalOf(out.refusal), narrowing: out.refusal.remedy ?? null };
+          return { outcome: 'refusal', reason: askRefusalOf(out.refusal), narrowing: out.refusal.remedy ?? sayRefusal(out.refusal) };
         case 'clarification':
           return {
             outcome: 'clarification',

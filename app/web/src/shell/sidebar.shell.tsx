@@ -5,8 +5,8 @@
 // An area's sections are tabs along the top of its pages (areaTabs.shell.tsx), so the sidebar
 // stays short. The areas sit in labelled categories (D302): Home and Ask, then Work, then Manage,
 // each its own list named by its label. Collapsed, it shows the areas' icons with a rule between
-// categories. An area the person may not use is shown disabled with what it needs, never hidden;
-// Siloes alone is absent until the organisation switches Siloes on, and Developer for those without developer.use. Silo's wordmark keeps its dot,
+// categories. An area the person may not use is not listed (ENG-780: a member met sixty refusals);
+// Siloes is absent until the organisation switches Siloes on, and Developer for those without developer.use. Silo's wordmark keeps its dot,
 // drawn in the sidebar's lighter violet so that it reads on the dark fill.
 
 import Link from 'next/link';
@@ -17,7 +17,7 @@ import { BrandIcon, Wordmark } from '../components/brand.component.tsx';
 import { Icon } from '../components/icon.component.tsx';
 import { Menu, type MenuEntry } from '../components/menu.component.tsx';
 import { Tooltip } from '../components/tooltip.component.tsx';
-import { useQuery } from '../data/query.data.ts';
+import { refusalWords, useHeldPermissions } from '../data/query.data.ts';
 import { useStored } from '../hooks/storage.hook.ts';
 import { AREA_GROUPS, AREAS } from '../navigation/areas.navigation.ts';
 import { useOrganisationLogo } from '../hooks/organisationLogo.hook.ts';
@@ -27,21 +27,20 @@ import { useWorkspace } from './context.shell.tsx';
 import { useListedPlace } from './listed.shell.ts';
 import styles from './sidebar.shell.module.css';
 
-/** Why a section cannot be used: none of the permissions its reads need is held anywhere. */
+/**
+ * Why a section cannot be used, in words (ENG-780): none of the permissions its reads need is held anywhere. Such a section
+ * is not listed; reached directly, its page says this once.
+ */
 export function useSectionGate(): (place: Place) => string | undefined {
-  const held = useQuery('readMyPermissions', {}, { staleMs: 5 * 60_000 });
-  return useMemo(() => {
-    const index = new Map((held.data?.permissions ?? []).map((p) => [p.id, p]));
-    return (place: Place) => {
-      if (held.data === undefined) return undefined;
-      const reads = place.routes.filter((r) => routeInfo(r).method === 'GET');
-      const gated = (reads.length > 0 ? reads : place.routes).map(permissionOf).filter((p): p is string => p !== undefined);
-      if (gated.length === 0 || gated.length < (reads.length > 0 ? reads : place.routes).length) return undefined;
-      if (gated.some((p) => index.get(p)?.held !== false)) return undefined;
-      const first = index.get(gated[0]!);
-      return `Needs ${gated[0]}${first === undefined ? '' : `: ${first.description}`}`;
-    };
-  }, [held.data]);
+  const { index, superAdmins, known } = useHeldPermissions();
+  return useMemo(() => (place: Place) => {
+    if (!known) return undefined;
+    const reads = place.routes.filter((r) => routeInfo(r).method === 'GET');
+    const gated = (reads.length > 0 ? reads : place.routes).map(permissionOf).filter((p): p is string => p !== undefined);
+    if (gated.length === 0 || gated.length < (reads.length > 0 ? reads : place.routes).length) return undefined;
+    if (gated.some((p) => index.get(p)?.held !== false)) return undefined;
+    return refusalWords(index.get(gated[0]!), superAdmins);
+  }, [index, superAdmins, known]);
 }
 
 export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNavigate: () => void }) {
@@ -52,7 +51,9 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
   const rail = new Map(workspace.rail.map((r) => [r.item, r]));
   const listed = useListedPlace();
   // Developer is listed only for holders of developer.use (D-45 a).
-  const areas = AREAS.filter((area) => (area.needsSiloes !== true || rail.has('siloes')) && listed(area));
+  // An area the person may not use is not listed (ENG-780), as Developer is not for those without developer.use.
+  const areas = AREAS.filter((area) => (area.needsSiloes !== true || rail.has('siloes')) && listed(area)
+    && !(rail.get(area.id as never)?.available === false && rail.get(area.id as never)?.needs !== null));
   // Manage Silo folds away (the production UI, 3 Dec): the machinery is one click off for those who need it.
   const [manageShown, setManageShown] = useStored<boolean>('silo.sidebar.manage', true);
 
@@ -82,7 +83,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
                 {members.map((area) => {
                   const item = rail.get(area.id as never);
                   const needs = item !== undefined && !item.available && item.needs !== null
-                    ? `Your role does not include ${area.label}. An administrator can add it to your role (${item.needs.permissions.join(', ')}).` : undefined;
+                    ? `Your role does not include ${area.label}. An administrator can add it to your role.` : undefined;
                   const active = area.id === current?.id;
                   if (collapsed) return <CollapsedArea key={area.id} area={area} active={active} needs={needs} />;
                   return (

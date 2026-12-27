@@ -357,6 +357,20 @@ export const getThread = defineContract({
   response: z.object({ thread: threadView, turns: z.array(turnView), pending: pendingTurnView.nullable() }),
 });
 
+/**
+ * ENG-776: the values the asker's own question was answered with (the threshold, the date, the name they gave), opened for
+ * them alone, so how Silo worked it out says "margin is less than 10" instead of "a value you gave". Record values.
+ */
+export const readTurnValues = defineContract({
+  service: 'ask', name: 'readTurnValues', method: 'GET', path: '/v1/ask/threads/:threadId/turns/:sequence/values', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  params: z.strictObject({ threadId: z.uuid(), sequence: z.coerce.number().int().min(1) }),
+  response: z.object({
+    /** By the plan's parameter names (p1, p2…): each the value it stands for. */
+    values: recordValue(z.record(z.string(), z.union([z.string(), z.number(), z.boolean(), z.array(z.union([z.string(), z.number(), z.boolean()]))]))),
+  }),
+});
+
 export const renameThread = defineContract({
   service: 'ask', name: 'renameThread', method: 'PATCH', path: '/v1/ask/threads/:threadId', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: threadParams,

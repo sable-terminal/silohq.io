@@ -34,6 +34,9 @@ export interface AdminDeps {
     => Promise<void>) | undefined;
   transferViews?: ((request: HandlerContext['request'], correlationId: string, membershipId: string, reason: 'member_removed' | 'member_suspended')
     => Promise<void>) | undefined;
+  /** Tells a member in Silo and by email (notify's raiseNotification); absent where notify does not run (ENG-775). */
+  notify?: ((request: HandlerContext['request'], correlationId: string, item: { recipientMembershipId: string;
+    kind: 'connection_access_requested' | 'connection_access_decided'; connectionAccessRequestId: string }) => Promise<void>) | undefined;
   /** Their own model: a person's own marking declassified off their source, which workspace makes the organisation's. */
   ownDataGiven?: ((request: HandlerContext['request'], correlationId: string, declassificationId: string) => Promise<void>) | undefined;
 }
@@ -62,7 +65,8 @@ export const contextOf = (actor: ActorRef): RequestContext => ({
 export interface PolicyEventInput {
   organisationId: string;
   correlationId: string;
-  event: PolicyEventName | 'connection_granted' | 'connection_grant_revoked' | 'seat_reclaimed' | 'fde_ceiling_refusal';
+  event: PolicyEventName | 'connection_granted' | 'connection_grant_revoked' | 'seat_reclaimed' | 'fde_ceiling_refusal'
+    | 'connection_access_requested' | 'connection_access_decided';
   actor: AuditActor;
   subjectMembershipId?: string | null | undefined;
   scopeId?: string | null | undefined;

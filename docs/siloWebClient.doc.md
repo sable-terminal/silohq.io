@@ -76,9 +76,12 @@ makes stale, which are read again. Requests are aborted when nothing still wants
 failure is an `ApiError` with its category, code, retryability and correlation id.
 
 **Permissions** come from `readMyPermissions`: each catalogue permission the person holds, and
-whether at the organisation or only in some scopes. A control for a route whose permission is not
-held anywhere is disabled with the permission's description. A permission held only in some
-scopes leaves the control enabled; the server decides on the scope acted on.
+whether at the organisation or only in some teams (named), with the organisation's super admins
+by name. A control for a route whose permission is not held anywhere is disabled with what it
+would let them do and whom to ask, never the permission's code. A permission held only in some
+teams leaves the control enabled; the server decides on the team acted on, and a refusal for want
+of it organisation-wide says where it is held. Areas, tabs, settings pages and New-menu items a
+person cannot use at all are not listed (ENG-780); one reached directly says so once.
 
 ## The workspace
 

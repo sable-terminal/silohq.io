@@ -40,16 +40,23 @@ const STATUS: Record<Member['status'], { label: string; tone: Tone }> = {
 };
 const WHO: TabDef<'current' | 'removed'>[] = [{ id: 'current', label: 'Current' }, { id: 'removed', label: 'Removed' }];
 /** What each built-in role lets a person do, said where a role is chosen. */
-const ROLE_HINT: Record<string, string> = {
+export const ROLE_HINT: Record<string, string> = {
   'Super admin': 'Everything, everywhere: sign-in, security, markings, billing and every setting. Keep it to two or three people.',
-  Admin: 'Runs their part of the organisation: invites and suspends people, manages connections, agents, apps and Siloes, and reads the audit log. Choose the scope they run in In.',
-  Member: 'Uses Silo: searches, asks, opens apps, builds their own and proposes changes, within what they are granted.',
+  Admin: 'Runs a team: invites and suspends its people, connects and models its systems, manages its agents, apps and Siloes, and reads its audit log. Given with no team, they run the whole organisation.',
+  Member: 'Uses Silo: searches, asks, opens apps, builds their own and proposes changes, within the systems they are given.',
   'Security reviewer': 'Reads and exports the audit log and lineage, and sees the AI engineer\'s work. Changes nothing; give Member as well for everyday use.',
   Billing: 'Manages the plan, invoices, tokens and seats, and nothing else.',
   'Physical operations': 'Approves Actions that move physical equipment. Give Member as well for everyday use.',
   Developer: 'Uses Silo from code as themselves, with credentials that do only what they can (the Developer area). Give Member as well for everyday use.',
 };
 type Invitation = Output<'listInvitations'>['invitations'][number];
+
+/** What joining with a role in a team gives (ENG-777): Member across the organisation, and the role in the team alone. */
+function joining(role: string | undefined, team: string | undefined): string {
+  if (team === undefined) return role === undefined ? '' : `They hold ${role} across the whole organisation.`;
+  if (role === 'Member') return `They join ${team} and are a Member of the whole organisation.`;
+  return `They join ${team}, hold ${role ?? 'that role'} there and in the teams beneath it, and are a Member everywhere else.`;
+}
 
 /** /settings/people/: members and invitations; a member's roles in a drawer (?member=). */
 export function Members() {
@@ -69,7 +76,7 @@ export function Members() {
   const [roleId, setRoleId] = useState('');
   const [scopeId, setScopeId] = useState('');
   const [removing, setRemoving] = useState<Member | undefined>();
-  const scopeName = (id: string) => scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope';
+  const scopeName = (id: string) => scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a team';
   const open = idFrom(params.get('member'));
   const error = suspend.error ?? reinstate.error;
   return (
@@ -87,11 +94,11 @@ export function Members() {
             <TextField label="Invite by email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
             <SelectField label="As" required value={roleId} placeholder="Choose a role" onChange={(e) => setRoleId(e.target.value)}
               options={(roles.data?.roles ?? []).filter((r) => r.retiredAt === null).map((r) => ({ value: r.id, label: r.name }))} />
-            <SelectField label="In" value={scopeId} onChange={(e) => setScopeId(e.target.value)}
-              options={[{ value: '', label: 'The whole organisation' }, ...(scopes.data?.scopes ?? []).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name }))]} />
+            <SelectField label="Team" value={scopeId} onChange={(e) => setScopeId(e.target.value)}
+              options={[{ value: '', label: 'No team: the whole organisation' }, ...(scopes.data?.scopes ?? []).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name }))]} />
             <Button type="submit" variant="primary" pending={invite.pending} blocked={invite.blocked} disabled={email.trim() === '' || roleId === ''}>Invite</Button>
           </form>
-          {roleId !== '' ? <p className={styles.muted}>{roleHint(roles.data?.roles.find((r) => r.id === roleId))}</p> : null}
+          {roleId !== '' ? <p className={styles.muted}>{roleHint(roles.data?.roles.find((r) => r.id === roleId))} {joining(roles.data?.roles.find((r) => r.id === roleId)?.name, scopeId === '' ? undefined : scopeName(scopeId))}</p> : null}
           <SeatNote />
           {invite.error !== undefined ? <ErrorMessage error={invite.error} /> : null}
         </Section>
@@ -107,7 +114,7 @@ export function Members() {
                   { id: 'email', header: 'Email', cell: (m) => m.email },
                   { id: 'status', header: 'Status', width: 'sm', cell: (m) => <Badge tone={STATUS[m.status].tone}>{STATUS[m.status].label}</Badge> },
                   { id: 'roles', header: 'Roles', cell: (m) => m.roleIds.map((id) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role').sort().join(', ') || '—' },
-                  { id: 'scopes', header: 'Scopes', cell: (m) => m.scopeIds.map(scopeName).join(', ') || '—' },
+                  { id: 'scopes', header: 'Teams', cell: (m) => m.scopeIds.map(scopeName).join(', ') || '—' },
                   { id: 'joined', header: 'Joined', width: 'sm', cell: (m) => (m.joinedAt === null ? '—' : <Time value={m.joinedAt} />) },
                   { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (m) => (
                     m.membershipId === me ? null : <span className={styles.row}>
@@ -115,7 +122,7 @@ export function Members() {
                       {m.status === 'suspended' ? <Button size="sm" blocked={reinstate.blocked} onClick={() => void reinstate.run({ params: { membershipId: m.membershipId } }).then((r) => r.ok && say(`${m.displayName} reinstated.`))}>Reinstate</Button> : null}
                       {m.status !== 'removed' ? (
                         <Menu label={m.displayName} items={[
-                          { label: 'Roles and scopes', icon: 'key', onSelect: () => set({ member: m.membershipId }) },
+                          { label: 'Roles and teams', icon: 'key', onSelect: () => set({ member: m.membershipId }) },
                           { label: 'Remove from the organisation', icon: 'trash', tone: 'danger', blocked: remove.blocked, onSelect: () => setRemoving(m) },
                         ]} renderTrigger={(p) => <IconButton {...p} size="sm" label={`${m.displayName} actions`} icon="more" />} />
                       ) : null}
@@ -203,7 +210,7 @@ function MemberDrawer({ membershipId, member, onClose }: { membershipId: string;
               { id: 'role', header: 'Role', primary: true, cell: (a) => roleName(a.roleId) },
               { id: 'where', header: 'Where', cell: (a) => where(a) },
               { id: 'state', header: 'State', width: 'sm', cell: (a) => (a.silencedAt !== null ? <Badge tone="warn">Silenced</Badge> : a.expiresAt !== null ? <span>Until <Time value={a.expiresAt} /></span> : <Badge tone="ok">Held</Badge>) },
-              { id: 'act', header: <span className="visually-hidden">Revoke</span>, align: 'end', cell: (a) => <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { assignmentId: a.id } }).then((r) => r.ok && say('Revoked'))}>Revoke</Button> },
+              { id: 'act', header: <span className="visually-hidden">Revoke</span>, align: 'end', cell: (a) => <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { assignmentId: a.id } }).then((r) => r.ok && say(`${roleName(a.roleId)} taken away from ${member?.displayName ?? 'them'}`))}>Revoke</Button> },
             ]} />
           )}
         </QueryView>
@@ -212,12 +219,12 @@ function MemberDrawer({ membershipId, member, onClose }: { membershipId: string;
           const r = await grant.run({ body: { membershipId, roleId, ...(scopeId === '' ? {} : { scopeId }), ...(expires === '' ? {} : { expiresAt: new Date(expires).toISOString() }) } });
           if (r.ok) {
             setRoleId('');
-            say('Granted');
+            say(`${roleName(roleId)} given to ${member?.displayName ?? 'them'} ${scopeId === '' ? 'across the whole organisation' : `in ${scopes.data?.scopes.find((x) => x.id === scopeId)?.name ?? 'that team'}`}`);
           }
         }}>
           <div className={styles.fields}>
             <SelectField label="Grant" value={roleId} placeholder="Choose a role" onChange={(e) => setRoleId(e.target.value)} options={(roles.data?.roles ?? []).filter((r) => r.retiredAt === null).map((r) => ({ value: r.id, label: r.name }))} />
-            <SelectField label="Where" value={scopeId} onChange={(e) => setScopeId(e.target.value)} options={[{ value: '', label: 'Everywhere' }, ...(scopes.data?.scopes ?? []).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name }))]} />
+            <SelectField label="Team" value={scopeId} onChange={(e) => setScopeId(e.target.value)} options={[{ value: '', label: 'No team: the whole organisation' }, ...(scopes.data?.scopes ?? []).filter((s) => s.archivedAt === null).map((s) => ({ value: s.id, label: s.name }))]} />
             <TextField label="Until (optional)" type="date" value={expires} onChange={(e) => setExpires(e.target.value)} />
           </div>
           {grant.error !== undefined ? <ErrorMessage error={grant.error} /> : null}
@@ -269,11 +276,11 @@ export function Seats() {
   // The free seats are many and alike: counted, and listed only when asked.
   const [showFree, setShowFree] = useState(false);
   const name = (id: string | null) => (id === null ? '—' : members.data?.members.find((m) => m.membershipId === id)?.displayName ?? 'A member');
-  const scopeName = (id: string | null) => (id === null ? '—' : scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope');
+  const scopeName = (id: string | null) => (id === null ? '—' : scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a team');
   const holders = new Set((seats.data?.seats ?? []).filter((s) => s.status === 'assigned').map((s) => s.membershipId));
   const error = assign.error ?? unassign.error ?? release.error ?? allocate.error ?? buy.error;
   return (
-    <Page title="Seats" description="Who holds a seat, the pools you allocate to scopes, and more seats when you need them." crumbs={crumbs} width="full"
+    <Page title="Seats" description="Who holds a seat, the pools you allocate to teams, and more seats when you need them." crumbs={crumbs} width="full"
       actions={
         <div className={styles.row}>
           <Button onClick={() => setDialog('buy')}>Buy seats</Button>
@@ -291,7 +298,7 @@ export function Seats() {
             {d.pools.length > 0 ? (
               <Section title="Pools">
                 <DataTable label="Seat pools" rows={d.pools} rowKey={(p) => `${p.scopeId}:${p.planTier}`} columns={[
-                  { id: 'scope', header: 'Scope', primary: true, cell: (p) => scopeName(p.scopeId) },
+                  { id: 'scope', header: 'Team', primary: true, cell: (p) => scopeName(p.scopeId) },
                   { id: 'tier', header: 'Plan', width: 'sm', cell: (p) => humanise(p.planTier) },
                   { id: 'allocated', header: 'Allocated', align: 'end', cell: (p) => formatNumber(p.seatsAllocated) },
                   { id: 'available', header: 'Free', align: 'end', cell: (p) => formatNumber(p.available) },
@@ -335,7 +342,7 @@ export function Seats() {
           <FormActions><Button onClick={() => setDialog(undefined)}>Cancel</Button><Button type="submit" variant="primary" pending={assign.pending} disabled={membershipId === ''}>Assign</Button></FormActions>
         </form>
       </Dialog>
-      <Dialog open={dialog === 'pool'} onClose={() => setDialog(undefined)} title="Allocate a pool" size="sm" busy={allocate.pending} description="Seats a scope's administrators assign themselves.">
+      <Dialog open={dialog === 'pool'} onClose={() => setDialog(undefined)} title="Allocate a pool" size="sm" busy={allocate.pending} description="Seats a team's administrators assign themselves.">
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await allocate.run({ body: { scopeId, planTier: tier, seats: Math.max(0, Number(count) || 0) } });
@@ -344,7 +351,7 @@ export function Seats() {
             say(`${plural(r.data.seatsAllocated, 'seat')} allocated`);
           }
         }}>
-          <SelectField label="Scope" required value={scopeId} placeholder="Choose a scope" onChange={(e) => setScopeId(e.target.value)} options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
+          <SelectField label="Team" required value={scopeId} placeholder="Choose a team" onChange={(e) => setScopeId(e.target.value)} options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
           <SelectField label="Plan" value={tier} onChange={(e) => setTier(e.target.value as typeof tier)} options={[{ value: 'self_serve', label: 'Your plan' }, { value: 'enterprise', label: 'Enterprise' }]} />
           <TextField label="Seats" type="number" min={0} value={count} onChange={(e) => setCount(e.target.value)} />
           {allocate.error !== undefined ? <ErrorMessage error={allocate.error} /> : null}
@@ -382,7 +389,7 @@ function SeatNote() {
   const free = seats.data.counts.unassigned - pending;
   const total = seats.data.counts.unassigned + seats.data.counts.assigned;
   return free > 0
-    ? <p className={styles.muted}>They take one of your {free === 1 ? 'one free seat' : `${free} free seats`} when they join ({total} in all).</p>
+    ? <p className={styles.muted}>{free === 1 ? 'They take your last free seat' : `They take one of your ${free} free seats`} when they join ({total} in all).</p>
     : (
       <Banner tone="warn" title="Every seat you pay for is taken">
         {total === 1 ? 'Your one seat is' : `All ${total} seats are`} taken{pending > 0 ? ', counting invitations still waiting' : ''}. They can still join, but without a seat

@@ -2,7 +2,7 @@
 // a service that gains a browser-facing endpoint adds its public route definition and
 // lists it here.
 
-import { acceptInvitation, createInvitation, listInvitations, requestPasswordReset, resendInvitation, resetPassword, revokeInvitation } from './accounts.contract.ts';
+import { acceptInvitation, createInvitation, listInvitations, readInvitation, requestPasswordReset, resendInvitation, resetPassword, revokeInvitation } from './accounts.contract.ts';
 import { ACTION_ROUTES } from './actionRoutes.contract.ts';
 import { WEBHOOK_ROUTES } from './webhookRoutes.contract.ts';
 import { ADMIN_ROUTES } from './adminRoutes.contract.ts';
@@ -56,7 +56,7 @@ import { DEVELOPER_ROUTES } from './developerRoutes.contract.ts';
 
 export const PUBLIC_ROUTES: readonly PublicRoute[] = [
   signIn, currentSession, signOut, signOutWithProvider, verifyMfa, verifyRecoveryCode, makeRecoveryCodes, startTotpEnrolment, confirmTotpEnrolment,
-  requestPasswordReset, resetPassword, createInvitation, acceptInvitation, listInvitations, revokeInvitation, resendInvitation,
+  requestPasswordReset, resetPassword, createInvitation, acceptInvitation, readInvitation, listInvitations, revokeInvitation, resendInvitation,
   listAuditEvents, listAuthEvents, listCredentialUnwraps, listChainHeads, readAuditChain, listPartitionSeals,
   listNotifications, readNotification, markNotificationRead, acknowledgeNotification, registerPushDevice, listPushDevices, removePushDevice, readWebPushKey,
   // Background work (4 Dec 2026): the member's own jobs.

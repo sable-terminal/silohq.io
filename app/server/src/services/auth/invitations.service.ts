@@ -17,7 +17,7 @@ import type { HandlerContext } from '../../infra/http.infra.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { Invitation } from '../../models/iam/invitation.model.ts';
 import {
-  invitationRepo, membershipRepo, organisationRepo, roleAssignmentRepo, scopeMembershipRepo, userRepo,
+  invitationRepo, membershipRepo, organisationRepo, roleAssignmentRepo, roleRepo, scopeMembershipRepo, scopeRepo, userRepo,
 } from '../../repos/iam/index.repo.ts';
 import { normaliseEmail } from '../../utils/email.util.ts';
 import { AppError, fromDatabaseError, isAppError } from '../../utils/errors.util.ts';
@@ -177,6 +177,33 @@ export interface AcceptInput {
   client?: { address?: string | undefined; userAgent?: string | undefined } | undefined;
 }
 
+/** What an invitation is, for its page (ENG-781): readable only with its token, while it may still be accepted. */
+export async function readInvitationByToken(deps: AuthDeps, input: { organisationSlug: string; token: string }): Promise<{
+  organisationName: string; invitedBy: string | null; role: string; team: string | null; email: string; expiresAt: string; existingAccount: boolean;
+}> {
+  const control = deps.databases.pool('control');
+  const invalid = new AppError('unauthenticated', 'this invitation is not valid; ask for a new one', { code: 'auth.invitation_invalid' });
+  const organisation = await inTransaction(control, {}, (db) => organisationRepo.findForLogin(db, input.organisationSlug), { readOnly: true });
+  if (!organisation || organisation.status !== 'active') throw invalid;
+  const read = await inTransaction(control, { organisationId: organisation.id }, async (db) => {
+    const invitation = openInvitation(await invitationRepo.findByTokenHash(db, { organisationId: organisation.id, tokenHash: hashToken(input.token) }));
+    if (invitation === undefined) return undefined;
+    const [named, role, team, inviter] = await Promise.all([
+      organisationRepo.findById(db, organisation.id), roleRepo.findById(db, invitation.roleId),
+      invitation.scopeId === null ? Promise.resolve(undefined) : scopeRepo.findById(db, invitation.scopeId),
+      membershipRepo.listWithScopes(db, { membershipId: invitation.invitedBy, limit: 1 }),
+    ]);
+    return { invitation, organisationName: named?.name ?? input.organisationSlug, role: role?.name ?? 'Member', team: team?.name ?? null,
+      invitedBy: inviter[0]?.displayName ?? null };
+  }, { readOnly: true });
+  if (read === undefined) throw invalid;
+  const existing = await inTransaction(control, {}, (db) => userRepo.findForLogin(db, read.invitation.email), { readOnly: true });
+  return {
+    organisationName: read.organisationName, invitedBy: read.invitedBy, role: read.role, team: read.team, email: read.invitation.email,
+    expiresAt: read.invitation.expiresAt, existingAccount: existing !== undefined,
+  };
+}
+
 export async function acceptInvitation(deps: AuthDeps, input: AcceptInput, correlationId: string)
   : Promise<SessionView & { sessionToken: string }> {
   const control = deps.databases.pool('control');
@@ -266,18 +293,28 @@ export async function joinByInvitation(db: Queryable, invitation: Invitation, us
       invitedAt: invitation.createdAt, joinedAt,
     });
   }
-  const actedAt = invitation.scopeId === null
-    ? null : await roleAssignmentRepo.actingScope(db, organisationId, invitation.invitedBy, invitation.scopeId);
-  await roleAssignmentRepo.insert(db, {
-    id: uuidv7(), organisationId, membershipId, roleId: invitation.roleId, onScopeId: invitation.scopeId,
-    grantedBy: invitation.invitedBy, grantedAtScopeId: actedAt,
-  });
-  if (invitation.scopeId !== null) {
+  await invitationRepo.update(db, invitation.id, { acceptedAt: joinedAt, acceptedMembershipId: membershipId });
+  if (invitation.scopeId === null) {
+    await roleAssignmentRepo.insert(db, {
+      id: uuidv7(), organisationId, membershipId, roleId: invitation.roleId, onScopeId: null,
+      grantedBy: invitation.invitedBy, grantedAtScopeId: null,
+    });
+  } else {
+    // Invited into a team (ENG-777): a Member of the whole organisation, so Ask, Home and their
+    // own work are theirs everywhere, and the role they were invited with in their team alone.
+    await roleAssignmentRepo.grantMemberOnJoining(db, organisationId, membershipId, invitation.id);
+    const role = await roleRepo.findById(db, invitation.roleId);
+    if (!(role?.systemRole === true && role.name === 'Member')) {
+      const actedAt = await roleAssignmentRepo.actingScope(db, organisationId, invitation.invitedBy, invitation.scopeId);
+      await roleAssignmentRepo.insert(db, {
+        id: uuidv7(), organisationId, membershipId, roleId: invitation.roleId, onScopeId: invitation.scopeId,
+        grantedBy: invitation.invitedBy, grantedAtScopeId: actedAt,
+      });
+    }
     await scopeMembershipRepo.insert(db, {
       id: uuidv7(), organisationId, membershipId, scopeId: invitation.scopeId, isPrimary: true, addedBy: invitation.invitedBy,
     });
   }
-  await invitationRepo.update(db, invitation.id, { acceptedAt: joinedAt, acceptedMembershipId: membershipId });
   // A seat from the invitation's scope pool, or the organisation's, when one is free (spec 72.3).
   await seatOnJoin(db, { organisationId, membershipId }, how.correlationId, membershipId, invitation.scopeId);
   await recordAuthEvent(db, {

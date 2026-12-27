@@ -55,6 +55,7 @@ import { nameFor, type TemplateMatch } from './templates.service.ts';
 import { createSourceSchemas, PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { commit, readContent, versionToView, type Write } from './store.service.ts';
 import { approveProposal, computeImpact, demandSecondReviewer, mergeProposal, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
+import { startScan } from '../../contracts/recognition/detector.contract.ts';
 
 type ObjectTypeProposal = Omit<ObjectTypeDefinition, 'expectedHeadVersionId'>;
 type LinkTypeProposal = Omit<LinkTypeDefinition, 'expectedHeadVersionId'>;
@@ -66,6 +67,10 @@ const snake = (name: string): string => {
 };
 const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim();
 const title = (name: string): string => words(name).replace(/\b\w/g, (c) => c.toUpperCase());
+/** ENG-779: a type's name in one case whatever its source wrote ("Work Order" beside "Purchase order"): sentence case, acronyms kept. */
+const ACRONYMS = /^(id|po|sku|vat|url|api|uk|us|eu|crm|erp|hr|it|kpi|sla|rma|gl|ap|ar)$/i;
+const sentence = (name: string): string => name.split(' ').map((w, i) => (ACRONYMS.test(w) || (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w.toUpperCase()
+  : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
 /**
  * Words whose plural is not made with -s (7 Dec 2026: a system's "people" became the type People, linked as "has peoples";
  * its "equipment", "has equipments"): another word for the many, or the same word for one and many.
@@ -245,7 +250,8 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
     property: propertyOf.get(f.name)!, meaning: words(f.name.replace(/(_at|_on|_date|At|On|Date)$/, '')).toLowerCase() || 'dated', isDefault: f === usual,
   }));
   const definition: ObjectTypeProposal = {
-    displayName: named?.template.name ?? singular(o.label ?? title(o.name)), pluralName: named !== undefined ? plural(named.template.name) : pluralOf(singular(o.label ?? title(o.name))),
+    displayName: named?.template.name ?? sentence(singular(o.label ?? title(o.name))),
+    pluralName: named !== undefined ? plural(named.template.name) : sentence(pluralOf(singular(o.label ?? title(o.name)))),
     description: undefined,
     contributingObjects: [{ connectionId: source.connectionId, sourceObject: o.name, identifierFieldPath: identifier }],
     properties: o.fields.map((f) => {
@@ -624,8 +630,17 @@ export async function confirmDecisions(deps: OntologyDeps, ctx: Context, proposa
       }
     }
 
-    const branch = (await ontologyBranchRepo.lock(db, p.branchId))!;
+    let branch = (await ontologyBranchRepo.lock(db, p.branchId))!;
     if (branch.status !== 'open') throw new AppError('conflict', 'the branch is closed', { code: 'ontology.branch_closed' });
+    // ENG-779: a follow-up holding only decisions (no change of its own yet) began at main as it was, before the types its
+    // links join were merged on their own: it begins again at main's head, losing nothing, so a link between types now
+    // live is accepted as it is from setup's questions (which rebase first).
+    const live = await ontologyBranchRepo.findMain(db);
+    if (live?.headVersionId != null && branch.headVersionId === branch.baseVersionId && branch.baseVersionId !== live.headVersionId) {
+      branch = (await ontologyBranchRepo.update(db, branch.id, {
+        baseVersionId: live.headVersionId, headVersionId: live.headVersionId, rowVersion: branch.rowVersion + 1,
+      }))!;
+    }
     const head = await readContent(db, actor.organisationId, branch.headVersionId!);
     const sources = createSourceSchemas(db);
     const now = new Date().toISOString();
@@ -935,10 +950,30 @@ export function typesJob(deps: OntologyDeps): JobHandler {
       const ctx: Context = { request: run.ctx.request, correlationId: run.ctx.correlationId, caller: 'ontology' };
       const out = await deriveAndApply(deps, ctx, connectionId, [], { inTypesJob: true });
       if (out.outcome === 'nothing_new') return { connectionId, outcome: out.outcome };
-      if (out.outcome === 'applied') return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, versionId: out.version.id, followUpProposalId: out.followUpProposalId };
+      if (out.outcome === 'applied') {
+        const scanning = await lookForProblems(deps, ctx);
+        return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, versionId: out.version.id, followUpProposalId: out.followUpProposalId, scanning };
+      }
       return { connectionId, outcome: out.outcome, proposalId: out.proposal.id, reason: out.reason };
     },
   };
+}
+
+/**
+ * ENG-778: once a system's types are applied, Silo sets up the checks it understands on them (late against plan, price
+ * creep, overdue and open, a single source, failure rates) and runs them, as whoever modelled it, when they may configure
+ * and run checks, so Findings is not empty by default. Someone who may not is left to whoever may: Findings says so.
+ */
+async function lookForProblems(deps: OntologyDeps, ctx: Context): Promise<boolean> {
+  if (!(await allowed(deps, ctx, 'recognition.configure')) || !(await allowed(deps, ctx, 'recognition.run'))) return false;
+  try {
+    await deps.services.call(startScan, {}, { request: ctx.request, correlationId: ctx.correlationId });
+    return true;
+  } catch (error) {
+    deps.logger.warn('the checks could not be started after modelling', { event: 'ontology.scan_not_started', resourceType: 'connection' });
+    void error;
+    return false;
+  }
 }
 
 /**

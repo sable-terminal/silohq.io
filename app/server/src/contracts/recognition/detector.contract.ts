@@ -190,7 +190,8 @@ export const runScan = defineContract({
 /** Background work (4 Dec 2026): the scan set up and run after the request returns, as the person who asks; what it finds is listed as before. */
 export const startScan = defineContract({
   service: 'recognition', name: 'startScan', method: 'POST', path: '/v1/recognition/scan-jobs',
-  callers: ['gateway'], context: 'organisation', idempotency: 'none',
+  // ontology: once a system's object types are applied, Silo sets its checks up and runs them as whoever modelled it (ENG-778).
+  callers: ['gateway', 'ontology'], context: 'organisation', idempotency: 'none',
   response: z.object({ job: backgroundJobView }),
   status: 202,
 });

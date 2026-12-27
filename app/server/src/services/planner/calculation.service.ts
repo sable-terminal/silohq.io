@@ -233,6 +233,7 @@ function setAccess(type: TypeAccess, c: PlanCalculation & { recipe: { kind: 'in_
 export function calculationAccess(type: TypeAccess, c: PlanCalculation, sets?: SetDefinitions): PropertyAccess | Refusal {
   // Named apart from the organisation's own property of that name, so the answer's columns never meet.
   const clash = [...type.properties.values()].some((p) => p.property.apiName === c.apiName && p.property.identityId !== c.id);
+  const suffix = c.origin === 'question' ? '_worked_out' : '_mine';
   if (c.recipe.kind === 'in_set') return setAccess(type, c as PlanCalculation & { recipe: { kind: 'in_set' } }, clash ? `${c.apiName.slice(0, 58)}_mine` : c.apiName, sets);
   const ids = recipeInputs(c.recipe);
   const wrongInput = checkInputs(type, c, ids);
@@ -241,11 +242,11 @@ export function calculationAccess(type: TypeAccess, c: PlanCalculation, sets?: S
   const wrong = misfit(c.recipe, typeOf);
   if (wrong !== undefined) return refuse('plan.calculation_input', `${c.displayName} cannot be worked out: ${wrong}`, { element: { kind: 'plan' } });
   const expression = expressionOf(c.recipe, (id) => type.properties.get(id)!);
-  const apiName = clash ? `${c.apiName.slice(0, 58)}_mine` : c.apiName;
+  const apiName = clash ? `${c.apiName.slice(0, 63 - suffix.length)}${suffix}` : c.apiName;
   return {
     property: {
       identityId: c.id, apiName, displayName: c.displayName,
-      description: `Your own calculation: ${describeRecipe(c.recipe, (id) => type.properties.get(id)!.property.displayName)}`.slice(0, 2_000),
+      description: `${c.origin === 'question' ? 'Worked out for this question' : 'Your own calculation'}: ${describeRecipe(c.recipe, (id) => type.properties.get(id)!.property.displayName)}`.slice(0, 2_000),
       dataType: resultType(c.recipe, typeOf), typeParams: {}, nullable: true, isMatchKey: false, sharedPropertyId: null, computedFunctionVersionId: null,
       status: 'active', mappings: [],
     },

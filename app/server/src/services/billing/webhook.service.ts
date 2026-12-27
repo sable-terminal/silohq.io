@@ -18,7 +18,7 @@ import type { Subscription } from '../../models/billing/subscription.model.ts';
 import { organisationRepo } from '../../repos/iam/index.repo.ts';
 import { fromDatabaseError } from '../../utils/errors.util.ts';
 import { isUuid, uuidv7 } from '../../utils/id.util.ts';
-import { recordEvent, SYSTEM, type BillingDeps } from './deps.service.ts';
+import { recordEvent, seatWaitingMembers, SYSTEM, type BillingDeps } from './deps.service.ts';
 import { beginPilot, convertToSubscription } from './pilots.service.ts';
 import {
   billingStatusOf, majorAmount, periodCovered, planEntitlement, planOf, type BillingStatus,
@@ -153,6 +153,7 @@ async function syncSeats(db: Queryable, organisationId: string, subscription: Su
       organisationId, correlationId, event: 'seat_allocated', actor: SYSTEM, resource: { type: 'subscription', id: subscription.id },
       detail: { seats: added, plan_tier: 'self_serve', plan: subscription.plan },
     });
+    await seatWaitingMembers(db, organisationId, correlationId);
   } else if (live.length > subscription.seatCount) {
     const excess = live.length - subscription.seatCount;
     const spare = live.filter((s) => s.status !== 'assigned').slice(0, excess);

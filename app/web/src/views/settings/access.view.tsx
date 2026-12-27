@@ -32,6 +32,7 @@ import styles from './settings.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { DeveloperUse } from './developer.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
+import { ROLE_HINT } from './people.view.tsx';
 
 type Role = Output<'listRoles'>['roles'][number];
 type Scope = Output<'listScopes'>['scopes'][number];
@@ -48,7 +49,7 @@ const AREA: Record<string, string> = {
   model: 'Models', mutation: 'Changes to connected systems', notebook: 'Notebooks', oauth_client: 'Connections', object: 'Objects',
   object_set: 'Saved sets', ontology: 'Organisation model', operator_access: 'Silo staff access', org: 'Organisation', outcome: 'Scenarios', payment: 'Billing',
   pipeline: 'Pipelines', platform: 'Audit log', process: 'Processes', purpose: 'Purposes', query: 'Querying', recognition: 'Findings',
-  report: 'Reports', resolution: 'Organisation model', scenario: 'Scenarios', scope: 'Scopes', scope_type: 'Scopes', seat: 'Seats', service_principal: 'Automations',
+  report: 'Reports', resolution: 'Organisation model', scenario: 'Scenarios', scope: 'Teams', scope_type: 'Kinds of team', seat: 'Seats', service_principal: 'Automations',
   session: 'People', silo: 'Siloes', simulation: 'Scenarios', state_rule: 'Organisation model', stream: 'Change streams', tokens: 'Billing',
   warehouse: 'Warehouse', webhook: 'Connections', workbook: 'Workbooks', workspace: 'Ask',
 };
@@ -84,7 +85,8 @@ export function Roles() {
           {(d) => (
             <DataTable label="Roles" rows={d.roles} rowKey={(r) => r.id} columns={[
               { id: 'name', header: 'Role', primary: true, cell: (r) => <span className={styles.row}>{r.name}{r.systemRole ? <Badge>System</Badge> : null}{r.retiredAt !== null ? <Badge>Retired</Badge> : null}</span> },
-              { id: 'perms', header: 'May', cell: (r) => plural(r.permissions.length, 'permission') },
+              // ENG-781: what each role is for, in words, so roles can be compared before one is given.
+              { id: 'perms', header: 'May', cell: (r) => ROLE_HINT[r.name] ?? `${plural(r.permissions.length, 'permission')}, chosen by your organisation: View lists them.` },
               { id: 'grants', header: 'May grant', cell: (r) => r.grantableRoleIds.map(roleName).join(', ') || '—' },
               { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (r) => (r.systemRole || r.retiredAt !== null ? <Button size="sm" variant="ghost" onClick={() => setEditing(r)}>View<span className="visually-hidden"> {r.name}</span></Button> : (
                 <Menu label={r.name} items={[
@@ -235,32 +237,28 @@ export function Scopes() {
         <QueryView query={scopes} what="Teams" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No teams yet">Teams give roles a place: a department, a site, a team.</Tutorial>}>
           {() => tree(null)}
         </QueryView>
-        {types.data !== undefined && types.data.scopeTypes.length === 0 ? (
-          <Section keep title="First, the kinds of team you use" description="Each team is of a kind: a department, a site, a team, a programme. Add the usual ones, or name your own below.">
-            <div className={styles.row}>
-              <Button variant="primary" pending={createType.pending} blocked={createType.blocked} onClick={async () => {
-                for (const kind of STARTER_SCOPE_TYPES) {
-                  const r = await createType.run({ body: { name: kind } });
-                  if (!r.ok) return;
-                }
-                say(`${STARTER_SCOPE_TYPES.join(', ')} added. Now make your first team.`);
-              }}>Add {STARTER_SCOPE_TYPES.join(', ')}</Button>
-            </div>
-          </Section>
-        ) : null}
         <Section title="New team">
           <form className={styles.rowEnd} aria-label="New team" data-setup-keep="" onSubmit={async (e) => {
             e.preventDefault();
-            const r = await create.run({ body: { name: name.trim(), scopeTypeId: typeId, ...(parentId === '' ? {} : { parentScopeId: parentId }) } });
+            // ENG-781: a team needs no kind chosen first: with none yet, the usual kinds are added and it is a Department.
+            let kind = typeId !== '' ? typeId : types.data?.scopeTypes[0]?.id ?? '';
+            if (kind === '') {
+              for (const starter of STARTER_SCOPE_TYPES) {
+                const made = await createType.run({ body: { name: starter } });
+                if (!made.ok) return;
+                if (kind === '') kind = made.data.id;
+              }
+            }
+            const r = await create.run({ body: { name: name.trim(), scopeTypeId: kind, ...(parentId === '' ? {} : { parentScopeId: parentId }) } });
             if (r.ok) {
               say(`${name.trim()} created. Open it to add people, or invite people into it from Members and invitations.`);
               setName('');
             }
           }}>
-            <TextField label="New team" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
-            <SelectField label="Kind" required value={typeId} placeholder={types.data?.scopeTypes.length === 0 ? 'Add a kind first' : 'Choose…'} onChange={(e) => setTypeId(e.target.value)} options={(types.data?.scopeTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+            <TextField label="Team name" required maxLength={100} placeholder="Such as Engineering" value={name} onChange={(e) => setName(e.target.value)} />
+            <SelectField label="Kind" value={typeId} placeholder={(types.data?.scopeTypes.length ?? 0) === 0 ? 'Department' : types.data!.scopeTypes[0]!.name} onChange={(e) => setTypeId(e.target.value)} options={(types.data?.scopeTypes ?? []).map((t) => ({ value: t.id, label: t.name }))} />
             <SelectField label="Beneath" value={parentId} onChange={(e) => setParentId(e.target.value)} options={[{ value: '', label: 'The top level' }, ...all.map((s) => ({ value: s.id, label: s.name }))]} />
-            <Button type="submit" pending={create.pending} blocked={create.blocked} disabled={name.trim() === '' || typeId === ''}>Create</Button>
+            <Button type="submit" variant="primary" pending={create.pending || createType.pending} blocked={create.blocked} disabled={name.trim() === ''}>Create</Button>
           </form>
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <form className={styles.rowEnd} aria-label="New kind of team" onSubmit={async (e) => {
@@ -350,9 +348,9 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
         <Section title="Members">
           <QueryView query={members} what="Its members" isEmpty={(d) => d.members.length === 0} empty={<EmptyNote>No one is in it directly.</EmptyNote>}>
             {(d) => (
-              <DataTable label="Scope members" rows={d.members} rowKey={(m) => m.id} columns={[
+              <DataTable label="Team members" rows={d.members} rowKey={(m) => m.id} columns={[
                 { id: 'who', header: 'Member', primary: true, cell: (m) => <span className={styles.row}>{people.nameOf(m.membershipId)}{m.isPrimary ? <Badge>Primary</Badge> : null}</span> },
-                { id: 'act', header: <span className="visually-hidden">Remove</span>, align: 'end', cell: (m) => <Button size="sm" variant="ghost" blocked={remove.blocked} onClick={() => void remove.run({ params: { scopeMembershipId: m.id } }).then((r) => r.ok && say('Removed from the scope'))}>Remove</Button> },
+                { id: 'act', header: <span className="visually-hidden">Remove</span>, align: 'end', cell: (m) => <Button size="sm" variant="ghost" blocked={remove.blocked} onClick={() => void remove.run({ params: { scopeMembershipId: m.id } }).then((r) => r.ok && say('Removed from the team'))}>Remove</Button> },
               ]} />
             )}
           </QueryView>
@@ -361,15 +359,15 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
             const r = await add.run({ body: { membershipId: who, scopeId: scope.id, isPrimary: primary } });
             if (r.ok) {
               setWho('');
-              say('Added to the scope');
+              say('Added to the team');
             }
           }}>
             <SelectField label="Person" value={who} placeholder="Choose a member" onChange={(e) => setWho(e.target.value)}
               options={people.members.filter((m) => m.status === 'active' && !held.has(m.membershipId)).map((m) => ({ value: m.membershipId, label: m.displayName }))} />
-            <Checkbox label="Their primary scope" checked={primary} onChange={(e) => setPrimary(e.target.checked)} />
+            <Checkbox label="Their primary team" checked={primary} onChange={(e) => setPrimary(e.target.checked)} />
             <Button type="submit" pending={add.pending} blocked={add.blocked} disabled={who === ''}>Add</Button>
           </form>
-          <p className={styles.muted}>Being in a scope places someone; what they may do there comes from a role. To give someone a role in {scope.name}, open them in <Link href={'/settings/people/' as never}>Members and invitations</Link> and choose Roles and scopes.</p>
+          <p className={styles.muted}>Being in a scope places someone; what they may do there comes from a role. To give someone a role in {scope.name}, open them in <Link href={'/settings/people/' as never}>Members and invitations</Link> and choose Roles and teams.</p>
           {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
           {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
         </Section>
@@ -381,7 +379,7 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
             onClose();
           }
           return r;
-        })}><p>Roles granted in it stop applying; what belonged to it goes to the scope above.</p></ConfirmDialog>
+        })}><p>Roles granted in it stop applying; what belonged to it goes to the team above.</p></ConfirmDialog>
     </Dialog>
   );
 }
@@ -534,7 +532,7 @@ export function Scim() {
             )}
           </QueryView>
         </Section>
-        <Section title="Groups" description="Groups your identity provider sends. A mapping grants its members a role in a scope, and takes it away when they leave the group.">
+        <Section title="Groups" description="Groups your identity provider sends. A mapping grants its members a role in a team, and takes it away when they leave the group.">
           {map.error !== undefined ? <ErrorMessage error={map.error} /> : null}
           {unmap.error !== undefined ? <ErrorMessage error={unmap.error} /> : null}
           <QueryView query={groups} what="Groups" isEmpty={(d) => d.groups.length === 0} empty={<EmptyNote>Your identity provider has sent no group yet.</EmptyNote>}>

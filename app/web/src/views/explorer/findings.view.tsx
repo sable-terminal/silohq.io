@@ -26,7 +26,7 @@ import { DataTable } from '../../components/table.component.tsx';
 import { TabPanel, Tabs, useTab, type TabDef } from '../../components/tabs.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
-import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
+import { useData, useHeldPermissions, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
 import { isActive, useJobFor, useWhenDone } from '../../shell/jobs.shell.tsx';
 import { nextStepOf } from '../home/fix.view.ts';
 import { backSentence, backShort, COME_BACK, comeBackAt, holdsWords, putOffWords, type ComeBack } from '../home/decision.view.ts';
@@ -569,6 +569,27 @@ const TABS: TabDef<'found' | 'findings' | 'outcomes' | 'associations'>[] = [
   { id: 'found', label: 'What Silo found' }, { id: 'findings', label: 'Every finding' }, { id: 'outcomes', label: 'Outcomes' }, { id: 'associations', label: 'Occurring together' },
 ];
 
+/** ENG-778: no check is switched on yet. Someone who may set them up starts them here; anyone else is told who may. */
+function NoChecksYet() {
+  const say = useToast();
+  const scan = useMutation('startRecognitionScan', { invalidates: ['listMyBackgroundJobs', 'listScanFindings'] });
+  const { index, superAdmins } = useHeldPermissions();
+  const may = index.get('recognition.configure')?.held === true && scan.blocked === undefined;
+  const ask = superAdmins.length > 0 ? `an Admin or ${superAdmins.slice(0, 2).join(' or ')}` : 'an Admin or a super admin';
+  return (
+    <EmptyState icon="sparkle" title="No checks are on yet"
+      action={may ? <Button variant="primary" pending={scan.pending} onClick={async () => {
+        const r = await scan.run({});
+        if (r.ok) say('Silo is setting its checks up and running them: what it finds shows here, and you are told when it is done');
+      }}>Look for problems</Button> : undefined}>
+      {may
+        ? 'Silo sets its checks up itself from what it understands of your systems (work running late, prices creeping up, failures, overdue records, single sources), then runs them. Nothing has been checked yet, so an empty list says nothing.'
+        : `Nothing has been checked yet, so an empty list says nothing. Silo sets its checks up from what it understands of your systems once ${ask} asks it to, and then they run on their own.`}
+      {scan.error !== undefined ? <ErrorMessage error={scan.error} /> : null}
+    </EmptyState>
+  );
+}
+
 /**
  * What Silo's scan found (D414; the production UI, 3 Dec: findings in words first, the table for those who analyse them):
  * each finding as one sentence about what it names, what is at stake, and the ways on: open it, or ask about it.
@@ -583,7 +604,10 @@ function FoundList() {
   const live = connections.data === undefined || connections.data.connections.some((c) => c.status === 'active');
   return (
     <QueryView query={found} what="What Silo found" isEmpty={(d) => d.findings.length === 0}
-      empty={live
+      empty={live && found.data !== undefined && found.data.checksOn === 0
+        // ENG-778: no check is on, so an empty list says nothing about the systems: say so, and who turns them on.
+        ? <NoChecksYet />
+        : live
         ? <EmptyState icon="sparkle" title="Nothing found going wrong">Silo's scan looks for work running late, prices creeping up, failures, overdue records and single sources. Nothing stands out now.</EmptyState>
         : <EmptyState icon="plug" title="Nothing to look at yet" action={<LinkButton variant="primary" href="/connect/connections/?new=1">Connect a system</LinkButton>}>
           None of the systems you can see is live yet, so Silo has nothing to scan. Once one is, Silo looks for work running late, prices creeping up, failures, overdue records and single sources.
