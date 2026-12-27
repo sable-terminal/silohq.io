@@ -16,7 +16,7 @@ import { fieldError, FormActions, RadioGroup, SelectField, TextField } from '../
 import { Page, Panel, Section, Toolbar } from '../../components/page.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { SearchInput } from '../../components/search.component.tsx';
-import { EmptyState, ErrorMessage, Loading } from '../../components/states.component.tsx';
+import { EmptyState, ErrorMessage, explain, Loading } from '../../components/states.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -120,16 +120,19 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
       },
     });
     if (!r.ok) return;
-    if (s.auth.strategy === 'none' && s.authOptions === null) {
-      const moved = await change.run({ params: { connectionId: r.data.id }, body: { move: 'probe', version: r.data.version } });
-      const started = moved.ok && (await test.run({ body: { connectionId: r.data.id, classes: [...ALL_CLASSES], trigger: 'manual', thenConnect: true } })).ok;
-      say(started ? `${r.data.name} created. It needs no sign-in, so Silo is testing it now and connects it once the tests pass`
-        : `${r.data.name} created: test and connect it from its page`);
-      router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: started ? 'overview' : 'setup' }) as never);
+    if (s.auth.strategy !== 'none' || s.authOptions !== null) {
+      say(`${r.data.name} created: add its credentials, and Silo tests and connects it`);
+      router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: 'setup' }) as never);
       return;
     }
-    say(`${r.data.name} created: add its credentials, and Silo tests and connects it`);
-    router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: 'setup' }) as never);
+    const moved = await change.run({ params: { connectionId: r.data.id }, body: { move: 'probe', version: r.data.version } });
+    const tested = moved.ok ? await test.run({ body: { connectionId: r.data.id, classes: [...ALL_CLASSES], trigger: 'manual', thenConnect: true } }) : undefined;
+    const started = tested?.ok === true;
+    // Its page opens next: why the tests did not start is said here, with the step that failed (D373).
+    const why = !moved.ok ? explain(change.error).detail : tested !== undefined && !tested.ok ? explain(test.error).detail : '';
+    say(started ? `${r.data.name} created. It needs no sign-in, so Silo is testing it now and connects it once the tests pass`
+      : `${r.data.name} created, but Silo could not start testing it: ${why} Test and connect it from its page.`, started ? undefined : { tone: 'danger' });
+    router.push(hrefWith('/connect/connections/', { connection: r.data.id, tab: started ? 'overview' : 'setup' }) as never);
   };
 
   return (

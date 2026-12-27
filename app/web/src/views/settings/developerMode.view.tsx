@@ -99,7 +99,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
   const changed = JSON.stringify(draft) !== JSON.stringify(draftOf(policy));
 
   const submit = async () => {
-    const r = await save.run({ body: {
+    const body = {
       requestsPerMinute: { organisation: limit(draft.rpmOrganisation), person: limit(draft.rpmPerson), credential: limit(draft.rpmCredential) },
       concurrent: { person: limit(draft.concurrentPerson), credential: limit(draft.concurrentCredential) },
       budget: {
@@ -113,7 +113,8 @@ function PolicyForm({ policy }: { policy: Policy }) {
       },
       ipAllow: draft.addresses.split(/[\n,]/).map((a) => a.trim()).filter((a) => a !== ''),
       version: policy.version,
-    } });
+    };
+    const r = await save.run({ body: body as never });
     if (r.ok) say('Saved: it applies from the next request');
   };
 

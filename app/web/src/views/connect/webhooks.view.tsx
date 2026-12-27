@@ -203,8 +203,9 @@ function WebhookDialog({ editing, onClose, onMade }: { editing?: Hook | undefine
           <Choices legend="On object types" chosen={typeIds} onChange={setTypeIds}
             options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))} />
         </div>
-        {mutation.error !== undefined && fieldError(mutation.error, 'endpointUrl') === undefined && fieldError(mutation.error, 'name') === undefined
-          ? <ErrorMessage error={mutation.error} /> : null}
+        {/* Making or changing it: whichever was sent shows why it failed (D373). */}
+        {(editing === undefined ? create.error : update.error) !== undefined && fieldError(mutation.error, 'endpointUrl') === undefined && fieldError(mutation.error, 'name') === undefined
+          ? <ErrorMessage error={editing === undefined ? create.error : update.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={mutation.pending}>Cancel</Button>
           <Button type="submit" variant="primary" pending={mutation.pending} blocked={mutation.blocked} disabled={!valid}>

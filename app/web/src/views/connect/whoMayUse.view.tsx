@@ -9,7 +9,7 @@ import { useState } from 'react';
 import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Checkbox, RadioGroup } from '../../components/field.component.tsx';
 import type { ChecklistStep } from '../../components/checklist.component.tsx';
-import { ErrorMessage } from '../../components/states.component.tsx';
+import { ErrorMessage, explain } from '../../components/states.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { isApiError } from '../../api/client.api.ts';
 import { useMutation, useQuery } from '../../data/query.data.ts';
@@ -70,12 +70,12 @@ function WhoMayUseForm({ connection }: { connection: Connection }) {
     const direct = await grant.run({ body: { connectionId: connection.id, grantee: { kind: 'scope', id: scopeId }, access: 'read' } });
     if (direct.ok) return 'given';
     if (!(isApiError(direct.error) && direct.error.kind === 'forbidden')) {
-      setFailure(direct.error);
+      setFailure(grant.error ?? direct.error);
       return 'failed';
     }
     const asked = await ask.run({ body: { connectionId: connection.id, scopeId } });
     if (asked.ok) return asked.data.request.decidedAt !== null ? 'given' : 'asked';
-    setFailure(asked.error);
+    setFailure(ask.error ?? asked.error);
     return 'failed';
   };
 
@@ -161,7 +161,8 @@ export function GiveYourselfAccess() {
           if (done.ok) given += 1;
         }
         setBusy(false);
-        say(given === live.length ? `You may read all ${live.length} connected systems. Ask again.` : `You may read ${given} of ${live.length} connected systems.`);
+        say(given === live.length ? `You may read all ${live.length} connected systems. Ask again.`
+          : `You may read ${given} of ${live.length} connected systems; the rest failed: ${explain(grant.error).detail}`, given === live.length ? undefined : { tone: 'danger' });
       }}>Give myself access to every connected system</Button>
     </p>
   );
