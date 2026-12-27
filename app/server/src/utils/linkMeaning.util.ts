@@ -106,9 +106,15 @@ export function roleOf(field: string, targetObject: string): string {
 }
 
 /** ai (ENG-788): Silo's AI read what a field named for a role names, its values having held; never above a person. */
-export type MeaningAuthority = 'declared' | 'person' | 'documented' | 'names' | 'ai' | 'none';
+export type MeaningAuthority = 'declared' | 'person' | 'documented' | 'names' | 'behaviour' | 'ai' | 'none';
 /** ENG-788: what Silo's AI said a field named for a role names, and why. */
 export interface AiMeaning { role: string; reasons: string }
+/**
+ * ENG-790: what the link's records showed about it (utils/linkBehaviour.util.ts): supported (they behave as references
+ * to the records named, by time or agreement with another path), contradicted (by time: no more within the named records'
+ * lives than chance), or neither; and why, in words.
+ */
+export interface BehaviourMeaning { verdict: 'supports' | 'contradicts' | 'insufficient'; words: string }
 /** target: the field is named for what it refers to; role: it names something else; replacement: one record replacing another. */
 export type MeaningSays = 'target' | 'role' | 'replacement';
 
@@ -123,7 +129,7 @@ export interface LinkMeaning {
   words: string | null;
   /** What documentation says the field is (a dictionary's description, a vendor pack's meaning), where it says (stage 7). */
   documented: string | null;
-  /** ENG-788: why Silo's AI read the field so, where its reading settled the meaning. */
+  /** ENG-788: why Silo's AI read the field so, where its reading settled the meaning; ENG-790: what its records showed. */
   reasons?: string | null;
   /** Declared, confirmed by a person, said by documentation or the source's names, or read by Silo's AI: used as fact only once it is. */
   established: boolean;
@@ -140,7 +146,8 @@ export interface MeaningEnds {
  * fields' further holder fields, any of which may be the one named for the key.
  */
 export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean, words: string | null = null,
-  extra: readonly { holderField: string; targetField: string }[] = [], documented: string | null = null, ai: AiMeaning | null = null): LinkMeaning {
+  extra: readonly { holderField: string; targetField: string }[] = [], documented: string | null = null, ai: AiMeaning | null = null,
+  behaviour: BehaviourMeaning | null = null): LinkMeaning {
   const self = ends.holder.connectionId === ends.target.connectionId && ends.holder.object === ends.target.object;
   const replacement = self ? replacementOf(ends.holder.field) : undefined;
   const keys = [{ holderField: ends.holder.field, targetField: ends.target.field }, ...extra];
@@ -148,14 +155,17 @@ export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean,
   // Stage 12 (ENG-649): or in an abbreviation of the record or key it refers to (PRJ_CD for a project code).
   const abbreviated = !named && keys.some((k) => abbreviates(k.holderField, ends.target.object, k.targetField));
   const says: MeaningSays = replacement !== undefined ? 'replacement' : named || abbreviated ? 'target' : 'role';
-  // ENG-788: a field named for a role that nothing else settles is settled by Silo's AI's reading, where it gave one.
+  // ENG-790: a field named for a role that nothing else settles is settled by how its records behave, where they show it;
+  // ENG-788: else by Silo's AI's reading, where it gave one, unless its records contradict it.
   const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
-    : confirmed ? 'person' : documented !== null ? 'documented' : says !== 'role' ? 'names' : ai !== null ? 'ai' : 'none';
+    : confirmed ? 'person' : documented !== null ? 'documented' : says !== 'role' ? 'names'
+      : behaviour?.verdict === 'supports' ? 'behaviour' : ai !== null && behaviour?.verdict !== 'contradicts' ? 'ai' : 'none';
   return {
     // An abbreviation calls the record by its own name ("prj" is the project).
     role: words ?? (authority === 'ai' ? ai!.role : abbreviated ? singular(ends.target.object).replace(/_/g, ' ') : roleOf(ends.holder.field, ends.target.object)), says,
     ...(replacement === undefined ? {} : { replacement }),
-    authority, words, documented, ...(authority === 'ai' ? { reasons: ai!.reasons } : {}), established: authority !== 'none',
+    authority, words, documented,
+    ...(authority === 'ai' ? { reasons: ai!.reasons } : authority === 'behaviour' ? { reasons: behaviour!.words } : {}), established: authority !== 'none',
   };
 }
 

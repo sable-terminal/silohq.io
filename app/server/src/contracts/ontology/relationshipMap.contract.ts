@@ -62,7 +62,7 @@ export const linkMeaning = z.object({
   says: z.enum(['target', 'role', 'replacement']),
   replacement: z.enum(['replaced_by', 'replaces']).optional(),
   /** ai (ENG-788): Silo's AI read what the field names, the values having held; a person may say it is wrong at any time. */
-  authority: z.enum(['declared', 'person', 'documented', 'names', 'ai', 'none']),
+  authority: z.enum(['declared', 'person', 'documented', 'names', 'behaviour', 'ai', 'none']),
   words: z.string().nullable(),
   /** Stage 7: what documentation says the field is (a dictionary's description, a vendor pack's meaning). */
   documented: z.string().nullable(),
@@ -191,7 +191,7 @@ export type PatternView = z.infer<typeof patternView>;
 
 export const evidenceView = z.object({
   id: z.uuid(),
-  kind: z.enum(['discovery', 'validation', 'person', 'ai']),
+  kind: z.enum(['discovery', 'validation', 'person', 'ai', 'behaviour']),
   outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
   tested: z.int(),
   matched: z.int(),
@@ -325,6 +325,12 @@ export const relationshipQuestion = z.object({
      * it is wrong at any time. Read unsurely, they wait for a person, the AI's reading shown.
      */
     ai: z.object({ names: z.boolean(), sure: z.boolean(), role: z.string(), reasons: z.string() }).optional(),
+    /**
+     * ENG-790: what the links' records showed, where they showed something: supports (they behave as references to the
+     * records named, by time or agreement with another path: used now), or contradicts (by time, no more than chance: they
+     * wait, and the AI's reading cannot settle them), in words (counts, never values).
+     */
+    behaviour: z.object({ verdict: z.enum(['supports', 'contradicts']), words: z.string() }).optional(),
   })),
 });
 export type RelationshipQuestion = z.infer<typeof relationshipQuestion>;
@@ -400,7 +406,7 @@ export const proofItem = z.object({
   holder: patternEnd,
   target: patternEnd,
   /** validation: Silo's test; person: a person's decision. */
-  kind: z.enum(['discovery', 'validation', 'person', 'ai']),
+  kind: z.enum(['discovery', 'validation', 'person', 'ai', 'behaviour']),
   outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
   /** The test's method and its version (containment_beta_v1), or person. */
   method: z.string(),

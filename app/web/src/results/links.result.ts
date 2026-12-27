@@ -9,8 +9,10 @@ import type { Result } from './structure.result.ts';
  * a person, checked against the data (and when), or confirmed by a person. A link found from the values is never used
  * before one of those, so nothing here is a guess (pure).
  */
-export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names, 'link'>): { routeId: string; words: string }[] {
+export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names, 'link'>): { routeId: string; words: string; aiRead?: { patternId: string; role: string } }[] {
   const out = new Map<string, string>();
+  // ENG-788, ENG-790: a link used on what Silo read without a person (its AI, its records), which a person may say is wrong from here.
+  const aiRead = new Map<string, { patternId: string; role: string }>();
   for (const l of result.lineage) {
     for (const hop of l.route) {
       if (out.has(hop.routeId)) continue;
@@ -21,7 +23,10 @@ export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names
       const meaning = hop.meaning === undefined ? '' : hop.meaning.words !== null ? `. In a person's words, ${hop.meaning.words}`
         : hop.meaning.authority === 'names' ? `. It is the ${hop.meaning.role}, as the field's name says`
           // ENG-788: never fixed fact: whoever may confirm the model can say it is wrong, and answers stop using it.
-          : hop.meaning.authority === 'ai' ? `. Silo's AI read it as the ${hop.meaning.role}; if that is wrong, say so under Questions about links and answers stop using it` : '';
+          : hop.meaning.authority === 'ai' ? `. Silo's AI read it as the ${hop.meaning.role}; if that is wrong, say so and answers stop using it`
+            // ENG-790: settled by how its records behave, put right the same way.
+            : hop.meaning.authority === 'behaviour' ? `. Its records show it names the ${hop.meaning.role}; if that is wrong, say so and answers stop using it` : '';
+      if ((hop.meaning?.authority === 'ai' || hop.meaning?.authority === 'behaviour') && hop.patternId !== undefined) aiRead.set(hop.routeId, { patternId: hop.patternId, role: hop.meaning.role });
       const at = hop.asOf === undefined ? '' : `. Followed at each record's ${hop.asOf.field}, to the record in effect then`
         + (hop.asOf.unknown === 0 ? '' : `; for ${hop.asOf.unknown} ${hop.asOf.unknown === 1 ? 'record' : 'records'} none was in effect then, so that is unknown and nothing is shown`);
       const now = hop.changedSince === undefined || hop.changedSince.changed === 0 ? ''
@@ -29,7 +34,7 @@ export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names
       out.set(hop.routeId, `${name.charAt(0).toUpperCase()}${name.slice(1)}: ${how}${meaning}${at}${now}`);
     }
   }
-  return [...out].map(([routeId, words]) => ({ routeId, words }));
+  return [...out].map(([routeId, words]) => ({ routeId, words, ...(aiRead.has(routeId) ? { aiRead: aiRead.get(routeId)! } : {}) }));
 }
 
 /** The validations an answer's links stood on, once each (pure). */

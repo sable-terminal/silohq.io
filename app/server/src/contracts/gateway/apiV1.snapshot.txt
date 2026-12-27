@@ -31482,9 +31482,10 @@ op POST /api/v1/ontology/object-sets/{objectSetId}/runs runOntologyObjectSet 200
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|names|none|person
                   role string!
                   words string!?
+                patternId string:uuid
                 routeId string:uuid!
                 validation object
                   at string!
@@ -33231,6 +33232,9 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
               reasons string!
               role string!
               sure boolean!
+            behaviour object
+              verdict string! enum=contradicts|supports
+              words string!
             links array!
               [] object!
                 holder object!
@@ -33254,6 +33258,9 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
               reasons string!
               role string!
               sure boolean!
+            behaviour object
+              verdict string! enum=contradicts|supports
+              words string!
             links array!
               [] object!
                 holder object!
@@ -33360,7 +33367,7 @@ op GET /api/v1/ontology/relationships listOntologyRelationships 200 model:read
         linkTypeId string:uuid!?
         matched integer!?
         meaning object!
-          authority string! enum=ai|declared|documented|names|none|person
+          authority string! enum=ai|behaviour|declared|documented|names|none|person
           documented string!?
           established boolean!
           reasons string?
@@ -33397,7 +33404,7 @@ op POST /api/v1/ontology/relationships/proof proveOntologyRelationships 200 mode
           connectionId string:uuid!
           field string!
           object string!
-        kind string! enum=ai|discovery|person|validation
+        kind string! enum=ai|behaviour|discovery|person|validation
         matched integer!
         method string!
         outcome string! enum=confirmed|fail|insufficient|pass|rejected|supports
@@ -33439,7 +33446,7 @@ op POST /api/v1/ontology/relationships/retest retestOntologyRelationships 200 mo
             connectionId string:uuid!
             field string!
             object string!
-          kind string! enum=ai|discovery|person|validation
+          kind string! enum=ai|behaviour|discovery|person|validation
           matched integer!
           method string!
           outcome string! enum=confirmed|fail|insufficient|pass|rejected|supports
@@ -33470,7 +33477,7 @@ op POST /api/v1/ontology/relationships/retest retestOntologyRelationships 200 mo
             connectionId string:uuid!
             field string!
             object string!
-          kind string! enum=ai|discovery|person|validation
+          kind string! enum=ai|behaviour|discovery|person|validation
           matched integer!
           method string!
           outcome string! enum=confirmed|fail|insufficient|pass|rejected|supports
@@ -33544,7 +33551,7 @@ op GET /api/v1/ontology/relationships/{patternId} readOntologyRelationship 200 m
         complete boolean!
         createdAt string!
         id string:uuid!
-        kind string! enum=ai|discovery|person|validation
+        kind string! enum=ai|behaviour|discovery|person|validation
         matched integer!
         newTested integer!
         outcome string! enum=confirmed|fail|insufficient|pass|rejected|supports
@@ -33633,7 +33640,7 @@ op GET /api/v1/ontology/relationships/{patternId} readOntologyRelationship 200 m
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -33736,7 +33743,7 @@ op POST /api/v1/ontology/relationships/{patternId}/decisions decideOntologyRelat
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -33832,7 +33839,7 @@ op POST /api/v1/ontology/relationships/{patternId}/disputes disputeOntologyRelat
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -33926,7 +33933,7 @@ op POST /api/v1/ontology/relationships/{patternId}/undo undoOntologyRelationship
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -38398,9 +38405,10 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|names|none|person
                   role string!
                   words string!?
+                patternId string:uuid
                 routeId string:uuid!
                 validation object
                   at string!
@@ -38757,9 +38765,10 @@ op POST /api/v1/plans/named runNamedPlan 200 query:read
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|names|none|person
                   role string!
                   words string!?
+                patternId string:uuid
                 routeId string:uuid!
                 validation object
                   at string!
@@ -40089,9 +40098,10 @@ op POST /api/v1/questions compileQuestion 200 query:read
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|names|none|person
                   role string!
                   words string!?
+                patternId string:uuid
                 routeId string:uuid!
                 validation object
                   at string!
@@ -43806,9 +43816,10 @@ op GET /api/v1/results/{queryId} readResult 200 actions:read
             confirmed const:true
             linkTypeId string:uuid!
             meaning object
-              authority string! enum=ai|declared|documented|names|none|person
+              authority string! enum=ai|behaviour|declared|documented|names|none|person
               role string!
               words string!?
+            patternId string:uuid
             routeId string:uuid!
             validation object
               at string!
@@ -48122,9 +48133,10 @@ op POST /api/v1/studio/apps/{appId}/variables/{variable}/runs runAppVariable 200
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|names|none|person
                   role string!
                   words string!?
+                patternId string:uuid
                 routeId string:uuid!
                 validation object
                   at string!

@@ -742,7 +742,8 @@ never lower a threshold. AI interpreting a field name is not evidence by itself 
     11 group has none;
   - a shared vocabulary across organisations, which would need Tommy's decision on what leaves a cell (invariant 11);
   - evidence from activity, time or agreement across paths. Real estates carry it, but the stage 11 generator does not
-    (each reference is drawn on its own), so it cannot be measured fairly here.
+    (each reference is drawn on its own), so it cannot be measured fairly here. (Built in stage 19, ENG-790, and measured
+    on a realistic estate.)
 
 ### Incomplete source data (stage 13, ENG-650)
 
@@ -1045,6 +1046,80 @@ right easily and it is never treated as unchangeable.
   95% on its own, not met (85.9%). Names alone will not settle the rest safely: activity, time and agreement across
   paths (ENG-790) and a shared vocabulary (ENG-789) are next.
 
+### How records behave, and a realistic estate (stage 19, ENG-790)
+
+Tommy, 27 December 2026: "yes well build a real one". The stage 11 group draws each reference on its own, so it carries
+none of the evidence a real estate carries: records that change together, work in a believable order, and paths that
+agree. ENG-790 builds an estate that does, then gives C.H.A.O.S that evidence and measures it.
+
+- **The realistic estate** (`app/web/tests/benchmark/estateCompany.benchmark.ts`; `deployment.benchmark.ts --estate
+  realistic`). Selworth Process Engineering, fictional: 21 systems, 82,890 records over three years (January 2024 to
+  December 2026), 42 true joins (36 named for a role, 2 in a legacy abbreviation, 4 for what they refer to) and six traps.
+  - Masters with lives of their own, numbered in the order made: people hired and leaving, depots opened and closed,
+    customers won and lost, suppliers, parts, assets (commissioned, disposed of), projects, cost centres.
+  - Work in the order it happens: an order, its despatch, its invoice; a purchase order, its receipt; each record naming
+    people, places and things that existed and were in use on its date. One reference in a hundred is made in error; a
+    few name records that do not exist.
+  - The same fact by two paths: a despatch's consignee is its order's customer (98%); an invoice's bill-to is its
+    order's (97%); a work order's location is its asset's depot (96%).
+  - Six traps whose every value is a master's code: stores bays labelled like depots, course codes like cost centres, a
+    supplier's own invoice numbers like ours, a customer's own purchase order numbers like our orders, and two numbered
+    in date order as real stock is (visitor badges like payroll numbers, pallet tags like asset tags), so their numbers
+    follow time as the masters' do.
+  - The true model is kept apart from the data, for scoring. Every name and code is made up.
+- **Time** (`utils/linkBehaviour.util.ts`, `ontology/linkBehaviour.service.ts`). A record names something that existed on
+  its date. Each of the holder's dates (its fields typed date or date-time) is set against each life the named records'
+  dates make (from one date to another, where it always comes first, or from one on), and the share falling within it is
+  compared with chance: the same records against other records' lives (eight shuffles), and against those whose keys are
+  next to it (three either side), the higher taken. Codes are often numbered in the order made, so two kinds numbered in
+  date order agree with time by their numbering alone; their neighbours' lives agree as well, so that is not evidence.
+  A link is supported where its records fall outside a life at most half as often as chance would put them, at most 3%
+  of the time, over at least 30 records naming at least 10, with a Chernoff bound below one in a billion. Where they fall
+  within a life no more often than chance (within five points) and chance is at most 70%, the records contradict it.
+- **Agreement.** Another path of established links from the same records to the same record: through another of the
+  holder's links and on (a despatch's order, then its customer), or back from the record named (an invoice's despatch's
+  consignee against its own bill-to). Supported where at least nine in ten agree and chance (a shuffle) at most three in
+  ten, the same bound. Disagreement contradicts nothing: a record may rightly name another.
+- **What they settle.** After each background pass and before Silo's AI reads anything, the links waiting on their
+  meaning, and those only the AI's reading settles, are read (20 a pass, each once; one showing nothing is read again
+  when more paths to its record are established). Supported, the meaning is established with authority `behaviour`
+  (after a name that says it, before the AI's reading), its role the field's own name; contradicted, the AI's reading
+  cannot settle it and it waits for a person, with why. Either way the evidence (kind `behaviour`) says so in counts,
+  never values, and the reading is audited (`relationship_behaviour_read`). What the records settled is listed with what
+  the AI read under "Settled by Silo", with Right and Wrong, and an answer using it carries the same one-press fix.
+- **Measured on 27 December 2026** (the local test Silo, connectors given):
+
+  The realistic estate (42 joins, six traps):
+
+  | | Names only (no model) | With how records behave (no model) | With how records behave and Silo's AI |
+  |---|---|---|---|
+  | Proven on its own | 9 of 42 | 38 of 42 (90.5%) | 40 of 42 (95.2%) |
+  | Of those, from how records behave | 0 | 29 | 29 |
+  | Of those, on the AI's reading | 0 | 0 | 2 |
+  | Wrong links used as fact | 0 | 0 | 0 |
+  | Questions asked, and answers given (the six traps' among them) | | 7, 8 | 6, 6 |
+
+  - Names only is the same run's links proven by their names (abbreviations and names for what they refer to).
+  - The 40 are every join discovered. Two are links from a table to itself (a depot's parent, a ticket that follows
+    another), which discovery does not propose (ENG-792).
+  - The AI read two traps surely as references: a customer's own purchase order number as our order, a supplier's own
+    invoice number as our invoice. Their records contradicted both (each fell after the record it seemed to name about
+    half the time, as chance would put it), so neither was used. On an earlier run, before a contradiction could come
+    from a life with no end, both were used as fact: 2 wrong. Four traps are contradicted by their records; stores bays
+    and course codes, whose look-alike records last throughout, are not, and the AI read both as not naming them.
+  - The end-to-end tasks (layer 1, structured plans, no model; `tasks.benchmark.ts --estate realistic`): 50 tasks.
+    Before any answer, 38 right, 0 wrong, 10 refused (the six traps and four waiting for a person) and 2 with no link
+    (the two above). After 8 answers, 42 right and 0 wrong. Under the faults, nothing wrong but the planted one (a
+    person wrongly confirming a trap, which Silo follows as a person's word, as stage 17 records). The people system
+    failing part way through does not bite here: its staff fit in the first page.
+  - The stage 11 group, whose masters carry no dates and whose references agree with nothing, gains nothing from it and
+    loses nothing: 115 of 185 proven by names with no model, as before; no wrong link. Its run with Silo's AI after
+    ENG-790 waits on the model being reachable again (the local Silo's Google sign-in lapsed at 16:28).
+- **Against Tommy's targets on the estate:** at least 95% on its own, met with the AI (95.2%; 90.5% with no model); no
+  wrong link used as fact, met; at most 10 confirmations, met (6 questions).
+- **What it is not.** A synthetic estate shows the engine on data built to carry the evidence; real estates carry more
+  dates (and more that are unrelated), and dirtier history. Reads are bounded (20 links a pass, 1,000 keys a test).
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -1075,6 +1150,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 16. Silo-written connectors, costed (ENG-653) | All | The cost of the deployment test with connectors Silo writes, from its own metering; a smaller test first, after a ceiling is agreed | CH-107 |
 | 17. Task accuracy and fault tolerance (ENG-654) | All | Layer 1: structured plans across the group, before and after people's answers and with faults planted (no model); layer 2: the same through Ask (paid, waits for an estimate) | Invariant 10 |
 | 18. Names read by Silo's AI (ENG-788) | Validate deterministically | A sure reading of a validated link's name settles its meaning as the AI's; the rest wait with the reading shown; Right or Wrong in one press (Tommy, 27 Dec) | CH-108 targets |
+| 19. How records behave (ENG-790) | Validate deterministically | A realistic estate with history; time and agreement as evidence of meaning, from counts; a contradiction keeps the AI's reading from settling a link | CH-108 targets |
 
 ## What stays open
 

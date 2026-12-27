@@ -89,7 +89,8 @@ export function LinkQuestions() {
                   {x.wantedAt !== null ? <> <Badge tone="warn" title="A question or task needed one of these links and could not use it until this is answered">Needed by a task</Badge></>
                     : x.needed ? <> <Badge tone="info" title="Saved work or a proven route depends on one of these links">In use</Badge></> : null}
                   {/* ENG-788: where Silo's AI read the name as something else, it says why; the answer is still a person's. */}
-                  {x.ai === undefined ? null : <span className={styles.muted}><br />{x.ai.names ? `Silo's AI thinks it may be the ${x.ai.role}, but is not sure` : 'Silo\'s AI thinks not'}: {x.ai.reasons}</span>}
+                  {x.behaviour?.verdict === 'contradicts' ? <span className={styles.muted}><br />Its records suggest not: {x.behaviour.words}.</span>
+                    : x.ai === undefined ? null : <span className={styles.muted}><br />{x.ai.names ? `Silo's AI thinks it may be the ${x.ai.role}, but is not sure` : 'Silo\'s AI thinks not'}: {x.ai.reasons}</span>}
                 </span>
               ) },
               { id: 'fields', header: 'Fields', width: 'sm', align: 'end', sortValue: (x) => x.links.length, cell: (x) => String(x.links.length) },
@@ -127,7 +128,7 @@ function ReadByAi({ read }: { read: readonly Question[] }) {
   const reply = async (q: Question, named: Named, right: boolean) => {
     const r = await answer.run({ body: {
       target: q.target, name: named.name, answer: right ? 'yes' : 'no', patternIds: named.links.map((l) => l.patternId),
-      ...(right && named.ai !== undefined ? { meaning: named.ai.role } : {}),
+      ...(right && named.ai !== undefined && named.behaviour?.verdict !== 'supports' ? { meaning: named.ai.role } : {}),
     } });
     if (!r.ok) return;
     const n = r.data.decided;
@@ -135,16 +136,17 @@ function ReadByAi({ read }: { read: readonly Question[] }) {
       : `${plural(n, 'link')} named ${named.name} rejected: answers stop using ${n === 1 ? 'it' : 'them'} now. You can undo this on each link.`);
   };
   return (
-    <Section title="Read by Silo's AI"
-      description={`Every value in these fields is a key of the record named, and Silo's AI read their names as meaning that record, so answers use them now: ${plural(links, 'link')}. If one is wrong, say so and answers stop using it at once.`}>
+    <Section title="Settled by Silo"
+      description={`Every value in these fields is a key of the record named, and Silo settled what they mean without anyone's word, from how their records behave or its AI's reading of their names, so answers use them now: ${plural(links, 'link')}. If one is wrong, say so and answers stop using it at once.`}>
       {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
       {read.map((q) => {
         const kind = kindOf(q.target.object);
         return (
           <DataTable key={keyOf(q)} label={`Fields holding ${q.target.object}.${q.target.field} from ${nameOf(q.target.connectionId)}`} rows={q.names} rowKey={(x) => x.name} columns={[
             { id: 'name', header: 'Named', primary: true, cell: (x) => <span className={styles.mono}>{x.name}</span> },
-            { id: 'read', header: 'Silo\'s AI read it as', cell: (x) => (
-              <span>{x.ai === undefined ? `${article(kind)} ${kind}` : `the ${x.ai.role}, ${article(kind)} ${kind}`}{x.ai !== undefined ? <span className={styles.muted}><br />{x.ai.reasons}</span> : null}</span>
+            { id: 'read', header: 'Silo reads it as', cell: (x) => (
+              <span>{x.ai === undefined || x.behaviour?.verdict === 'supports' ? `${article(kind)} ${kind}` : `the ${x.ai.role}, ${article(kind)} ${kind}`}
+                <span className={styles.muted}><br />{x.behaviour?.verdict === 'supports' ? `Its records show it: ${x.behaviour.words}.` : x.ai !== undefined ? `Silo's AI: ${x.ai.reasons}` : null}</span></span>
             ) },
             { id: 'fields', header: 'Fields', width: 'sm', align: 'end', sortValue: (x) => x.links.length, cell: (x) => String(x.links.length) },
             { id: 'where', header: 'In', cell: (x) => <Where named={x} /> },

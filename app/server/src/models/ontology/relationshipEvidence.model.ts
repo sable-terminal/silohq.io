@@ -11,7 +11,7 @@ export interface RelationshipEvidence {
   id: string;
   organisationId: string;
   patternId: string;
-  kind: 'discovery' | 'validation' | 'person' | 'ai';
+  kind: 'discovery' | 'validation' | 'person' | 'ai' | 'behaviour';
   outcome: 'supports' | 'pass' | 'fail' | 'insufficient' | 'confirmed' | 'rejected';
   method: string;
   tested: number;
@@ -36,7 +36,7 @@ export interface NewRelationshipEvidence {
   id: string;
   organisationId: string;
   patternId: string;
-  kind: 'discovery' | 'validation' | 'person' | 'ai';
+  kind: 'discovery' | 'validation' | 'person' | 'ai' | 'behaviour';
   outcome: 'supports' | 'pass' | 'fail' | 'insufficient' | 'confirmed' | 'rejected';
   method: string;
   tested?: number;

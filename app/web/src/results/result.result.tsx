@@ -18,7 +18,8 @@ import { SelectField } from '../components/field.component.tsx';
 import { ResultTable, type TableChoice } from '../components/result.component.tsx';
 import { ErrorMessage, Loading } from '../components/states.component.tsx';
 import { TabPanel, Tabs } from '../components/tabs.component.tsx';
-import { useBlocked, useData, useQuery } from '../data/query.data.ts';
+import { useToast } from '../components/toast.component.tsx';
+import { useBlocked, useData, useMutation, useQuery } from '../data/query.data.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
 import { objectHref } from '../navigation/links.navigation.ts';
 import { hrefWith } from '../utils/href.util.ts';
@@ -129,7 +130,7 @@ function Selected({ result, shape, names, selection, onClear, actions, behind }:
           {followed.length > 0 ? (
             <>
               <p className={styles.muted}>Links followed</p>
-              <ul className={styles.sources}>{followed.map((f) => <li key={f.routeId}>{f.words}</li>)}</ul>
+              <ul className={styles.sources}>{followed.map((f) => <li key={f.routeId}>{f.words}{f.aiRead === undefined ? null : <> <WrongReading patternId={f.aiRead.patternId} role={f.aiRead.role} /></>}</li>)}</ul>
               {/* Stage 8: how each link was checked, and checked again now. */}
               <LinkProof result={result} />
             </>
@@ -143,6 +144,28 @@ function Selected({ result, shape, names, selection, onClear, actions, behind }:
       </div>
       {group !== undefined ? behind?.(group.key) : null}
     </section>
+  );
+}
+
+/**
+ * ENG-788: a link used on Silo's AI's reading of its name, said to be wrong from the answer itself, in one press: the link
+ * is rejected in the person's name (who may confirm the model), and answers stop using it at once. Undone on the link.
+ */
+function WrongReading({ patternId, role }: { patternId: string; role: string }) {
+  const decide = useMutation('decideOntologyRelationship', { invalidates: ['listOntologyRelationshipQuestions', 'listOntologyRelationships', 'readOntologyRelationship'] });
+  const say = useToast();
+  const [done, setDone] = useState(false);
+  if (done) return <span className={styles.muted}>Said to be wrong: answers no longer use it.</span>;
+  return (
+    <>
+      <Button size="sm" variant="ghost" disabled={decide.pending} onClick={async () => {
+        const r = await decide.run({ params: { patternId }, body: { decision: 'reject', reason: `Not the ${role}, as Silo's AI read it` } });
+        if (!r.ok) return;
+        setDone(true);
+        say('The link is rejected in your name: answers stop using it now, and this answer is worked out again when asked. You can undo it on the link.');
+      }}>It is not the {role}</Button>
+      {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
+    </>
   );
 }
 

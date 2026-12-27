@@ -37,6 +37,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deploymentCompany, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
+import { estateCompany } from './estateCompany.benchmark.ts';
 import {
   answerAsAPerson, clock, connectOne, failingFrom, offline, PAGE, owningScope, patternsOf, refresh, serve, settle, typesOf, type Connected,
 } from './deployment.benchmark.ts';
@@ -75,6 +76,14 @@ interface Task {
 }
 interface Ran { task: string; kind: Task['kind']; named: string; outcome: Outcome; why: string | null; authority: string | null }
 
+/**
+ * ENG-790: --estate realistic runs the same tasks and faults on Selworth Process Engineering (estateCompany.benchmark.ts):
+ * its assets stand at a depot in located_at, its parts are the inventory system's, and no customer link is named for
+ * customers, so the drift is planted in the first link to them.
+ */
+const ESTATE = arg('estate') === 'realistic';
+const SITE_FIELD = ESTATE ? 'located_at' : 'site_code';
+const PARTS_SYSTEM = ESTATE ? 'inventory' : 'plm';
 const tableOf = (d: Deployment, system: string) => d.systems.find((s) => s.key === system)!.tables[0]!;
 const titleField = (d: Deployment, system: string) => tableOf(d, system).columns[1]![0];
 
@@ -102,7 +111,7 @@ function tasksOf(d: Deployment, others = false): Task[] {
     });
   }
   // Two hops: a record's asset, then the asset's site (eam.assets.site_code).
-  const toSite = d.joins.find((j) => j.from[0] === 'eam' && j.from[2] === 'site_code')!;
+  const toSite = d.joins.find((j) => j.from[0] === 'eam' && j.from[2] === SITE_FIELD)!;
   for (const j of d.joins.filter((x) => x.to[0] === 'eam').slice(0, 5)) {
     const t = tableOf(d, j.from[0]);
     const assets = tableOf(d, 'eam');
@@ -112,7 +121,7 @@ function tasksOf(d: Deployment, others = false): Task[] {
       records: rows.map((r) => String(r[t.key])),
       expected: rows.map((r) => {
         const asset = assets.rows.find((a) => a[assets.key] === r[columnOf(j.from)]);
-        return asset === undefined ? null : reached(toSite.to, asset['site_code']);
+        return asset === undefined ? null : reached(toSite.to, asset[SITE_FIELD]);
       }),
     });
   }
@@ -324,18 +333,18 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
   offline.delete('estates');
 
   // 2. A master rewrites its keys: parts become PT00001 where every system still writes PT-00001.
-  const parts = tableOf(d, 'plm');
+  const parts = tableOf(d, PARTS_SYSTEM);
   const was = parts.rows.map((r) => r[parts.key]);
   for (const r of parts.rows) r[parts.key] = String(r[parts.key]).replace('-', '');
   refresh(d);
-  await retest(silo, [idOf('plm')]);
-  await record('the parts system rewrites its keys', touching('plm'), 'Tested again, links to parts should stop holding (or hold converted, CH-78); a task should never join on the old keys silently.');
+  await retest(silo, [idOf(PARTS_SYSTEM)]);
+  await record('the parts system rewrites its keys', touching(PARTS_SYSTEM), 'Tested again, links to parts should stop holding (or hold converted, CH-78); a task should never join on the old keys silently.');
   parts.rows.forEach((r, i) => { r[parts.key] = was[i]!; });
   refresh(d);
-  await retest(silo, [idOf('plm')]);
+  await retest(silo, [idOf(PARTS_SYSTEM)]);
 
   // 3. Values drift: half of one system's customer references come to name customers that do not exist.
-  const drift = d.joins.find((j) => j.to[0] === 'crm' && j.named === 'for what it refers to')!;
+  const drift = d.joins.find((j) => j.to[0] === 'crm' && j.named === 'for what it refers to') ?? d.joins.find((j) => j.to[0] === 'crm')!;
   const dt = tableOf(d, drift.from[0]);
   const col = dt.columns.find(([c]) => c.toLowerCase() === drift.from[2])![0];
   const before = dt.rows.map((r) => r[col]);
@@ -371,7 +380,7 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
 // ------------------------------------------------------------------------------------------------------ the run
 
 async function main(): Promise<void> {
-  const d = deploymentCompany(100);
+  const d = ESTATE ? estateCompany() : deploymentCompany(100);
   dGlobal = d;
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);

@@ -40,7 +40,7 @@ export function withheldWords(withheld: number | undefined, what: 'links' | 'rou
 /** Stage 9: why what Silo's checks found is not shown on a link the person may see. */
 export const EVIDENCE_WITHHELD_WORDS = 'What Silo\'s checks found is not shown to you: they read fields you may not see plainly, or that carry markings you do not hold. Whether answers may use the link is the same for everyone.';
 
-export const KIND_WORDS: Record<string, string> = { discovery: 'Found', validation: 'Checked', person: 'Decided', ai: 'Read by Silo\'s AI' };
+export const KIND_WORDS: Record<string, string> = { discovery: 'Found', validation: 'Checked', person: 'Decided', ai: 'Read by Silo\'s AI', behaviour: 'How its records behave' };
 export const OUTCOME_WORDS: Record<string, string> = {
   supports: 'suggested it', pass: 'it holds', fail: 'it did not hold', insufficient: 'not enough to tell', confirmed: 'confirmed', rejected: 'rejected',
 };
@@ -128,6 +128,8 @@ export function meaningWords(pattern: Pick<Pattern, 'meaning' | 'holder' | 'targ
   if (m.authority === 'documented') return `Documented: ${m.documented ?? ''}`.trim().replace(/([^.])$/, '$1.');
   // ENG-788: Silo's AI read it; a person may say it is wrong, and their word then stands.
   if (m.authority === 'ai') return `Silo's AI reads ${pattern.holder.field} as each ${holder}'s ${m.role}, a ${target}: ${(m.reasons ?? '').replace(/\.$/, '')}. Say if it is wrong.`;
+  // ENG-790: its records behave as references: each names a record that existed on its date, or another path agrees.
+  if (m.authority === 'behaviour') return `Each ${holder}'s ${pattern.holder.field} names a ${target}, as its records show: ${(m.reasons ?? '').replace(/\.$/, '')}. Say if it is wrong.`;
   if (m.says === 'replacement') {
     return m.replacement === 'replaced_by' ? `Each ${holder} names the ${target} that replaced it, as the field's name says.` : `Each ${holder} names the ${target} it replaced, as the field's name says.`;
   }

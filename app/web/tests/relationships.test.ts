@@ -89,6 +89,17 @@ describe('the links an answer followed', () => {
     assert.equal(followed[1]!.words, 'Has inspections: found from the values and confirmed by a person');
     assert.equal(followed[2]!.words, 'A link: declared by the system or a person');
   });
+
+  test('ENG-788: one used on Silo\'s AI\'s reading says so, and names the link so a person may say from the answer that it is wrong', () => {
+    const lineage = [{ route: [{
+      linkTypeId: 'l1', routeId: 'r1', validation: { id: 'v1', at: '2026-12-27T10:00:00Z' }, patternId: 'p1',
+      meaning: { role: 'approver', authority: 'ai', words: null },
+    }, { linkTypeId: 'l2', routeId: 'r2', meaning: { role: 'part', authority: 'names', words: null } }] }];
+    const followed = linksFollowed({ lineage } as never, { link: (id: string) => ({ l1: 'approved by', l2: 'part' } as Record<string, string>)[id] });
+    assert.match(followed[0]!.words, /Silo's AI read it as the approver; if that is wrong, say so and answers stop using it$/);
+    assert.deepEqual(followed[0]!.aiRead, { patternId: 'p1', role: 'approver' });
+    assert.equal(followed[1]!.aiRead, undefined, 'a link whose name says it has nothing to put right here');
+  });
 });
 
 describe('what a link means, and when it holds (stage 6, ENG-642)', () => {

@@ -22,5 +22,7 @@ export const ONTOLOGY_EVENTS = [
   'relationship_tested', 'relationship_confirmed', 'relationship_rejected', 'relationship_disputed', 'relationship_undone', 'relationship_standing_answer_made', 'relationship_standing_answer_used', 'relationship_standing_answer_withdrawn', 'relationship_source_changed', 'relationship_written_joins_recorded',
   // ENG-788: Silo's AI read what fields named for a role name (names and counts, never values).
   'relationship_meaning_read',
+  // ENG-790: how found links' records behave was read (counts, never values).
+  'relationship_behaviour_read',
 ] as const;
 export type OntologyEventName = (typeof ONTOLOGY_EVENTS)[number];

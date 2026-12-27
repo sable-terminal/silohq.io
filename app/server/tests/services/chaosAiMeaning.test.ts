@@ -16,13 +16,18 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
+import { runPlan } from '../../src/contracts/executor/result.contract.ts';
+import { getManifest, type OntologyManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
 import { answerRelationshipQuestion, listRelationshipQuestions, listRelationships, type PatternView } from '../../src/contracts/ontology/relationshipMap.contract.ts';
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as modelGatewayService } from '../../src/routes/model-gateway/index.route.ts';
 import { createOntologyService } from '../../src/routes/ontology/index.route.ts';
+import { service as executorService } from '../../src/routes/executor/index.route.ts';
+import { service as plannerService } from '../../src/routes/planner/index.route.ts';
 import { service as pushdownService } from '../../src/routes/pushdown-compiler/index.route.ts';
+import { service as resolutionService } from '../../src/routes/resolution/index.route.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 import { asSchemaSays } from './modelReply.helper.ts';
@@ -75,6 +80,25 @@ const patterns = async (): Promise<PatternView[]> => (await gateway.call(listRel
 const patternOf = async (holderField: string) => (await patterns()).find((p) => p.holder.field === holderField)!;
 const asked = async () => gateway.call(listRelationshipQuestions, {}, cell.as(root));
 type Asked = Awaited<ReturnType<typeof asked>>;
+
+/** Orders and who approved them: across the approved_by link, whatever stands on it now. */
+async function approvers() {
+  const manifest: OntologyManifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+  const typeOf = (object: string) => manifest.objectTypes.find((t) => t.contributingObjects.some((c) => c.sourceObject === object))!;
+  const prop = (object: string, name: string) => typeOf(object).properties.find((p) => p.apiName === name)!.identityId;
+  const link = manifest.linkTypes.find((l) => l.routes.some((r) => r.foreignKeyField === 'approved_by'))!;
+  return cell.client('compile').call(runPlan, {
+    body: {
+      plan: {
+        schemaVersion: '1', ontologyVersionId: manifest.version.id,
+        nodes: [{ objectTypeId: typeOf('orders').id, filters: [{ property: prop('orders', 'order_no'), op: 'in', value: { param: 'p0' } }] }, { objectTypeId: typeOf('employees').id, filters: [] }],
+        hops: [{ from: 0, to: 1, linkTypeId: link.id, routeId: link.routes.find((r) => r.foreignKeyField === 'approved_by')!.id }],
+        select: [{ node: 0, property: prop('orders', 'order_no') }, { node: 1, property: prop('employees', 'full_name') }], sort: [],
+      },
+      parameters: { p0: ['PO-00001', 'PO-00002'] }, trigger: 'structured', useCache: true,
+    },
+  }, cell.as(root));
+}
 const namedIn = (groups: Asked['read'], name: string) => groups.flatMap((g) => g.names).find((n) => n.name === name);
 
 /** Waits for the background tests, then the AI's reading, to have reached every name. */
@@ -129,6 +153,9 @@ before(async () => {
   // The model gateway before the ontology: a service learns the addresses of those started before it.
   await cell.start(modelGatewayService, 'model-gateway', 'test_model_gateway' as never, { MODEL_ROUTES_FILE: routesFile });
   await cell.start(createOntologyService(), 'ontology', 'test_app');
+  await cell.start(resolutionService, 'resolution', 'test_app');
+  await cell.start(plannerService, 'planner', 'test_app');
+  await cell.start(executorService, 'executor', 'test_app');
   gateway = cell.client('gateway');
   root = await cell.signIn('root@acme.example');
   await connect('people', [{ name: 'employees', identifier: ['employee_id'], source: rest('/employees'), fields: [field('employee_id'), field('full_name')] }]);
@@ -195,6 +222,16 @@ describe('what a link\'s name means, read by Silo\'s AI (ENG-788)', () => {
     assert.ok(audited >= 1);
   });
 
+  test('an answer across a link the AI read says so, naming the link a person may say is wrong from the answer', async () => {
+    const out = await approvers();
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 400));
+    if (out.outcome !== 'answer') return;
+    const hop = (out.result.lineage.find((l) => l.node === 1)!).route[0]!;
+    assert.equal(hop.meaning?.authority, 'ai');
+    assert.equal(hop.meaning?.role, 'approver');
+    assert.equal(hop.patternId, (await patternOf('approved_by')).id);
+  });
+
   test('a person says a reading is wrong in one press: its links are no longer used, and it is not read again', async () => {
     const { read } = await asked();
     const group = read.find((g) => g.names.some((n) => n.name === 'approved_by'))!;
@@ -205,6 +242,9 @@ describe('what a link\'s name means, read by Silo\'s AI (ENG-788)', () => {
     assert.equal(p.state, 'rejected');
     assert.equal(p.meaning.established, false);
     assert.equal(namedIn((await asked()).read, 'approved_by'), undefined);
+    // At once: the same question, which was kept, is refused across the link rather than answered from what was kept.
+    const again = await approvers();
+    assert.equal(again.outcome, 'refusal', JSON.stringify(again).slice(0, 400));
   });
 
   test('a person says a reading is right: the link is confirmed in their name, with the AI\'s role', async () => {

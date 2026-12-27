@@ -13,7 +13,7 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   patternId: column.uuid(),
-  kind: z.enum(['discovery', 'validation', 'person', 'ai']),
+  kind: z.enum(['discovery', 'validation', 'person', 'ai', 'behaviour']),
   outcome: z.enum(['supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected']),
   method: column.text({ minChars: 1, maxChars: 100 }),
   tested: column.int4({ gte: 0 }),

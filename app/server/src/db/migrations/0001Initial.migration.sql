@@ -9565,7 +9565,8 @@ create table ontology.relationship_evidence (
   organisation_id        uuid not null references iam.organisations (id),
   pattern_id             uuid not null,
   -- ai (ENG-788): Silo's AI read what a field named for a role names; never above a person's word.
-  kind                   text not null check (kind in ('discovery', 'validation', 'person', 'ai')),
+  -- behaviour (ENG-790): how the link's records behave (time, agreement with another path), in counts.
+  kind                   text not null check (kind in ('discovery', 'validation', 'person', 'ai', 'behaviour')),
   outcome                text not null check (outcome in ('supports', 'pass', 'fail', 'insufficient', 'confirmed', 'rejected')),
   method                 text not null check (length(method) between 1 and 100),
   tested                 integer not null default 0 check (tested >= 0),
