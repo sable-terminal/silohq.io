@@ -27,7 +27,18 @@ export interface Deployment {
   traps: { trap: string; from: Place; to: Place }[];
   /** The kind of key each referring or key field holds ('place' → family), so two fields holding one key are told from a wrong link. */
   familyOf: Map<string, string>;
+  /**
+   * ENG-793: where the task benchmark plants its faults (the stage 11 group's when absent): the system taken offline,
+   * the master whose keys are rewritten, the system failing part way through a read, two hops through a system and its
+   * field to the next, the master whose references drift, and the trap a person wrongly confirms.
+   */
+  faults?: { offline: string; rekey: string; partial: string; twoHop: { system: string; field: string }; drift: string; wronglyConfirm: string } | undefined;
 }
+
+/** The stage 11 group's fault settings. */
+export const GROUP_FAULTS: NonNullable<Deployment['faults']> = {
+  offline: 'estates', rekey: 'plm', partial: 'hr', twoHop: { system: 'eam', field: 'site_code' }, drift: 'crm', wronglyConfirm: 'bay',
+};
 
 /** mulberry32: the same group every run. */
 function random(seed: number): () => number {

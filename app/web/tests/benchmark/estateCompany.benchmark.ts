@@ -327,5 +327,8 @@ export function estateCompany(): Deployment {
   join(['packing', 'pallets', 'despatch'], ['warehouse', 'despatches', 'despatch_no'], 'for what it refers to');
   trap('pallet tags numbered like asset tags, used in order', ['packing', 'pallets', 'pallet_tag'], ['eam', 'assets', 'asset_tag']);
 
-  return { company: ESTATE, systems, joins, traps, familyOf };
+  return {
+    company: ESTATE, systems, joins, traps, familyOf,
+    faults: { offline: 'estates', rekey: 'inventory', partial: 'hr', twoHop: { system: 'eam', field: 'located_at' }, drift: 'crm', wronglyConfirm: 'bay' },
+  };
 }

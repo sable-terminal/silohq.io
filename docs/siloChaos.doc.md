@@ -1120,6 +1120,25 @@ agree. ENG-790 builds an estate that does, then gives C.H.A.O.S that evidence an
 - **What it is not.** A synthetic estate shows the engine on data built to carry the evidence; real estates carry more
   dates (and more that are unrelated), and dirtier history. Reads are bounded (20 links a pass, 1,000 keys a test).
 
+### Frozen for a held-out test (ENG-793)
+
+A review of the 27 December report, which Tommy passed on, found the estate's result not independent: the contradiction
+rule was widened after its first run and measured again on the same estate. So the rules are frozen at `efe2836f` (git
+tag `chaos-rules-frozen-2026-12-27`), and a second estate, in another domain with different traps and systems that keep
+no dates, is scored once against them. Nothing in the server changes until that score is recorded; a change it prompts
+is a new item, measured on yet another held-out set. Each benchmark report says whether the server code is as frozen.
+
+What is frozen, among the rest of the engine:
+
+- Time (`timeTest`): at least 30 dated records naming at least 10; supported at 97% or more within a life, outside it at
+  most half as often as chance (the higher of eight shuffles and the three neighbouring keys either side), with a
+  Chernoff bound below 1e-9; contradicted within five points of chance where chance is at most 70%.
+- Agreement (`agreementTest`): at least 30 records naming at least 10; supported at 90% or more, chance at most 30%,
+  the same bound.
+- Reading: 20 links a pass for behaviour, 1,000 keys a test; Silo's AI 40 names a call, 5 calls a pass, only a sure
+  reading used, its instructions as committed.
+- Discovery and validation: D408's numbers and D-54's containment over rows, unchanged since 25 December.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,

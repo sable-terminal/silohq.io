@@ -16,6 +16,7 @@
 //
 //   node tests/benchmark/deployment.benchmark.ts [--org bench-56] [--systems 100] [--scale 1] [--hours 5] [--origin http://localhost:4100] [--no-answers]
 //     [--estate realistic] (ENG-790: Selworth Process Engineering, estateCompany.benchmark.ts, in place of the group)
+//     [--estate held-out] (ENG-793: Penhallow Water, heldOutEstate.benchmark.ts, scored once against the frozen rules)
 //
 // Stage 12 (ENG-649): after the map settles, Silo's questions about links are answered as a person who knows the group
 // would (from the generator's truth), and the map is scored again: questions, names answered and links decided are
@@ -23,12 +24,14 @@
 //
 // Results go to tests/tryData.local/benchmark/ as JSON and Markdown.
 
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { deploymentCompany, placeKey, type Deployment, type DeploymentSystem } from './deploymentCompany.benchmark.ts';
 import { estateCompany } from './estateCompany.benchmark.ts';
+import { heldOutEstate } from './heldOutEstate.benchmark.ts';
 import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
 
 type Json = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -46,10 +49,25 @@ const QUIET_MS = 5 * 60_000;
 const POLL_MS = 30_000;
 const seconds = (ms: number) => Math.round(ms / 1000);
 
+/**
+ * ENG-793: the commit the run was made on, and whether the server's code is as frozen for the held-out test (git tag
+ * chaos-rules-frozen-2026-12-27): no change in app/server/src since, committed or not. Null where git cannot say.
+ */
+export function frozenRules(): { commit: string; asFrozen: boolean } | null {
+  try {
+    const at = path.dirname(fileURLToPath(import.meta.url));
+    const commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: at, encoding: 'utf8' }).trim();
+    const changed = execFileSync('git', ['diff', '--name-only', 'chaos-rules-frozen-2026-12-27', '--', '../../../server/src'], { cwd: at, encoding: 'utf8' }).trim();
+    return { commit, asFrozen: changed === '' };
+  } catch {
+    return null;
+  }
+}
+
 // ------------------------------------------------------------------------------------------------------ the systems
 
 /** What the systems were asked for: requests, and rows sent (stage 14 reports source requests). */
-export const served = { requests: 0, rows: 0, bytes: 0 };
+export const served = { requests: 0, rows: 0, bytes: 0, refusedOffline: 0, failedPart: 0 };
 /** Systems answering 503 for now: a fault stage 17's tasks plant (ENG-654). */
 export const offline = new Set<string>();
 /**
@@ -75,14 +93,14 @@ export function serve(d: Deployment): Promise<Server> {
     const send = (status: number, body: string) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(body); };
     if (system === undefined || !systems.has(system)) return send(404, '{"error":"no such system"}');
     if (req.headers.authorization !== `Bearer ${tokenOf(system)}`) return send(401, '{"error":"unauthorised"}');
-    if (offline.has(system)) return send(503, '{"error":"unavailable"}');
+    if (offline.has(system)) { served.refusedOffline += 1; return send(503, '{"error":"unavailable"}'); }
     const rows = tables.get(url.pathname);
     if (rows === undefined) return send(404, '{"error":"no such table"}');
     // A page: offset and limit (at most PAGE), and the next page's offset while there is one.
     const offset = Math.max(0, Number(url.searchParams.get('offset') ?? 0) || 0);
     const limit = Math.min(PAGE, Math.max(1, Number(url.searchParams.get('limit') ?? PAGE) || PAGE));
     const failing = failingFrom.get(system);
-    if (failing !== undefined && offset >= failing) return send(500, '{"error":"internal error"}');
+    if (failing !== undefined && offset >= failing) { served.failedPart += 1; return send(500, '{"error":"internal error"}'); }
     const page = rows.slice(offset, offset + limit);
     const body = JSON.stringify({ records: page, next: offset + limit < rows.length ? offset + limit : null });
     served.requests += 1;
@@ -409,8 +427,10 @@ export function markdown(run: Json): string {
     '',
     `${run.at} on ${run.origin}, organisation ${run.organisation}. C.H.A.O.S stage 11 (ENG-647), CH-107 and CH-108.`,
     '',
-    `${run.company !== 'Corvanne Group' ? `**The realistic estate (ENG-790): ${run.systems} systems with three years of history; not the CH-107 run.**` : run.systems === 100 ? `**Met CH-107: ${run.met ? 'yes' : 'no'}.**` : `**A smaller run of ${run.systems} systems: not the CH-107 run.**`} ${run.verified} of ${run.systems} connections verified; the map ${run.useful.useful ? 'is' : 'is not'} useful by the definitions below; ${clock(run.timing.totalSeconds)} from the first connection to a settled map${run.settled ? '' : ' (not settled: the five hours ended first)'}.`,
+    `${run.company === 'Penhallow Water' ? `**The held-out estate (ENG-793): ${run.systems} systems, scored once against the frozen rules; not the CH-107 run.**`
+      : run.company !== 'Corvanne Group' ? `**The realistic estate (ENG-790): ${run.systems} systems with three years of history; not the CH-107 run.**` : run.systems === 100 ? `**Met CH-107: ${run.met ? 'yes' : 'no'}.**` : `**A smaller run of ${run.systems} systems: not the CH-107 run.**`} ${run.verified} of ${run.systems} connections verified; the map ${run.useful.useful ? 'is' : 'is not'} useful by the definitions below; ${clock(run.timing.totalSeconds)} from the first connection to a settled map${run.settled ? '' : ' (not settled: the five hours ended first)'}.`,
     '',
+    ...(run.rules === undefined || run.rules === null ? [] : [`Run on commit ${run.rules.commit}; the server's code ${run.rules.asFrozen ? 'is as frozen for the held-out test (chaos-rules-frozen-2026-12-27)' : 'has changed since the rules were frozen (chaos-rules-frozen-2026-12-27)'}.`, '']),
     '## Definitions (CH-108, fixed before the test; Proposed until Tommy confirms them)',
     '',
     '- **Verified connection**: with only the address and the prepared token given, Silo\'s own steps all succeed: the probe, the conformance tests (read, pagination, filter pushdown, errors), confirm and activate, and its types made.',
@@ -494,7 +514,9 @@ export function markdown(run: Json): string {
 
 async function main(): Promise<void> {
   // ENG-790: --estate realistic connects Selworth Process Engineering's 21 systems, with their history, in place of the group.
-  const d = arg('estate') === 'realistic' ? estateCompany() : deploymentCompany(Number(arg('systems') ?? 100), Number(arg('scale') ?? 1));
+  // ENG-793: --estate held-out connects Penhallow Water (heldOutEstate.benchmark.ts), scored once against the frozen rules.
+  const d = arg('estate') === 'realistic' ? estateCompany() : arg('estate') === 'held-out' ? heldOutEstate()
+    : deploymentCompany(Number(arg('systems') ?? 100), Number(arg('scale') ?? 1));
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
   for (const f of readdirSync(OUT).filter((x) => x.endsWith('.json') && x !== 'accounts.json' && x !== 'used.json')) {
@@ -537,7 +559,7 @@ async function main(): Promise<void> {
     const usefulMap = { ...useful, useful: useful.typed && useful.noWrong && useful.placed };
     const at = new Date().toISOString();
     const run = {
-      kind: 'deployment', company: d.company, systems: d.systems.length, at, origin, organisation: account.organisation.slug,
+      kind: 'deployment', company: d.company, systems: d.systems.length, at, origin, organisation: account.organisation.slug, rules: frozenRules(),
       met: verified === d.systems.length && usefulMap.useful && settled.settled && totalSeconds <= HOURS * 3600,
       verified, useful: usefulMap, settled: settled.settled,
       steps: d.systems.length + connected.reduce((n, c) => n + c.leftForReview, 0), leftForReview: connected.reduce((n, c) => n + c.leftForReview, 0),

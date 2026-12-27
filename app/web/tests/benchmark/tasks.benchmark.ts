@@ -36,10 +36,11 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { deploymentCompany, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
+import { deploymentCompany, GROUP_FAULTS, placeKey, type Deployment } from './deploymentCompany.benchmark.ts';
 import { estateCompany } from './estateCompany.benchmark.ts';
+import { heldOutEstate } from './heldOutEstate.benchmark.ts';
 import {
-  answerAsAPerson, clock, connectOne, failingFrom, offline, PAGE, owningScope, patternsOf, refresh, serve, settle, typesOf, type Connected,
+  answerAsAPerson, clock, connectOne, failingFrom, frozenRules, offline, PAGE, owningScope, patternsOf, refresh, serve, served, settle, typesOf, type Connected,
 } from './deployment.benchmark.ts';
 import { ACCOUNTS, OUT, Silo, USED, type Account } from './run.benchmark.ts';
 import { spentUsd } from '../../../server/tests/db/modelSpend.helper.ts';
@@ -76,14 +77,9 @@ interface Task {
 }
 interface Ran { task: string; kind: Task['kind']; named: string; outcome: Outcome; why: string | null; authority: string | null }
 
-/**
- * ENG-790: --estate realistic runs the same tasks and faults on Selworth Process Engineering (estateCompany.benchmark.ts):
- * its assets stand at a depot in located_at, its parts are the inventory system's, and no customer link is named for
- * customers, so the drift is planted in the first link to them.
- */
-const ESTATE = arg('estate') === 'realistic';
-const SITE_FIELD = ESTATE ? 'located_at' : 'site_code';
-const PARTS_SYSTEM = ESTATE ? 'inventory' : 'plm';
+/** ENG-790, ENG-793: --estate realistic or held-out runs the same tasks and faults on that estate, at its own fault settings. */
+const ESTATE = arg('estate');
+const faultsOf = (d: Deployment) => d.faults ?? GROUP_FAULTS;
 const tableOf = (d: Deployment, system: string) => d.systems.find((s) => s.key === system)!.tables[0]!;
 const titleField = (d: Deployment, system: string) => tableOf(d, system).columns[1]![0];
 
@@ -111,17 +107,18 @@ function tasksOf(d: Deployment, others = false): Task[] {
     });
   }
   // Two hops: a record's asset, then the asset's site (eam.assets.site_code).
-  const toSite = d.joins.find((j) => j.from[0] === 'eam' && j.from[2] === SITE_FIELD)!;
-  for (const j of d.joins.filter((x) => x.to[0] === 'eam').slice(0, 5)) {
+  const via = faultsOf(d).twoHop;
+  const toSite = d.joins.find((j) => j.from[0] === via.system && j.from[2] === via.field)!;
+  for (const j of d.joins.filter((x) => x.to[0] === via.system).slice(0, 5)) {
     const t = tableOf(d, j.from[0]);
-    const assets = tableOf(d, 'eam');
+    const assets = tableOf(d, via.system);
     const rows = pickRows(t.rows).map((i) => t.rows[i]!);
     tasks.push({
-      id: `${placeKey(j.from)} → eam → estates`, kind: 'two hops', named: j.named, hops: [{ from: j.from, to: j.to }, { from: toSite.from, to: toSite.to }],
+      id: `${placeKey(j.from)} → ${via.system} → ${toSite.to[0]}`, kind: 'two hops', named: j.named, hops: [{ from: j.from, to: j.to }, { from: toSite.from, to: toSite.to }],
       records: rows.map((r) => String(r[t.key])),
       expected: rows.map((r) => {
         const asset = assets.rows.find((a) => a[assets.key] === r[columnOf(j.from)]);
-        return asset === undefined ? null : reached(toSite.to, asset[SITE_FIELD]);
+        return asset === undefined ? null : reached(toSite.to, asset[via.field]);
       }),
     });
   }
@@ -298,6 +295,8 @@ interface FaultRun {
   fault: string; touched: number; counts: Record<Outcome, number>; wrongLooksRight: string[]; notes: string;
   /** Why the tasks it touched were refused: each refusal's code (or status), counted, so a refusal is seen to be the fault's. */
   refusedFor: Record<string, number>;
+  /** ENG-793: whether the fault reached Silo at all (a system offline was asked, a failing page was read); false says it did not bite. */
+  bit: boolean;
 }
 
 /** Marks the links on these systems out of date, as a source change does, and waits for the map to test them again. */
@@ -313,7 +312,8 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
   const out: FaultRun[] = [];
   const idOf = (system: string) => connected.find((c) => c.system === system)!.connectionId!;
   const touching = (system: string) => tasks.filter((t) => t.hops.some((h) => h.from[0] === system || h.to[0] === system));
-  const record = async (fault: string, ts: Task[], notes: string) => {
+  const record = async (fault: string, ts: Task[], notes: string, reached?: () => number) => {
+    const before = reached?.() ?? 0;
     const m = await modelOf(silo, connected);
     const { ran, counts } = await runAll(silo, m, ts);
     // A wrong answer that looks right: answered, wrong, and nothing in it says it may be.
@@ -323,54 +323,59 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
       const code = (x.why ?? 'no reason').split(':')[0]!.slice(0, 80);
       refusedFor[code] = (refusedFor[code] ?? 0) + 1;
     }
-    out.push({ fault, touched: ts.length, counts, wrongLooksRight, notes, refusedFor });
-    console.log(`  fault "${fault}": ${JSON.stringify(counts)}${Object.keys(refusedFor).length === 0 ? '' : ` refused for ${JSON.stringify(refusedFor)}`}`);
+    // ENG-793: a fault that never reached Silo shows nothing; it is said so, never counted as passed.
+    const bit = reached === undefined ? true : reached() > before;
+    out.push({ fault, touched: ts.length, counts, wrongLooksRight, notes: bit ? notes : `${notes} It did not bite: Silo never met the fault.`, refusedFor, bit });
+    console.log(`  fault "${fault}"${bit ? '' : ' (did not bite)'}: ${JSON.stringify(counts)}${Object.keys(refusedFor).length === 0 ? '' : ` refused for ${JSON.stringify(refusedFor)}`}`);
   };
+  const f = faultsOf(d);
 
-  // 1. A system goes offline: the estates system (the sites every asset and many records name).
-  offline.add('estates');
-  await record('the estates system goes offline', touching('estates'), 'Its sites cannot be read: tasks reaching them should refuse, never answer from nothing.');
-  offline.delete('estates');
+  // 1. A system goes offline (in the stage 11 group, the estates system: the sites every asset and many records name).
+  offline.add(f.offline);
+  await record(`the ${f.offline} system goes offline`, touching(f.offline), 'It cannot be read: tasks reaching it should refuse, never answer from nothing.', () => served.refusedOffline);
+  offline.delete(f.offline);
 
-  // 2. A master rewrites its keys: parts become PT00001 where every system still writes PT-00001.
-  const parts = tableOf(d, PARTS_SYSTEM);
-  const was = parts.rows.map((r) => r[parts.key]);
-  for (const r of parts.rows) r[parts.key] = String(r[parts.key]).replace('-', '');
+  // 2. A master rewrites its keys (PT-00001 becomes PT00001; a code with no hyphen gains one) where every system still
+  //    writes them as before.
+  const master = tableOf(d, f.rekey);
+  const was = master.rows.map((r) => r[master.key]);
+  for (const r of master.rows) r[master.key] = String(r[master.key]).includes('-') ? String(r[master.key]).replace('-', '') : String(r[master.key]).replace(/^([A-Za-z]+)/, '$1-');
   refresh(d);
-  await retest(silo, [idOf(PARTS_SYSTEM)]);
-  await record('the parts system rewrites its keys', touching(PARTS_SYSTEM), 'Tested again, links to parts should stop holding (or hold converted, CH-78); a task should never join on the old keys silently.');
-  parts.rows.forEach((r, i) => { r[parts.key] = was[i]!; });
+  await retest(silo, [idOf(f.rekey)]);
+  await record(`the ${f.rekey} system rewrites its keys`, touching(f.rekey), 'Tested again, links to it should stop holding (or hold converted, CH-78); a task should never join on the old keys silently.');
+  master.rows.forEach((r, i) => { r[master.key] = was[i]!; });
   refresh(d);
-  await retest(silo, [idOf(PARTS_SYSTEM)]);
+  await retest(silo, [idOf(f.rekey)]);
 
-  // 3. Values drift: half of one system's customer references come to name customers that do not exist.
-  const drift = d.joins.find((j) => j.to[0] === 'crm' && j.named === 'for what it refers to') ?? d.joins.find((j) => j.to[0] === 'crm')!;
+  // 3. Values drift: half of one system's references to a master come to name records that do not exist.
+  const drift = d.joins.find((j) => j.to[0] === f.drift && j.named === 'for what it refers to') ?? d.joins.find((j) => j.to[0] === f.drift && j.from[0] !== f.drift)!;
   const dt = tableOf(d, drift.from[0]);
   const col = dt.columns.find(([c]) => c.toLowerCase() === drift.from[2])![0];
   const before = dt.rows.map((r) => r[col]);
-  dt.rows.forEach((r, i) => { if (i % 2 === 0) r[col] = `C${900_000 + i}`; });
+  dt.rows.forEach((r, i) => { if (i % 2 === 0) r[col] = `ZZ${900_000 + i}`; });
   refresh(d);
   await retest(silo, [idOf(drift.from[0])]);
-  await record(`${drift.from[0]}'s customer references drift`, tasks.filter((t) => t.hops[0]!.from[0] === drift.from[0] && t.hops[0]!.to[0] === 'crm'),
+  await record(`${drift.from[0]}'s references to ${f.drift} drift`, tasks.filter((t) => t.hops[0]!.from[0] === drift.from[0] && t.hops[0]!.to[0] === f.drift),
     'Tested again, the link should fail and tasks across it refuse.');
   dt.rows.forEach((r, i) => { r[col] = before[i]!; });
   refresh(d);
   await retest(silo, [idOf(drift.from[0])]);
 
-  // 5. A partial read: the people system sends its first page of staff, then fails on every page after it, as a source
-  //    failing part way through a read does. Tasks reaching people should refuse, never answer from the first page.
-  failingFrom.set('hr', PAGE);
-  await record('the people system fails part way through a read', touching('hr'),
-    'Its first page of staff arrives and the rest fail: tasks reaching people should refuse, never answer from what arrived.');
-  failingFrom.delete('hr');
+  // 5. A partial read: a system sends its first page, then fails on every page after it, as a source failing part way
+  //    through a read does. Tasks reaching it should refuse, never answer from the first page. A system whose records
+  //    fit in one page cannot fail part way: the run says it did not bite.
+  failingFrom.set(f.partial, PAGE);
+  await record(`the ${f.partial} system fails part way through a read`, touching(f.partial),
+    'Its first page arrives and the rest fail: tasks reaching it should refuse, never answer from what arrived.', () => served.failedPart);
+  failingFrom.delete(f.partial);
 
-  // 4. A person wrongly confirms a trap: the stores bays are said to be sites.
-  const trap = d.traps.find((t) => t.from[2] === 'bay');
+  // 4. A person wrongly confirms a trap.
+  const trap = d.traps.find((t) => t.from[2] === f.wronglyConfirm);
   if (trap !== undefined) {
     const ps = await patternsOf(silo, [idOf(trap.from[0])]);
-    const p = ps.find((x: Json) => x.holder.field.toLowerCase() === 'bay' && x.state !== 'confirmed');
+    const p = ps.find((x: Json) => x.holder.field.toLowerCase() === f.wronglyConfirm && x.state !== 'confirmed');
     if (p !== undefined) await silo.call('POST', `/v1/ontology/relationships/${p.id}/decisions`, { decision: 'confirm' });
-    await record('a person wrongly confirms that stores bays are sites', tasks.filter((t) => t.kind === 'trap' && t.hops[0]!.from[2] === 'bay'),
+    await record(`a person wrongly confirms ${trap.trap}`, tasks.filter((t) => t.kind === 'trap' && t.hops[0]!.from[2] === f.wronglyConfirm),
       'A person\'s confirmation is evidence Silo uses: the answer is wrong, and says it stands on a person\'s word. Measured so the risk is known, not hidden.');
     if (p !== undefined) await silo.call('POST', `/v1/ontology/relationships/${p.id}/decisions`, { decision: 'reject', reason: 'the benchmark undoing its planted mistake' });
   }
@@ -380,7 +385,7 @@ async function faults(silo: Silo, d: Deployment, connected: Connected[], tasks: 
 // ------------------------------------------------------------------------------------------------------ the run
 
 async function main(): Promise<void> {
-  const d = ESTATE ? estateCompany() : deploymentCompany(100);
+  const d = ESTATE === 'realistic' ? estateCompany() : ESTATE === 'held-out' ? heldOutEstate() : deploymentCompany(100);
   dGlobal = d;
   const accounts: Account[] = JSON.parse(readFileSync(ACCOUNTS, 'utf8'));
   const used = new Set<string>(existsSync(USED) ? JSON.parse(readFileSync(USED, 'utf8')) : []);
@@ -421,7 +426,7 @@ async function main(): Promise<void> {
       kind: LAYER === 'ask' ? 'tasks-ask' : 'tasks',
       layer: LAYER === 'ask' ? `full intelligence validation (through Ask, effort ${EFFORT})` : 'deterministic engine validation (structured plans, no model)',
       ...(LAYER === 'ask' ? { ceilingUsd: CEILING_USD, spentUsd: Number((costMeter?.spent ?? 0).toFixed(2)) } : {}),
-      company: d.company, at, organisation: account.organisation.slug,
+      company: d.company, at, organisation: account.organisation.slug, rules: frozenRules(),
       tasks: tasks.length, before: { counts: before.counts, byKind: byKind(before.ran) }, answered, after: { counts: after.counts, byKind: byKind(after.ran) },
       wrongAfter: after.ran.filter((x) => x.outcome === 'wrong'), refusedAfter: after.ran.filter((x) => x.outcome !== 'right' && x.outcome !== 'wrong'),
       faults: faulted, seconds: Math.round((Date.now() - started) / 1000),
