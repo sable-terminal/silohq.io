@@ -14,7 +14,7 @@ import { EmptyState, ErrorMessage } from '../components/states.component.tsx';
 import { TabPanel, Tabs, type TabDef } from '../components/tabs.component.tsx';
 import { Time } from '../components/time.component.tsx';
 import { useData, useMutation, usePages, useQuery } from '../data/query.data.ts';
-import { jobPlace } from './jobs.shell.tsx';
+import { jobOutcome, jobPlace, jobState, jobWhat } from './jobs.shell.tsx';
 import { hrefWith } from '../utils/href.util.ts';
 import { useStored } from '../hooks/storage.hook.ts';
 import { useWorkspace } from './context.shell.tsx';
@@ -92,7 +92,13 @@ export function useDescribe(): (n: Notification) => { text: string; href: string
     const said = describe(n);
     if (n.kind !== 'job_finished') return said;
     const job = jobs.data?.jobs.find((j) => j.id === n.backgroundJobId);
-    return job === undefined ? said : { text: FINISHED[job.kind] ?? said.text, href: jobPlace(job) ?? said.href, icon: said.icon };
+    if (job === undefined) return said;
+    // ENG-767: how it turned out: tests that did not pass, a list with systems that need the person, work that stopped.
+    const o = jobOutcome(job);
+    const href = jobPlace(job) ?? said.href;
+    if (o?.outcome === 'failed') return { text: `${jobWhat(job)}: ${o.said ?? jobState(job)}`, href, icon: 'warning' };
+    if (o?.outcome === 'needs_you') return { text: `${jobWhat(job)}: ${o.said}`, href, icon: 'warning' };
+    return { text: FINISHED[job.kind] ?? said.text, href, icon: said.icon };
   };
 }
 

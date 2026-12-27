@@ -61,11 +61,12 @@ export async function setLogo(deps: FilesDeps, ctx: Context, contentBase64: stri
   return { contentType, width: size?.width ?? null, height: size?.height ?? null, bytes: bytes.length, uploadedBy: actor.membershipId, uploadedAt: at };
 }
 
-export async function getLogo(deps: FilesDeps, ctx: Context): Promise<{ contentType: string; contentBase64: string }> {
+export async function getLogo(deps: FilesDeps, ctx: Context): Promise<{ contentType: string | null; contentBase64: string | null }> {
   const actor = await actorOf(deps, ctx);
   if (actor.membershipId === undefined) throw new AppError('forbidden', 'the logo is shown to members', { code: 'files.person_required' });
   const org = await inTransaction(deps.databases.pool('control'), actor.request, (db) => organisationRepo.findById(db, actor.organisationId), { readOnly: true });
-  if (org?.logoObjectKey == null || org.logoContentType === null) throw new AppError('not_found', 'the organisation has no logo', { code: 'files.logo_none' });
+  // ENG-770: none is an answer, not an error.
+  if (org?.logoObjectKey == null || org.logoContentType === null) return { contentType: null, contentBase64: null };
   const bytes = await deps.store.get('files', org.logoObjectKey as ObjectKey);
   return { contentType: org.logoContentType, contentBase64: bytes.toString('base64') };
 }

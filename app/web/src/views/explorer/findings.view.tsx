@@ -16,7 +16,7 @@ import { useCallback, useMemo, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, FormActions, SelectField, TextField } from '../../components/field.component.tsx';
 import { Page, Panel, Properties, Section, Toolbar } from '../../components/page.component.tsx';
@@ -578,9 +578,16 @@ function FoundList() {
   // ENG-561: each says its next step: have it fixed, answer what the fix asks, decide it, or fixed.
   const { reader, canRead } = useFixReader(true);
   const fixes = useFindingFixes(found.data?.findings, canRead);
+  // ENG-770: with no system live, an empty list is not an all-clear: there is nothing to look at yet.
+  const connections = useQuery('listConnections', { query: { limit: 100 } }, { staleMs: 60_000 });
+  const live = connections.data === undefined || connections.data.connections.some((c) => c.status === 'active');
   return (
     <QueryView query={found} what="What Silo found" isEmpty={(d) => d.findings.length === 0}
-      empty={<EmptyState icon="sparkle" title="Nothing found going wrong">Silo's scan looks for work running late, prices creeping up, failures, overdue records and single sources. Nothing stands out now.</EmptyState>}>
+      empty={live
+        ? <EmptyState icon="sparkle" title="Nothing found going wrong">Silo's scan looks for work running late, prices creeping up, failures, overdue records and single sources. Nothing stands out now.</EmptyState>
+        : <EmptyState icon="plug" title="Nothing to look at yet" action={<LinkButton variant="primary" href="/connect/connections/?new=1">Connect a system</LinkButton>}>
+          None of the systems you can see is live yet, so Silo has nothing to scan. Once one is, Silo looks for work running late, prices creeping up, failures, overdue records and single sources.
+        </EmptyState>}>
       {(d) => (
         <>
           <ul className={styles.found} aria-label="What Silo found">

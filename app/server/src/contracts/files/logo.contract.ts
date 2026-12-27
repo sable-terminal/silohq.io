@@ -26,5 +26,6 @@ export const setOrganisationLogo = defineContract({
 export const getOrganisationLogo = defineContract({
   service: 'files', name: 'getOrganisationLogo', method: 'GET', path: '/v1/organisation/logo', callers: ['gateway'],
   context: 'organisation', idempotency: 'none',
-  response: z.object({ contentType: z.string(), contentBase64: z.base64() }),
+  // ENG-770: an organisation with no logo answers with both null, not a refusal, so no page logs a failed request.
+  response: z.object({ contentType: z.string().nullable(), contentBase64: z.base64().nullable() }),
 });

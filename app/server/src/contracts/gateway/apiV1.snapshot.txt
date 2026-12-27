@@ -34523,8 +34523,8 @@ op PUT /api/v1/organisation/calendar setOrganisationCalendar 200 query:write
     weekStartDay integer!
 op GET /api/v1/organisation/logo readOrganisationLogo 200 files:read
   response object!
-    contentBase64 string:base64!
-    contentType string!
+    contentBase64 string:base64!?
+    contentType string!?
 op PUT /api/v1/organisation/logo setOrganisationLogo 200 files:write
   body object!
     contentBase64 string:base64!

@@ -120,7 +120,7 @@ describe('the web client in a browser', { skip }, () => {
     const header = page.getByRole('banner');
     const controls = await header.locator('button, a').evaluateAll((all) => all.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
     const at = (name: RegExp) => controls.findIndex((label) => name.test(label));
-    const order = [/^Search/, /^New$/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Support tickets$/, /^Your account/].map(at);
+    const order = [/^Search/, /^New$/, /^Split screen/, /^Settings$/, /^Notifications/, /^Help centre$/, /^Contact support$/, /^Your account/].map(at);
     assert.ok(order.every((i) => i >= 0), `every control is there: ${JSON.stringify(controls)}`);
     assert.deepEqual([...order].sort((a, b) => a - b), order, `in order: ${JSON.stringify(controls)}`);
     assert.ok(!controls.some((label) => /Lens/.test(label)), 'the word Lens has left the interface');
@@ -237,8 +237,8 @@ describe('the web client in a browser', { skip }, () => {
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'root@acme.example');
     await page.waitForURL(`${origin}/connect/connections/`);
-    await page.getByRole('button', { name: /^Support tickets/ }).click();
-    const panel = page.getByRole('dialog', { name: 'Support tickets' });
+    await page.getByRole('button', { name: /^Contact support/ }).click();
+    const panel = page.getByRole('dialog', { name: 'Contact support' });
     await panel.getByRole('button', { name: 'New ticket' }).click();
     await panel.getByLabel('Subject').fill('The CRM connection will not test');
     const body = panel.getByLabel('What happened, and what did you expect?');
@@ -346,7 +346,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByLabel('Organisation name').fill('Northwind Water Ltd');
     assert.equal(await page.getByLabel('Short name').inputValue(), 'northwind-water-ltd');
     assert.equal(await page.getByLabel('Time zone').count(), 0, 'the time zone is the browser\'s; Settings › Calendar sets the rest');
-    await page.getByText('Your people can sign in with northwind-water-ltd').waitFor();
+    await page.getByText('…?organisation=northwind-water-ltd').waitFor();
     await page.getByRole('button', { name: 'Next' }).click();
     await page.getByRole('heading', { name: 'Choose a plan' }).waitFor();
     assert.equal(await page.getByRole('radio', { name: 'Professional', exact: true }).isChecked(), true, 'the recommended plan to start from');

@@ -383,7 +383,9 @@ export function createConformance(deps: ConformanceDeps) {
           // D430: tested with the way of signing in the connection chose.
           const manifest = manifestForConnection(manifestSchema.parse(found.manifestRow.document), found.connection ?? null);
           await perform(ctx, found.run, manifest, found.run.classesRun as RunnableClass[], sandboxed, job.signal);
-          return { runId };
+          // ENG-767: the run's outcome, so the person is told whether it passed, never only that it ended.
+          const after = await inTransaction(control, ctx.request, (db) => conformanceRunRepo.findById(db, runId), { readOnly: true });
+          return { runId, passed: after === undefined ? false : viewOf(after).gate.verified, failed: after?.failedCount ?? 0 };
         },
         async ended(job, _end, ctx) {
           const runId = String((job.subject as Record<string, unknown>)['runId']);

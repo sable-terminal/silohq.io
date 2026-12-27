@@ -13,7 +13,7 @@ import { useState, type FormEvent } from 'react';
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, Status } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button } from '../../components/button.component.tsx';
+import { Button, LinkButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { Checkbox, fieldError, FormActions, RadioGroup, SelectField, TextArea, TextField } from '../../components/field.component.tsx';
 import { Menu } from '../../components/menu.component.tsx';
@@ -49,7 +49,7 @@ type Stage = Engagement['stages'][number];
 type Settings = Output<'readAiEngineerSettings'>;
 
 const STATUS: Record<Summary['status'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
-  active: { label: 'Working', tone: 'ok' }, paused: { label: 'Paused', tone: 'warn' }, stopped: { label: 'Stopped', tone: 'danger' },
+  active: { label: 'Active', tone: 'ok' }, paused: { label: 'Paused', tone: 'warn' }, stopped: { label: 'Stopped', tone: 'danger' },
   handed_over: { label: 'Handed over', tone: 'info' }, closed: { label: 'Closed', tone: 'neutral' },
 };
 const PROPOSAL_STATE: Record<ProposalStatus, string> = {
@@ -121,9 +121,10 @@ const latestStages = (stages: readonly Stage[]): Map<number, Stage> => {
   return out;
 };
 
-type StepState = 'done' | 'skipped' | 'working' | 'waiting' | 'failed' | 'stopped' | 'not_started';
+type StepState = 'done' | 'skipped' | 'working' | 'held' | 'waiting' | 'failed' | 'stopped' | 'not_started';
 const STEP_STATE: Record<StepState, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
   done: { label: 'Done', tone: 'ok' }, skipped: { label: 'Skipped', tone: 'neutral' }, working: { label: 'In progress', tone: 'info' },
+  held: { label: 'Waiting on a check below', tone: 'warn' },
   waiting: { label: 'Waiting for its owner to sign it off', tone: 'warn' }, failed: { label: 'Stopped on a problem', tone: 'danger' },
   stopped: { label: 'Stopped', tone: 'neutral' }, not_started: { label: 'Not started', tone: 'neutral' },
 };
@@ -136,8 +137,26 @@ function stepState(step: (typeof STEPS)[number], stages: Map<number, Stage>, cur
   if (!step.stages.includes(current)) return 'not_started';
   const now = stages.get(current);
   if (now === undefined) return 'not_started';
-  return now.status === 'awaiting_confirmation' ? 'waiting' : now.status === 'failed' ? 'failed' : now.status === 'stopped' ? 'stopped' : 'working';
+  if (now.status === 'awaiting_confirmation') return 'waiting';
+  if (now.status === 'failed') return 'failed';
+  if (now.status === 'stopped') return 'stopped';
+  // ENG-770: a check found not met is waiting on someone or something: said so, never "in progress".
+  return now.exitCriteria.some((c) => c.met === false) ? 'held' : 'working';
 }
+
+/** ENG-770: where to act on a check that is not met yet: a place in Silo, or one of this work's own tabs. */
+const CHECK_ACTION: Record<string, { label: string; href?: string; tab?: string }> = {
+  connection_ready: { label: 'Connect a system', href: '/connect/connections/?new=1' },
+  survey_decided: { label: 'Choose which systems it works on', tab: 'proposals' },
+  scope_confirmed: { label: 'Choose which systems it works on', tab: 'proposals' },
+  in_scope_verified: { label: 'See your connections', href: '/connect/connections/' },
+  ontology_decided: { label: 'Decide its proposals', tab: 'proposals' },
+  resolution_decided: { label: 'Decide its proposals', tab: 'proposals' },
+  action_types_decided: { label: 'Decide its proposals', tab: 'proposals' },
+  app_published: { label: 'Open its apps', href: '/studio/library/?kind=app' },
+  crons_and_detectors_decided: { label: 'Decide its proposals', tab: 'proposals' },
+  edges_decided: { label: 'Decide its proposals', tab: 'proposals' },
+};
 
 /** Where it is, in words: "Step 2 of 6, Actions". */
 const whereItIs = (currentStage: number): string => {
@@ -153,7 +172,7 @@ const pounds = (amount: string): string => `£${Number(amount).toLocaleString('e
 function MonthLine({ month, settings }: { month: Engagement['month']; settings?: Settings | undefined }) {
   return (
     <span>
-      {pounds(month.spent)} of {pounds(month.limit)} this month{month.reached ? ', used up' : ''}
+      {pounds(month.spent)} of {pounds(month.limit)}{month.reached ? ', used up' : ''}
       {settings?.mayChangeLimit === true ? <> · <Link href="/settings/tokens/">Change the limit</Link></> : null}
     </span>
   );
@@ -196,7 +215,7 @@ function StartDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
         <ul className={styles.plainList}>
           <li>You own it: you sign off each step, and can hand that to someone else.</li>
           {s !== undefined ? <li>{KIND_SAID[s.kind]}{s.kind === 'regulated' && s.complianceOfficerMembershipId !== null ? ` (${people.nameOf(s.complianceOfficerMembershipId)})` : ''}.</li> : null}
-          {s !== undefined ? <li>Paid from your organisation's plan, within the AI engineer's monthly limit: <MonthLine month={s.month} settings={s} />.</li> : null}
+          {s !== undefined ? <li>Paid from your organisation's plan, within the AI engineer's monthly limit. Used this month: <MonthLine month={s.month} settings={s} />.</li> : null}
         </ul>
         {s?.month.reached === true ? (
           <Banner tone="warn" title="This month's limit is used">
@@ -364,6 +383,14 @@ function Overview({ engagement, onPeople }: { engagement: Engagement; onPeople: 
                       return <li key={c}><Status tone={m === true ? 'ok' : m === false ? 'warn' : 'neutral'}>{CHECK[c] ?? c}{m === true ? '' : m === false ? ': not yet' : m === null ? ': being checked' : ''}</Status></li>;
                     })}
                   </ul>
+                  {state === 'held' ? (
+                    <span className={styles.row}>
+                      {[...new Map(step.checks.filter((c) => met.get(c) === false && CHECK_ACTION[c] !== undefined).map((c) => [CHECK_ACTION[c]!.label, CHECK_ACTION[c]!])).values()].map((a) => (
+                        <LinkButton key={a.label} size="sm" variant="primary"
+                          href={a.href ?? hrefWith('/studio/engineer/', { engagement: engagement.id, tab: a.tab })}>{a.label}</LinkButton>
+                      ))}
+                    </span>
+                  ) : null}
                   {state === 'done' && last?.exitConfirmedBy != null ? <p className={styles.muted}>Signed off by {people.nameOf(last.exitConfirmedBy)}, <Time value={last.exitedAt} /></p> : null}
                   {state === 'failed' && current?.failureDetail != null ? <p className={styles.muted}>It stopped here; Silo support is told when a step keeps failing. Try it again from Systems and tasks once the cause is fixed.</p> : null}
                 </Panel>

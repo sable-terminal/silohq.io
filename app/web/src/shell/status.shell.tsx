@@ -16,7 +16,7 @@ export function StatusLine() {
       <span className={styles.facts}>
         {status.paused ? <span>Changes paused</span> : null}
         <span>{status.offline ? 'Offline' : 'Connected'}</span>
-        {workspace.residency !== undefined ? <span>Cell: {workspace.residency.location}</span> : null}
+        {workspace.residency !== undefined ? <span title={`Cell: ${workspace.residency.location}`}>Hosted in {workspace.residency.location.split(',')[0]!.trim()}</span> : null}
       </span>
     </footer>
   );

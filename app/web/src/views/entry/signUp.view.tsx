@@ -295,13 +295,13 @@ export function SignUp() {
   if (step === 2) {
     const slugProblem = shortName !== '' && !SHORT_NAME.test(shortName) ? 'Two to 63 lower-case letters, digits or hyphens, not starting with a hyphen' : undefined;
     return (
-      <EntryFrame title="Name your organisation" identity={who} foot={null} intro="Its name, and the short name it has in Silo.">
+      <EntryFrame title="Name your organisation" identity={who} foot={null} intro="Its name, and a short name for the links Silo sends.">
         <form className={styles.form} onSubmit={next} noValidate>
           <TextField label="Organisation name" autoComplete="organization" aria-required value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <TextField label="Short name" aria-required autoCapitalize="none" spellCheck={false} value={shortName} error={slugProblem}
             hint={shortName !== '' && slugProblem === undefined
-              ? <>Your people can sign in with <span className={own.mono}>{shortName}</span>, and it is in Silo&apos;s addresses</>
-              : 'Lower-case letters, digits and hyphens'}
+              ? <>It goes in the links Silo emails your people, such as <span className={own.mono}>…?organisation={shortName}</span>, so each opens in this organisation. They sign in with their email alone.</>
+              : 'Lower-case letters, digits and hyphens. It goes in the links Silo emails your people.'}
             onChange={(e) => {
               setSlugEdited(true);
               setSlug(e.target.value.toLowerCase());

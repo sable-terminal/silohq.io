@@ -1235,7 +1235,8 @@ export function askTurnJob(deps: AskDeps): JobHandler {
       const out = await ask(deps, ctx, threadId, { ...inputOf(refs, question), progressId: turnId },
         { turnId, sealed: waiting.question, stage: run.stage, signal: run.signal });
       await keepReply(deps, me.organisationId, out.turn);
-      return { threadId, turnId, sequence: out.turn.sequence };
+      // ENG-767: whether it was answered, so the asker is never told "Silo answered your question" of a refusal.
+      return { threadId, turnId, sequence: out.turn.sequence, answered: out.turn.outcome !== 'refusal', refusal: out.turn.refusalReason ?? null };
     },
   };
 }

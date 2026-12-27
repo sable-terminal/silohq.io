@@ -151,10 +151,12 @@ function OrganisationSwitcher({ collapsed }: { collapsed: boolean }) {
   const others = workspace.memberships.filter((m) => !m.current && m.status === 'active');
   const name = current?.organisationName ?? 'Your organisation';
   const cell = workspace.residency?.location;
+  // ENG-770: where it is hosted, in words (the city); the cell's full name stays in the tooltip and the help centre.
+  const hosted = cell === undefined ? undefined : `Hosted in ${cell.split(',')[0]!.trim()}`;
   const logo = useOrganisationLogo();
   const items: MenuEntry[] = [
     { group: 'Organisations' },
-    { label: name, description: cell, checked: true },
+    { label: name, description: hosted, checked: true },
     ...others.map((m): MenuEntry => ({ label: m.organisationName, checked: false, onSelect: () => void workspace.switchOrganisation(m.organisationId) })),
     { separator: true },
     { label: 'All organisations', icon: 'building', href: '/account/organisations/' },
@@ -170,7 +172,7 @@ function OrganisationSwitcher({ collapsed }: { collapsed: boolean }) {
             <>
               <span className={styles.orgText}>
                 <span className={styles.orgName}>{name}</span>
-                {cell !== undefined ? <span className={styles.orgCell}>{cell}</span> : null}
+                {hosted !== undefined ? <span className={styles.orgCell} title={cell}>{hosted}</span> : null}
               </span>
               <Icon name="chevronDown" size={14} />
             </>

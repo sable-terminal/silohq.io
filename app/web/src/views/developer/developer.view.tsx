@@ -211,7 +211,10 @@ function MakeCredential({ onClose, onMade }: { onClose: () => void; onMade: (cre
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || allowedChosen.length === 0 || (terms.needed && !terms.accepted)}>Make it</Button>
+          {/* ENG-770: what holds it back is said beside it, never a silent grey button. */}
+          <Button type="submit" variant="primary" pending={create.pending}
+            blocked={name.trim() === '' ? 'Give it a name first' : allowedChosen.length === 0 ? 'Choose at least one thing it may do'
+              : terms.needed && !terms.accepted ? 'Tick Developer Mode\'s terms, above, first' : undefined}>Make it</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -319,7 +322,9 @@ function RegisterApplication({ onClose, onMade }: { onClose: () => void; onMade:
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === '' || lines.length === 0 || scopes.size === 0 || (terms.needed && !terms.accepted)}>Register it</Button>
+          <Button type="submit" variant="primary" pending={create.pending}
+            blocked={name.trim() === '' ? 'Give it a name first' : lines.length === 0 ? 'Give at least one address it returns to'
+              : scopes.size === 0 ? 'Choose at least one thing it may ask for' : terms.needed && !terms.accepted ? 'Tick Developer Mode\'s terms, above, first' : undefined}>Register it</Button>
         </FormActions>
       </form>
     </Dialog>

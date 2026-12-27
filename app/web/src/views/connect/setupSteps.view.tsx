@@ -78,7 +78,9 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   // ENG-751: tests asked to connect it, passed: Silo confirms and activates it now; the page follows until it is live.
   // The connection page (every tab) keeps the connection fresh meanwhile (useFollowConnecting).
   const connecting = latest !== undefined && latest.thenConnect && latest.status === 'completed' && latest.gate.verified && settingUp(connection);
-  const draftConnector = setup !== undefined && /-draft\.\d+$/.test(setup.version);
+  // ENG-766: only the organisation's own connector is one Silo may still be writing: a shared connector can be another
+  // organisation's draft, and its builder's steps are not this organisation's to take.
+  const draftConnector = connection.trustTier === 'private' && setup !== undefined && /-draft\.\d+$/.test(setup.version);
   const build = useQuery('getBuild', draftConnector ? { params: { connectionId: connection.id } } : null);
   const change = useMutation('changeConnectionStatus', { invalidates: ['getConnection', 'listConnections'] });
   const start = useMutation('startConformanceRun', { invalidates: ['listConformanceRuns'] });
@@ -124,7 +126,8 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     id: 'connector', title: 'Connector', state: 'done',
     detail: draftConnector
       ? `Written by Silo from ${provider}'s documentation: a draft, version ${setup!.version}, until its object types are confirmed.`
-      : setup === undefined ? undefined : `${connection.trustTier === 'certified' ? 'Certified by Silo' : 'Your organisation\'s'}, version ${setup.version}, over ${setup.protocol.toUpperCase()}.`,
+      : setup === undefined ? undefined : `${connection.trustTier === 'certified' ? 'Certified by Silo' : connection.trustTier === 'shared'
+        ? 'Built by another organisation and shared; not checked by Silo' : 'Your organisation\'s'}, version ${setup.version}, over ${setup.protocol.toUpperCase()}.`,
   });
 
   if (setup !== undefined && setup.params.length > 0) {
@@ -207,6 +210,10 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
       action: <>
         <Button onClick={() => toTab('tests', latest.id)}>See what to do</Button>
         <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(true)}>Test and connect again</Button>
+        {/* ENG-766: a connector it did not write is not Silo's to correct here; it can write the organisation its own. */}
+        {connection.trustTier !== 'private' ? (
+          <LinkButton variant="ghost" href={hrefWith('/connect/connections/', { new: '1', q: provider, write: '1' })}>Have Silo write your own</LinkButton>
+        ) : null}
       </>,
     });
   } else {

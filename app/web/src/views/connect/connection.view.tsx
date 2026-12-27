@@ -254,7 +254,7 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       {connection.status === 'revoked' ? (
         <Banner tone="danger" title="Revoked">Its credentials were destroyed and it serves nothing. Its history stays.</Banner>
       ) : null}
-      {!settingUp(connection) && (connection.status === 'active' || connection.status === 'verified') && setup !== undefined && /-draft\.\d+$/.test(setup.version)
+      {!settingUp(connection) && (connection.status === 'active' || connection.status === 'verified') && connection.trustTier === 'private' && setup !== undefined && /-draft\.\d+$/.test(setup.version)
         ? <ReadAgain connection={connection} provider={connection.provider} /> : null}
       {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : connection.status === 'active' ? <Live connection={connection} setup={setup} /> : next !== undefined && next.move !== 'halt' ? (
         <Panel>

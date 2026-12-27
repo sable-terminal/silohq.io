@@ -503,6 +503,12 @@ export function createConnectorBatches(deps: BatchDeps) {
     return !await inTransaction(control, { organisationId: job.organisationId }, (db) => backgroundJobRepo.activeFor(db, BATCH_JOBS, 'batchId', batchId), { readOnly: true });
   }
 
+  /** ENG-767: how the list stands as a job ends: connected, and waiting on the person (each says what it needs). */
+  async function standing(ctx: Call, batchId: string): Promise<{ connected: number; needs_you: number }> {
+    const items = await inTransaction(control, ctx.request, (db) => connectorBatchItemRepo.listForBatch(db, batchId), { readOnly: true });
+    return { connected: items.filter((i) => i.status === 'connected').length, needs_you: items.filter((i) => ON_YOU.has(i.status)).length };
+  }
+
   /** A job that stopped without finishing leaves its systems saying so, never working for ever. */
   async function stoppedFor(ctx: Call, itemIds: readonly string[] | 'busy', batchId: string, end: string): Promise<void> {
     const items = await inTransaction(control, ctx.request, (db) => connectorBatchItemRepo.listForBatch(db, batchId), { readOnly: true });
@@ -688,7 +694,7 @@ export function createConnectorBatches(deps: BatchDeps) {
               if (run.signal.aborted) return;
               await advance(ctx, batch, item, item.status === 'writing' && item.documentationUrl !== null ? { documentation: true } : {});
             });
-            return { batchId };
+            return { batchId, ...await standing(ctx, batchId) };
           },
           async ended(job, end, ctx) {
             await stoppedFor(ctx, 'busy', String(subjectOf(job)['batchId']), end);
@@ -702,12 +708,12 @@ export function createConnectorBatches(deps: BatchDeps) {
             const subject = subjectOf(run.job);
             const batch = await batchOf(ctx, String(subject['batchId']));
             const item = await itemOf(ctx, String(subject['itemId']));
-            if (item === undefined || item.status === 'removed') return { batchId: batch.id };
+            if (item === undefined || item.status === 'removed') return { batchId: batch.id, ...await standing(ctx, batch.id) };
             await run.stage('finding');
             await advance(ctx, batch, item, {
               ...(typeof subject['option'] === 'number' ? { option: subject['option'] } : {}), documentation: subject['documentation'] === true,
             });
-            return { batchId: batch.id, itemId: item.id };
+            return { batchId: batch.id, itemId: item.id, ...await standing(ctx, batch.id) };
           },
           async ended(job, end, ctx) {
             const subject = subjectOf(job);
@@ -722,10 +728,10 @@ export function createConnectorBatches(deps: BatchDeps) {
             const subject = subjectOf(run.job);
             const batch = await batchOf(ctx, String(subject['batchId']));
             const item = await itemOf(ctx, String(subject['itemId']));
-            if (item === undefined || item.status === 'removed' || item.connectionId === null) return { batchId: batch.id };
+            if (item === undefined || item.status === 'removed' || item.connectionId === null) return { batchId: batch.id, ...await standing(ctx, batch.id) };
             await run.stage('testing');
             await test(ctx, batch, item, run.signal);
-            return { batchId: batch.id, itemId: item.id, connectionId: item.connectionId };
+            return { batchId: batch.id, itemId: item.id, connectionId: item.connectionId, ...await standing(ctx, batch.id) };
           },
           async ended(job, end, ctx) {
             const subject = subjectOf(job);

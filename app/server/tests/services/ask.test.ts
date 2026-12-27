@@ -306,7 +306,7 @@ describe('answered in the background (background work, 4 Dec 2026)', () => {
     assert.equal(cell.engine.compiles.at(-1)!.caller.request.membershipId, alice.membershipId, 'compiled as its asker');
     const job = await cell.call(readBackgroundJob, { params: { jobId: started.pending.job.id } }, alice);
     assert.equal(job.status, 'succeeded');
-    assert.deepEqual(job.result, { threadId: thread.id, turnId: turn.id, sequence: 1 });
+    assert.deepEqual(job.result, { threadId: thread.id, turnId: turn.id, sequence: 1, answered: true, refusal: null }, 'ENG-767: with whether it was answered');
     const { rows } = await cell.migrate.query('select count(*)::int as n from workspace.ask_pending_turns where thread_id = $1', [thread.id]);
     assert.equal(rows[0].n, 0, 'the waiting row went when the turn was written');
     await assert.rejects(cell.call(readBackgroundJob, { params: { jobId: job.id } }, bob), { code: 'jobs.not_found' });

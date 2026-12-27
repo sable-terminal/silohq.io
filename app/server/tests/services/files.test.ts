@@ -252,6 +252,8 @@ describe('the organisation\'s logo (spec 56.2)', () => {
   const set = (content: string, who = f.root) => f.gateway.call(setOrganisationLogo, { body: { contentBase64: content } }, f.cell.as(who));
 
   test('a super admin sets it; its type comes from its bytes and its size from its header; anything else is refused', async () => {
+    // ENG-770: an organisation with no logo yet is answered with none, not refused.
+    assert.deepEqual(await f.gateway.call(getOrganisationLogo, {}, f.cell.as(f.member)), { contentType: null, contentBase64: null });
     await assert.rejects(set(png(256, 256), f.member), { code: 'files.not_permitted' });
     const logo = await set(png(256, 128));
     assert.deepEqual([logo.contentType, logo.width, logo.height], ['image/png', 256, 128]);
@@ -267,7 +269,7 @@ describe('the organisation\'s logo (spec 56.2)', () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 32" onload="alert(1)"><script>alert(2)</script><rect width="64" height="32" fill="#123"/></svg>';
     const logo = await set(Buffer.from(svg).toString('base64'));
     assert.deepEqual([logo.contentType, logo.width, logo.height], ['image/svg+xml', 64, 32]);
-    const kept = Buffer.from((await f.gateway.call(getOrganisationLogo, {}, f.cell.as(f.member))).contentBase64, 'base64').toString();
+    const kept = Buffer.from((await f.gateway.call(getOrganisationLogo, {}, f.cell.as(f.member))).contentBase64!, 'base64').toString();
     assert.ok(kept.includes('<rect') && !kept.includes('script') && !kept.includes('onload'), kept);
     const { rows } = await f.cell.migrate.query(
       `select payload->'detail' as detail from platform.outbox where organisation_id = $1 and payload->>'event' = 'logo_replaced' order by seq`, [f.cell.org]);

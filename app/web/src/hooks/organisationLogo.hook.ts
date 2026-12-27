@@ -11,7 +11,7 @@ export function useOrganisationLogo(): { url: string | undefined; status: 'loadi
   const logo = useQuery('readOrganisationLogo', {}, { staleMs: 10 * 60_000 });
   const [url, setUrl] = useState<string | undefined>();
   useEffect(() => {
-    if (logo.data === undefined) {
+    if (logo.data === undefined || logo.data.contentBase64 === null || logo.data.contentType === null) {
       setUrl(undefined);
       return;
     }
@@ -20,5 +20,5 @@ export function useOrganisationLogo(): { url: string | undefined; status: 'loadi
     setUrl(made);
     return () => URL.revokeObjectURL(made);
   }, [logo.data]);
-  return { url, status: url !== undefined ? 'ready' : logo.status === 'error' ? 'none' : 'loading' };
+  return { url, status: url !== undefined ? 'ready' : logo.status === 'error' || logo.data?.contentBase64 === null ? 'none' : 'loading' };
 }

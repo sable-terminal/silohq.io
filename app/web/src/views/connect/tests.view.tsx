@@ -66,11 +66,11 @@ export function TestTable({ tests, label }: { tests: readonly TestRow[]; label: 
 }
 
 /** A failed run's fixes, each once, with the objects it was seen on. */
-function WhatToDo({ tests }: { tests: readonly TestRow[] }) {
+function WhatToDo({ tests, own = true }: { tests: readonly TestRow[]; own?: boolean }) {
   const fixes = new Map<string, { says: string; fix: string; objects: Set<string> }>();
   for (const t of tests) {
     if (t.outcome !== 'failed') continue;
-    const said = sayReason(t.outcome, t.reason);
+    const said = sayReason(t.outcome, t.reason, own);
     if (said.fix === undefined) continue;
     const seen = fixes.get(said.fix) ?? { says: said.says, fix: said.fix, objects: new Set<string>() };
     if (t.object !== null) seen.objects.add(humanise(t.object));
@@ -103,7 +103,7 @@ function useWhenRunsEnd(running: boolean): void {
   }, [running, cache]);
 }
 
-function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
+function RunDetail({ runId, onClose, own = true }: { runId: string; onClose: () => void; own?: boolean }) {
   const run = useQuery('getConformanceRun', { params: { runId } });
   const r = run.data;
   const say = useToast();
@@ -139,7 +139,7 @@ function RunDetail({ runId, onClose }: { runId: string; onClose: () => void }) {
               Each object is read a little, then whole for the paging and filtering tests: that can take up to a minute an object. Results appear here as each test finishes.
             </Banner>
           ) : null}
-          {r.status !== 'running' ? <WhatToDo tests={r.tests} /> : null}
+          {r.status !== 'running' ? <WhatToDo tests={r.tests} own={own} /> : null}
           {r.status !== 'running' && !r.gate.verified ? (
             <div className={styles.row}>
               <Button variant="primary" icon="play" pending={again.pending} blocked={again.blocked} onClick={() => void runAgain()}>Run the tests again</Button>
@@ -218,7 +218,7 @@ function Conformance({ connection }: { connection: Connection }) {
         )}
       </QueryView>
       <StartRunDialog connection={connection} open={starting} onClose={() => setStarting(false)} />
-      {runId !== undefined ? <RunDetail key={runId} runId={runId} onClose={() => setRun(undefined)} /> : null}
+      {runId !== undefined ? <RunDetail key={runId} runId={runId} onClose={() => setRun(undefined)} own={connection.trustTier === 'private'} /> : null}
     </Section>
   );
 }

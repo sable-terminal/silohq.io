@@ -936,7 +936,6 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'files.link_rule_missing', categories: ['conflict'], message: 'the media set has no link rule' },
   { code: 'files.link_rule_property_type', categories: ['validation'], message: 'a key is matched against a text, number or choice property' },
   { code: 'files.link_rule_unknown', categories: ['validation'], message: 'the rule names a type or property the ontology does not have' },
-  { code: 'files.logo_none', categories: ['not_found'], message: 'the organisation has no logo' },
   { code: 'files.logo_svg_refused', categories: ['validation'], message: 'the SVG cannot be used as a logo' },
   { code: 'files.logo_type', categories: ['validation'], message: 'a logo is a PNG, JPEG, SVG or WebP image' },
   { code: 'files.marking_unknown', categories: ['validation'], message: 'a carried marking does not exist' },

@@ -70,7 +70,8 @@ export function Header({ onOpenSidebar }: { onOpenSidebar: () => void }) {
         <HeaderPanel name="help" label="Help centre" icon="help" wide>
           <HelpPanel />
         </HeaderPanel>
-        <HeaderPanel name="tickets" label="Support tickets" icon="ticket" badge={ticketsWaiting} wide>
+        {/* ENG-770: said as what a person comes for; the panel lists their tickets. */}
+        <HeaderPanel name="tickets" label="Contact support" icon="ticket" badge={ticketsWaiting} wide>
           <TicketsPanel />
         </HeaderPanel>
         <ProfileMenu />

@@ -6,6 +6,7 @@
 // it. When one finishes while the person is in Silo, a toast says so and opens it; otherwise the bell does
 // (job_finished), and the notification opens where the result is.
 
+import { jobOutcome } from './jobOutcome.shell.ts';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
@@ -111,11 +112,13 @@ export const stageWords = (stage: string | null): string | undefined => (stage =
 export const isActive = (j: Job): boolean => j.status === 'queued' || j.status === 'running';
 
 /** A job's state, in words. */
+export { jobOutcome };
+
 export function jobState(j: Job): string {
   switch (j.status) {
     case 'queued': return j.cancelRequested ? 'Cancelled' : 'Waiting to start';
     case 'running': return j.cancelRequested ? 'Stopping' : (j.stage !== null ? STAGES[j.stage] : undefined) ?? 'Working';
-    case 'succeeded': return 'Finished';
+    case 'succeeded': return jobOutcome(j)?.said ?? 'Finished';
     case 'failed': return j.failureMessage ?? 'It could not be finished';
     case 'cancelled': return 'Cancelled';
     case 'interrupted': return j.failureMessage ?? 'Interrupted: ask for it again';
@@ -167,8 +170,9 @@ function useMyJobs() {
       if (isActive(j)) working.current.add(j.id);
       else if (working.current.delete(j.id) && (j.status === 'succeeded' || j.status === 'failed' || j.status === 'interrupted')) {
         const place = jobPlace(j);
-        say(j.status === 'succeeded' ? `${jobWhat(j)}: finished` : `${jobWhat(j)}: ${jobState(j)}`, {
-          tone: j.status === 'succeeded' ? 'ok' : 'danger',
+        const ok = jobOutcome(j)?.outcome === 'ok';
+        say(ok ? `${jobWhat(j)}: finished` : `${jobWhat(j)}: ${jobState(j)}`, {
+          tone: ok ? 'ok' : 'danger',
           ...(place === undefined ? {} : { action: { label: 'Open', onSelect: () => router.push(place as never) } }),
         });
       }
@@ -185,7 +189,7 @@ function JobRow({ job }: { job: Job }) {
   return (
     <li className={styles.row} data-status={job.status}>
       <span className={styles.icon} aria-hidden="true">
-        {active ? <Spinner size={14} /> : <Icon name={job.status === 'succeeded' ? 'success' : job.status === 'cancelled' ? 'close' : 'warning'} size={14} />}
+        {active ? <Spinner size={14} /> : <Icon name={job.status === 'cancelled' ? 'close' : jobOutcome(job)?.outcome === 'ok' ? 'success' : 'warning'} size={14} />}
       </span>
       <span className={styles.text}>
         {place !== undefined ? <Link href={place as never} className={styles.what}>{jobWhat(job)}</Link> : <span className={styles.what}>{jobWhat(job)}</span>}
@@ -208,18 +212,22 @@ export function WorkingOn() {
   const now = Date.now();
   const shown = jobs.filter((j) => isActive(j) || (j.finishedAt !== null && now - Date.parse(j.finishedAt) < RECENT_MS));
   const active = shown.filter(isActive).length;
+  // ENG-767: what finished but needs the person, or did not pass, is said as that, never as done.
+  const attention = shown.filter((j) => { const o = jobOutcome(j)?.outcome; return o === 'needs_you' || o === 'failed'; }).length;
   if (shown.length === 0) return null;
-  const label = active > 0 ? `Working on ${active === 1 ? 'one thing' : `${active} things`} for you` : 'What Silo just finished for you';
+  const label = active > 0 ? `Working on ${active === 1 ? 'one thing' : `${active} things`} for you`
+    : attention > 0 ? `${attention === 1 ? 'One thing Silo worked on needs' : `${attention} things Silo worked on need`} you` : 'What Silo just finished for you';
   return (
     <Popover label={label} side="bottom" align="end" className={styles.panel}
       renderTrigger={(props) => (
         <button type="button" {...props} className={styles.trigger} data-active={active > 0 ? '' : undefined} aria-label={label} title={label}>
-          {active > 0 ? <Spinner size={14} /> : <Icon name="success" size={15} />}
-          <span className={styles.triggerText}>{active > 0 ? `Working on ${active}` : 'Done'}</span>
+          {active > 0 ? <Spinner size={14} /> : <Icon name={attention > 0 ? 'warning' : 'success'} size={15} />}
+          <span className={styles.triggerText}>{active > 0 ? `Working on ${active}` : attention > 0 ? 'Needs you' : 'Done'}</span>
         </button>
       )}>
       <div className={styles.body}>
-        <p className={styles.heading}>{active > 0 ? 'Silo is working on these: you can carry on, and you will be told when each is done.' : 'Finished in the last few minutes.'}</p>
+        <p className={styles.heading}>{active > 0 ? 'Silo is working on these: you can carry on, and you will be told when each is done.'
+          : attention > 0 ? 'Ended in the last few minutes. Those marked need you: open one to see what.' : 'Finished in the last few minutes.'}</p>
         <ul className={styles.list} aria-label="What Silo is working on for you">
           {shown.map((j) => <JobRow key={j.id} job={j} />)}
         </ul>

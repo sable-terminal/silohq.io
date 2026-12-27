@@ -7,9 +7,11 @@
 // within the administrator's own subtree. Seats: who holds one, the pools allocated to scopes, and
 // more bought.
 
+import Link from 'next/link';
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
+import { Banner } from '../../components/banner.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
 import { FormActions, SelectField, TextField } from '../../components/field.component.tsx';
@@ -90,6 +92,7 @@ export function Members() {
             <Button type="submit" variant="primary" pending={invite.pending} blocked={invite.blocked} disabled={email.trim() === '' || roleId === ''}>Invite</Button>
           </form>
           {roleId !== '' ? <p className={styles.muted}>{roleHint(roles.data?.roles.find((r) => r.id === roleId))}</p> : null}
+          <SeatNote />
           {invite.error !== undefined ? <ErrorMessage error={invite.error} /> : null}
         </Section>
         <Invitations roleName={(id) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role'} scopeName={scopeName} />
@@ -364,4 +367,26 @@ export function Seats() {
       </Dialog>
     </Page>
   );
+}
+
+/**
+ * ENG-770: before inviting, whether the person will have a seat. One is given on joining when one is free; without one
+ * they can sign in, but have no tokens for Ask and Silo's other AI work. Shown to those who may read seats.
+ */
+function SeatNote() {
+  const seats = useQuery('listSeats', {}, { staleMs: 30_000 });
+  const waiting = useQuery('listInvitations', {}, { staleMs: 30_000 });
+  if (seats.data === undefined) return null;
+  // Seats are not held for an invitation: one waiting takes a free seat only if it is accepted while one is.
+  const pending = (waiting.data?.invitations ?? []).filter((i) => !i.expired).length;
+  const free = seats.data.counts.unassigned - pending;
+  const total = seats.data.counts.unassigned + seats.data.counts.assigned;
+  return free > 0
+    ? <p className={styles.muted}>They take one of your {free === 1 ? 'one free seat' : `${free} free seats`} when they join ({total} in all).</p>
+    : (
+      <Banner tone="warn" title="Every seat you pay for is taken">
+        {total === 1 ? 'Your one seat is' : `All ${total} seats are`} taken{pending > 0 ? ', counting invitations still waiting' : ''}. They can still join, but without a seat
+        they have no tokens for Ask and Silo&apos;s other AI work until one is free. <Link href="/settings/seats/">Seats</Link> says how to add one.
+      </Banner>
+    );
 }

@@ -19,6 +19,8 @@ const SLOW = 'The system was slow to answer, or asked Silo to slow down, during 
 /** Errors a read can end with, by the code after "error:" (or "classified:"). */
 const ERRORS: Readonly<Record<string, SaidReason>> = {
   'request.timeout': { says: 'Reading it took longer than a read may', fix: SLOW },
+  // ENG-766: the read service stopped waiting for the system (a slow public API, a large object).
+  'service.timeout': { says: 'Silo stopped waiting for the system to answer', fix: SLOW },
   'connect.wall_time': { says: 'Reading it took longer than a read may', fix: SLOW },
   'connect.rows_per_source_step': {
     says: 'It returned more records than one read may hold',
@@ -96,8 +98,23 @@ const NOT_APPLICABLE: Readonly<Record<string, string>> = {
   create_update_delete_undeclared: 'The connector declares no writes for these records',
 };
 
-/** A test's reason, said. */
-export function sayReason(outcome: 'passed' | 'failed' | 'not_applicable', reason: string | null): SaidReason {
+/**
+ * ENG-766: a connector the organisation did not write (certified by Silo, or shared by another organisation) is not
+ * Silo's to correct for it, so its advice never sends the person to correct it: what they can do is say so.
+ */
+const NOT_THEIRS = 'Silo did not write this connector for you, so it cannot correct it here: run the tests again later, and if it keeps failing, '
+  + 'have Silo write your own from the system\'s documentation (New connection, then Not listed?).';
+const CORRECTS = /Read it again|connector builder|Connector code/;
+
+/** A test's reason, said; own: the connector is the organisation's own (Silo wrote it for them, or they did). */
+export function sayReason(outcome: 'passed' | 'failed' | 'not_applicable', reason: string | null, own = true): SaidReason {
+  const r = sayReasonOf(outcome, reason);
+  if (own || r.fix === undefined || !CORRECTS.test(r.fix)) return r;
+  const kept = r.fix.split(/(?<=\.)\s+/).filter((s) => !CORRECTS.test(s));
+  return { says: r.says, fix: [...kept, NOT_THEIRS].join(' ') };
+}
+
+function sayReasonOf(outcome: 'passed' | 'failed' | 'not_applicable', reason: string | null): SaidReason {
   if (reason === null) return { says: '' };
   const [kind, ...rest] = reason.split(':');
   const value = rest.join(':');
