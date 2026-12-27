@@ -124,8 +124,15 @@ async function connect(slug: keyof typeof SYSTEMS, who?: Signed): Promise<string
     if (move === 'confirm') await cell.passConformance(connection.id);
     connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
   }
-  assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root))).outcome, 'applied', slug);
-  manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+  // D379: activation applies a connection's types itself, so asking again may find nothing new (ENG-785); either way its
+  // types are in the model before the Warehouse is asked about them.
+  const outcome = (await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root))).outcome;
+  assert.ok(outcome === 'applied' || outcome === 'nothing_new', `${slug}: ${outcome}`);
+  for (let i = 0; i < 40; i++) {
+    manifest = await gateway.call(getManifest, { query: {} }, cell.as(root));
+    if (manifest.objectTypes.some((t) => t.contributingObjects.some((c) => c.connectionId === connection.id))) break;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
   connections[slug] = connection.id;
   return connection.id;
 }
