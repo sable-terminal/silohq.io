@@ -306,6 +306,7 @@ export const ROUTES = {
   fileDownloadLink: { method: 'POST', path: '/api/v1/files/:fileId/download-links', keyed: false, session: 'complete', access: 'own', writes: false },
   findTextTables: { method: 'POST', path: '/api/v1/connections/:connectionId/text-findings', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true, timeoutMs: 270000 },
   followResource: { method: 'PUT', path: '/api/v1/workspace/follows', keyed: false, session: 'complete', access: 'own', writes: true },
+  forgetOntologyRelationshipLesson: { method: 'POST', path: '/api/v1/ontology/relationship-lessons/:lessonId/forget', keyed: false, session: 'complete', access: { permission: 'ontology.confirm' }, writes: true },
   getActionSettings: { method: 'GET', path: '/api/v1/actions/settings', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   getActionType: { method: 'GET', path: '/api/v1/actions/types/:actionTypeId', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false },
   getActiveStateRules: { method: 'POST', path: '/api/v1/clones/state-rules/active', keyed: false, session: 'complete', access: { permission: 'clone.view' }, writes: false },
@@ -1440,6 +1441,7 @@ export interface Routes {
   fileDownloadLink: typeof m15.fileDownloadLink;
   findTextTables: typeof m42.findTextTables;
   followResource: typeof m42.followResource;
+  forgetOntologyRelationshipLesson: typeof m22.forgetOntologyRelationshipLesson;
   getActionSettings: typeof m2.getActionSettings;
   getActionType: typeof m2.getActionType;
   getActiveStateRules: typeof m8.getActiveStateRules;

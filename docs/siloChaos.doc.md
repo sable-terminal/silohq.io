@@ -1247,6 +1247,32 @@ Each fix below is a rule of evidence for any system; the estates only measure.
   the second estate from 32 to 26 (its five wrong links gone).
 - The next measure is a fourth estate written by someone other than the one who wrote the rules.
 
+### Learning from a few questions (stage 20, ENG-800)
+
+Tommy, 27 December 2026: "could on system setup silo ask if its correct and a user select yes or no or somewhat";
+"not neccersarily for every data aspect but a few questions so it can learn the patterns"; "these should all feed into
+chaos everything that makes silo understand an estate should be apart of chaos not a seperate system".
+
+- **The few questions** (`utils/chaosAsk.util.ts`). Of the names Silo settled itself and those waiting, each question is
+  ranked by how unsure Silo is (4: used, with nothing in the records able to check it, since a wrong one gives wrong
+  answers until someone looks; 3: waiting with no reading; 2: waiting with a reading to confirm; 1: contradicted by its
+  records; 0: settled or checked by its records) times how much its answer decides (the links under it, the other
+  questions with its name, and the unchecked links a No would hold back in the same systems). The top five are asked
+  first, one per name and at most two per kind of record, at the end of connecting a system ("Check what Silo
+  understood", its own links only) and at the top of "What Silo understands" ("Silo asks first").
+- **Answers.** Yes, No, Some of them (each field, yes or no, which teaches nothing about the name) or Not sure (skipped).
+- **What Silo learns** (`ontology.relationship_lessons`, names and keys only). From a Yes or No about a name: fields of
+  that name holding that key, in systems connected now and later, are read as the answer says (a Yes as `learned`, with
+  the role; a No waits, even where the name would have settled it). From a No: the systems holding those fields keep
+  other parties' look-alike codes, so their names stand only where the records could check them. Lessons are applied
+  after each background pass and at once after an answer, kept on each link's meaning, never above a person's decision
+  on that link; a new answer for the same name replaces the lesson before. Each is audited (learned, applied, forgotten),
+  listed under "What Silo learned from your answers" with how many links it applies to, and can be forgotten, which reads
+  those links afresh. A link settled by a lesson is listed under "Settled by Silo" and one press to undo, there and from
+  an answer.
+- **Measured** with the deployment benchmark's `--asks 5`: the person answers only the questions Silo asks first, and the
+  map is scored before the rest are answered.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -1278,6 +1304,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 17. Task accuracy and fault tolerance (ENG-654) | All | Layer 1: structured plans across the group, before and after people's answers and with faults planted (no model); layer 2: the same through Ask (paid, waits for an estimate) | Invariant 10 |
 | 18. Names read by Silo's AI (ENG-788) | Validate deterministically | A sure reading of a validated link's name settles its meaning as the AI's; the rest wait with the reading shown; Right or Wrong in one press (Tommy, 27 Dec) | CH-108 targets |
 | 19. How records behave (ENG-790) | Validate deterministically | A realistic estate with history; time and agreement as evidence of meaning, from counts; a contradiction keeps the AI's reading from settling a link | CH-108 targets |
+| 20. Learning from a few questions (ENG-800) | Learn continuously | The five questions whose answers teach most, asked at setup; lessons about names and systems applied to the rest as readings, listed and forgettable | CH-108 targets |
 
 ## What stays open
 

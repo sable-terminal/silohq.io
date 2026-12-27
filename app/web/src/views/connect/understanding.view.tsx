@@ -11,6 +11,7 @@ import { Button } from '../../components/button.component.tsx';
 import { Panel } from '../../components/page.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
+import { AskFirst } from '../ontology/linkQuestions.view.tsx';
 import styles from './connect.view.module.css';
 import { HOW, meaningOf } from './meanings.view.ts';
 
@@ -28,6 +29,9 @@ export function Understanding({ connectionId, name }: { connectionId: string; na
   const known = rows.reduce((n, r) => n + r.rows.filter((x) => x.how !== 'name').length, 0);
   const waiting = questions.data?.questions.length;
   return (
+    <>
+    {/* ENG-800: at the end of connecting a system, the few questions about its links that teach Silo most. */}
+    <AskFirst connectionId={connectionId} />
     <Panel>
       <div className={styles.next}>
         <div>
@@ -51,5 +55,6 @@ export function Understanding({ connectionId, name }: { connectionId: string; na
         </div>
       )) : null}
     </Panel>
+    </>
   );
 }

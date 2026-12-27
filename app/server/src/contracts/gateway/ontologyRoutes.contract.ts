@@ -375,6 +375,14 @@ export const withdrawOntologyStandingAnswer = definePublicRoute({
   call: (input) => ({ params: input.params }), reply: (output) => output,
 });
 
+// ENG-800: a pattern Silo learned from people's answers, forgotten by one who may confirm the model.
+export const forgetOntologyRelationshipLesson = definePublicRoute({
+  name: 'forgetOntologyRelationshipLesson', method: 'POST', path: '/ontology/relationship-lessons/:lessonId/forget', session: 'complete',
+  permission: { permission: 'ontology.confirm' },
+  params: rm.forgetRelationshipLesson.params, response: rm.forgetRelationshipLesson.response, forwards: rm.forgetRelationshipLesson,
+  call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
 export const undoOntologyRelationshipChange = definePublicRoute({
   name: 'undoOntologyRelationshipChange', method: 'POST', path: '/ontology/relationships/:patternId/undo', session: 'complete', permission: view,
   params: rm.undoRelationshipChange.params, response: rm.undoRelationshipChange.response, forwards: rm.undoRelationshipChange,
@@ -415,6 +423,6 @@ export const ONTOLOGY_ROUTES = [
   deprecateOntologyElement, retireOntologyElement, openOntologyRollback, saveOntologyObjectSet, listOntologyObjectSets, readOntologyObjectSet,
   archiveOntologyObjectSet,
   listOntologyRelationships, readOntologyRelationship, disputeOntologyRelationship, decideOntologyRelationship, undoOntologyRelationshipChange,
-  listOntologyRelationshipQuestions, answerOntologyRelationshipQuestion, listOntologyStandingAnswers, withdrawOntologyStandingAnswer,
+  listOntologyRelationshipQuestions, answerOntologyRelationshipQuestion, listOntologyStandingAnswers, withdrawOntologyStandingAnswer, forgetOntologyRelationshipLesson,
   listOntologyRelationshipChains, recordOntologyWrittenJoins, proveOntologyRelationships, retestOntologyRelationships,
 ] as const;

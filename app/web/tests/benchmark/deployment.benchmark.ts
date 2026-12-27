@@ -18,6 +18,7 @@
 //     [--estate realistic] (ENG-790: Selworth Process Engineering, estateCompany.benchmark.ts, in place of the group)
 //     [--estate held-out] (ENG-793: Penhallow Water, heldOutEstate.benchmark.ts, scored once against the frozen rules)
 //     [--estate third] (ENG-794, ENG-795: Calderline Buses, thirdEstate.benchmark.ts, scored once)
+//     [--asks 5] (ENG-800: first only the few questions Silo asks first, Silo learning from them, scored before the rest)
 //
 // Stage 12 (ENG-649): after the map settles, Silo's questions about links are answered as a person who knows the group
 // would (from the generator's truth), and the map is scored again: questions, names answered and links decided are
@@ -419,6 +420,42 @@ export async function answerAsAPerson(silo: Silo, d: Deployment, connected: Conn
   return out;
 }
 
+/**
+ * ENG-800: only the few questions Silo asks first (ranked by it, at most k), answered as a person who knows the group
+ * would: Yes where every field listed is a true join, No where none is, and field by field (teaching nothing about the
+ * name) where they are mixed. Silo learns from each and applies it to the rest; the map is scored after.
+ */
+export async function answerAskedFirst(silo: Silo, d: Deployment, connected: Connected[], k: number): Promise<{ asked: number; yes: number; no: number; some: number }> {
+  const systemOf = new Map(connected.filter((c) => c.connectionId !== null).map((c) => [c.connectionId!, c.system]));
+  const place = (e: Json) => `${systemOf.get(e.connectionId) ?? '?'}.${String(e.object).toLowerCase()}.${String(e.field).toLowerCase()}`;
+  const truth = new Set(d.joins.flatMap((j) => [`${placeKey(j.from)}|${placeKey(j.to)}`, `${placeKey(j.to)}|${placeKey(j.from)}`]));
+  const out = { asked: 0, yes: 0, no: 0, some: 0 };
+  const { questions = [], read = [] } = await silo.must('questions about links', 'GET', '/v1/ontology/relationship-questions');
+  const first = [...(questions as Json[]), ...(read as Json[])].flatMap((q) => (q.names as Json[]).map((n) => ({ q, n })))
+    .filter((x) => x.n.ask !== undefined && x.n.ask <= k).sort((a, b) => a.n.ask - b.n.ask);
+  for (const { q, n } of first) {
+    const real = (n.links as Json[]).map((l) => truth.has(`${place(l.holder)}|${place(q.target)}`));
+    out.asked += 1;
+    if (real.every((x) => x) || real.every((x) => !x)) {
+      const yes = real[0]!;
+      await silo.must('an answer asked first', 'POST', '/v1/ontology/relationship-questions/answers', {
+        target: q.target, name: n.name, answer: yes ? 'yes' : 'no', patternIds: (n.links as Json[]).map((l) => l.patternId),
+        ...(yes && n.ai?.names === true ? { meaning: n.ai.role } : {}),
+      });
+      if (yes) out.yes += 1; else out.no += 1;
+    } else {
+      // Some of them: each field on its own, which teaches nothing about the name.
+      for (const [i, l] of (n.links as Json[]).entries()) {
+        await silo.must('an answer about one field', 'POST', '/v1/ontology/relationship-questions/answers', {
+          target: q.target, name: n.name, answer: real[i] ? 'yes' : 'no', patternIds: [l.patternId], learn: false,
+        });
+      }
+      out.some += 1;
+    }
+  }
+  return out;
+}
+
 // ------------------------------------------------------------------------------------------------------ the report
 
 export const clock = (s: number) => `${Math.floor(s / 3600)}h ${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}m ${String(s % 60).padStart(2, '0')}s`;
@@ -503,6 +540,7 @@ export function markdown(run: Json): string {
     '',
     `- Discovered: ${m.joins.total - m.joins.missed} of ${m.joins.total} joins (${((100 * (m.joins.total - m.joins.missed)) / m.joins.total).toFixed(1)}%).`,
     `- Proven by Silo on its own, with no person's word: ${m.joins.proven} of ${m.joins.total} (${((100 * m.joins.proven) / m.joins.total).toFixed(1)}%)${(m.joins.byBehaviour ?? 0) > 0 ? `, ${m.joins.byBehaviour} of them on how their records behave (ENG-790)` : ''}${(m.joins.byAi ?? 0) > 0 ? `, ${m.joins.byAi} on Silo's AI's reading of the field's name (ENG-788)` : ''}.`,
+    ...(run.afterAsks === undefined ? [] : [`- After only the ${run.askedFirst.asked} questions Silo asked first (ENG-800: ${run.askedFirst.yes} yes, ${run.askedFirst.no} no, ${run.askedFirst.some} some of them), Silo learning from each: ${run.afterAsks.joins.proven} of ${m.joins.total} used as fact (${((100 * run.afterAsks.joins.proven) / m.joins.total).toFixed(1)}%), ${run.afterAsks.wrong.usedAsFact} wrong links used as fact${run.afterAsks.wrong.usedAsFactList.length === 0 ? '' : ` (${run.afterAsks.wrong.usedAsFactList.join('; ')})`}.`]),
     ...(run.afterAnswers === undefined ? [] : [`- Used as fact after ${run.answered.names} answers in ${run.answered.questions} questions: ${run.afterAnswers.joins.proven} of ${m.joins.total} (${((100 * run.afterAnswers.joins.proven) / m.joins.total).toFixed(1)}%).`]),
     '',
     '## What this run is not',
@@ -552,6 +590,11 @@ async function main(): Promise<void> {
     const totalSeconds = connectingSeconds + settled.mappingSeconds;
     await typesOf(silo, connected);
     const map = score(d, connected, settled.patterns);
+    // ENG-800 (--asks k): first only the few questions Silo asks first, Silo learning from them; the map scored after.
+    const asks = arg('asks') === undefined ? undefined : Number(arg('asks'));
+    const askedFirst = asks === undefined ? undefined : await answerAskedFirst(silo, d, connected, asks);
+    const afterAsks = askedFirst === undefined ? undefined : score(d, connected, await patternsOf(silo, ids));
+    if (afterAsks !== undefined) console.log(`  after the ${askedFirst!.asked} questions Silo asked first: ${afterAsks.joins.proven} of ${afterAsks.joins.total} proven, ${afterAsks.wrong.usedAsFact} wrong used as fact`);
     // Stage 12 (ENG-649): a person answers Silo's questions about links, once per name; the map is scored again after.
     const answered = process.argv.includes('--no-answers') ? undefined : await answerAsAPerson(silo, d, connected);
     const afterAnswers = answered === undefined ? undefined : score(d, connected, await patternsOf(silo, ids));
@@ -572,7 +615,7 @@ async function main(): Promise<void> {
         connectSeconds: connected.reduce((n, c) => n + c.connectSeconds, 0), readSeconds: connected.reduce((n, c) => n + c.readSeconds, 0),
         connectingSeconds, mappingSeconds: settled.mappingSeconds, totalSeconds,
       },
-      connected, map, answered, afterAnswers,
+      connected, map, answered, afterAnswers, askedFirst, afterAsks,
     };
     mkdirSync(OUT, { recursive: true });
     const stem = path.join(OUT, `${at.slice(0, 16).replace(/[:T]/g, '-')}-deployment-${d.systems.length}`);

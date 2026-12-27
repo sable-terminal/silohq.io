@@ -1458,7 +1458,7 @@ export class Run {
         ...(standing?.state === 'confirmed' ? { confirmed: true as const } : {}),
         // Stage 6 (ENG-642): what an inferred link means, and the time it was followed at.
         ...(standing?.meaning === undefined ? {} : { meaning: { role: standing.meaning.role, authority: standing.meaning.authority, words: standing.meaning.words } }),
-        ...(standing?.meaning !== undefined && ['ai', 'behaviour', 'names'].includes(standing.meaning.authority) ? { patternId: standing.patternId } : {}),
+        ...(standing?.meaning !== undefined && ['ai', 'behaviour', 'names', 'learned'].includes(standing.meaning.authority) ? { patternId: standing.patternId } : {}),
         ...(hop.asOf === undefined ? {} : { asOf: { field: hop.asOf.holderTime, unknown: this.unknownAt.get(hop.index) ?? 0 } }),
         ...(hop.recorded === undefined || changed === undefined || changed.of === 0 ? {} : { changedSince: { field: hop.recorded.changed, changed: changed.changed, of: changed.of } }),
       });

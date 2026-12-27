@@ -45,6 +45,7 @@ export * from './propertyMapping.model.ts';
 export * from './proposalApproval.model.ts';
 export * from './relationshipChain.model.ts';
 export * from './relationshipEvidence.model.ts';
+export * from './relationshipLesson.model.ts';
 export * from './relationshipPattern.model.ts';
 export * from './relationshipPatternEvent.model.ts';
 export * from './relationshipScorer.model.ts';

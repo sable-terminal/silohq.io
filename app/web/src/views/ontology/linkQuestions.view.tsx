@@ -37,6 +37,109 @@ function Where({ named }: { named: Named }) {
   return <span className={styles.muted}>{systems.length > 3 ? `${shown} and ${systems.length - 3} more` : shown}</span>;
 }
 
+type Lesson = NonNullable<ReturnType<typeof useQuestions>['data']>['lessons'][number];
+
+/**
+ * ENG-800: the few questions Silo asks first, whose answers teach it most (what it could not check, deciding the most
+ * links and patterns), across what waits and what it settled itself. Yes, No, Some of them (each field then, which teaches
+ * nothing about the name) or Not sure. Silo learns from each answer and applies it to the rest, which stays listed and
+ * one press to undo. `connectionId`: only questions about that system's links (the end of connecting it).
+ */
+export function AskFirst({ connectionId }: { connectionId?: string } = {}) {
+  const questions = useQuestions();
+  const answer = useMutation('answerOntologyRelationshipQuestion', { invalidates: ['listOntologyRelationshipQuestions', 'listOntologyRelationships', 'readOntologyRelationship'] });
+  const nameOf = useConnectionNames();
+  const say = useToast();
+  const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
+  const [split, setSplit] = useState<string | null>(null);
+  const all = [...(questions.data?.questions ?? []), ...(questions.data?.read ?? [])]
+    .flatMap((q) => q.names.map((n) => ({ q, n, key: `${keyOf(q)}|${n.name}` })))
+    .filter((x) => x.n.ask !== undefined && !skipped.has(x.key))
+    .filter((x) => connectionId === undefined || x.q.target.connectionId === connectionId || x.n.links.some((l) => l.holder.connectionId === connectionId))
+    .sort((a, b) => a.n.ask! - b.n.ask!);
+  if (all.length === 0) return null;
+  const reply = async (q: Question, n: Named, yes: boolean, links = n.links, learn = true) => {
+    const r = await answer.run({ body: {
+      target: q.target, name: n.name, answer: yes ? 'yes' : 'no', patternIds: links.map((l) => l.patternId),
+      ...(yes && n.ai?.names === true ? { meaning: n.ai.role } : {}), ...(learn ? {} : { learn: false }),
+    } });
+    if (!r.ok) return;
+    const kind = kindOf(q.target.object);
+    say(!learn ? `${links.length === 1 ? 'That field is' : 'Those fields are'} decided in your name.`
+      : yes ? `Thank you: fields named ${n.name} are read as ${article(kind)} ${kind} from now on, here and in systems connected later.`
+        : `Thank you: fields named ${n.name} are not read as ${article(kind)} ${kind}, and look-alike codes in ${n.links.length === 1 ? 'that system' : 'those systems'} wait for a person.`);
+  };
+  return (
+    <Section title={connectionId === undefined ? 'Silo asks first' : 'Check what Silo understood'}
+      description="A few questions whose answers teach Silo the most: it learns the pattern from each and applies it to the rest, which you can still check and undo below.">
+      {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
+      {all.map(({ q, n, key }) => {
+        const kind = kindOf(q.target.object);
+        const fields = n.links.length;
+        return (
+          <Panel key={key}>
+            <p>
+              <strong>Are fields named <span className={styles.mono}>{n.name}</span> {n.ai?.names === true ? `the ${n.ai.role}, ${article(kind)} ${kind}` : `${article(kind)} ${kind}`}?</strong>
+              {' '}{plural(fields, 'field')} in <Where named={n} /> hold {q.target.object}.{q.target.field} from {nameOf(q.target.connectionId)} in every value Silo checked.
+              <span className={styles.muted}><br />{n.checked === false && n.basis !== undefined ? 'Silo is using it now, but nothing in the records could check it.'
+                : n.ai !== undefined ? `Silo's AI: ${n.ai.reasons}` : 'Silo could not tell from the records.'}</span>
+            </p>
+            {split === key ? (
+              <DataTable label={`Fields named ${n.name}`} rows={n.links} rowKey={(l) => l.patternId} columns={[
+                { id: 'field', header: 'Field', primary: true, cell: (l) => <span className={styles.mono}>{l.holder.object}.{l.holder.field}</span> },
+                { id: 'in', header: 'In', cell: (l) => nameOf(l.holder.connectionId) },
+                { id: 'answer', header: `${article(kind)} ${kind}?`, width: 'lg', cell: (l) => (
+                  <FormActions>
+                    <Button size="sm" blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, n, true, [l], false)}>Yes</Button>
+                    <Button size="sm" blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, n, false, [l], false)}>No</Button>
+                  </FormActions>
+                ) },
+              ]} />
+            ) : (
+              <FormActions>
+                <Button variant="primary" blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, n, true)}>Yes</Button>
+                <Button blocked={answer.blocked} pending={answer.pending} onClick={() => reply(q, n, false)}>No</Button>
+                {fields > 1 ? <Button variant="secondary" onClick={() => setSplit(key)}>Some of them</Button> : null}
+                <Button variant="ghost" onClick={() => setSkipped((was) => new Set([...was, key]))}>Not sure</Button>
+              </FormActions>
+            )}
+          </Panel>
+        );
+      })}
+    </Section>
+  );
+}
+
+/** ENG-800: what Silo learned from people's answers and applies to other links; forgotten, those links are read afresh. */
+function Lessons() {
+  const questions = useQuestions();
+  const forget = useMutation('forgetOntologyRelationshipLesson', { invalidates: ['listOntologyRelationshipQuestions', 'listOntologyRelationships', 'readOntologyRelationship'] });
+  const people = useDirectory();
+  const nameOf = useConnectionNames();
+  const say = useToast();
+  const lessons = questions.data?.lessons ?? [];
+  if (lessons.length === 0) return null;
+  const said = (l: Lesson) => (l.kind === 'system' ? `${nameOf(l.holderConnectionId!)} holds other parties' codes that look like yours: its unchecked names wait for a person`
+    : `Fields named ${l.name} holding ${l.target!.object}.${l.target!.field} ${l.answer === 'yes' ? `are ${article(kindOf(l.target!.object))} ${kindOf(l.target!.object)}${l.meaning === null ? '' : ` (${l.meaning})`}` : `are not ${article(kindOf(l.target!.object))} ${kindOf(l.target!.object)}`}`);
+  return (
+    <Section title="What Silo learned from your answers"
+      description="Silo applies each to other links, in systems connected now and later, as its own reading: listed above, checked against the records, and one press to undo. Forget one and those links are read afresh.">
+      {forget.error !== undefined ? <ErrorMessage error={forget.error} /> : null}
+      <DataTable label="What Silo learned" rows={lessons} rowKey={(l) => l.id} columns={[
+        { id: 'what', header: 'Learned', primary: true, cell: (l) => said(l) },
+        { id: 'by', header: 'From', cell: (l) => <span>{people.nameOf(l.learnedBy)}, <Time value={l.learnedAt} /></span> },
+        { id: 'uses', header: 'Applied to', width: 'sm', align: 'end', sortValue: (l) => l.uses, cell: (l) => (l.uses === 0 ? 'Not yet' : plural(l.uses, 'link')) },
+        { id: 'forget', header: <span className="visually-hidden">Forget</span>, align: 'end', cell: (l) => (
+          <Button size="sm" blocked={forget.blocked} pending={forget.pending} onClick={async () => {
+            const r = await forget.run({ params: { lessonId: l.id } });
+            if (r.ok) say(`Forgotten: ${plural(r.data.released, 'link')} read afresh`);
+          }}>Forget</Button>
+        ) },
+      ]} />
+    </Section>
+  );
+}
+
 /** The links waiting on a person's word about what they mean, a question for each kind of record they hold. */
 export function LinkQuestions() {
   const questions = useQuestions();
@@ -47,7 +150,7 @@ export function LinkQuestions() {
   const [standing, setStanding] = useState<ReadonlySet<string>>(new Set());
   const list = questions.data?.questions ?? [];
   const read = questions.data?.read ?? [];
-  if (list.length === 0) return <><ReadByAi read={read} /><StandingAnswers /></>;
+  if (list.length === 0) return <><AskFirst /><ReadByAi read={read} /><Lessons /><StandingAnswers /></>;
   const links = list.reduce((n, q) => n + q.names.reduce((m, x) => m + x.links.length, 0), 0);
   const reply = async (q: Question, named: Named, yes: boolean) => {
     const stands = standing.has(keyOf(q));
@@ -66,6 +169,7 @@ export function LinkQuestions() {
   };
   return (
     <>
+    <AskFirst />
     <Section title="Questions about links"
       description={`Silo checked these fields against the data: every value is a key of the record named. Their names do not say whether they mean that record, so a person decides. One answer covers every field with that name: ${plural(links, 'link')} in ${plural(list.length, 'question')}. What tasks need comes first; the rest can wait.`}>
       {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
@@ -113,6 +217,7 @@ export function LinkQuestions() {
       {(questions.data?.withheld ?? 0) > 0 ? <p className={styles.muted}>{plural(questions.data!.withheld, 'more link')} wait on someone who may see the systems they join.</p> : null}
     </Section>
     <ReadByAi read={read} />
+    <Lessons />
     <StandingAnswers />
     </>
   );
@@ -155,6 +260,8 @@ function ReadByAi({ read }: { read: readonly Question[] }) {
               <span>{x.basis === 'ai' && x.ai !== undefined ? `the ${x.ai.role}, ${article(kind)} ${kind}` : `${article(kind)} ${kind}`}
                 <span className={styles.muted}><br />{x.basis === 'behaviour' && x.behaviour !== undefined ? `Its records show it: ${x.behaviour.words}.`
                   : x.basis === 'ai' && x.ai !== undefined ? `Silo's AI, and its records did not say otherwise: ${x.ai.reasons}`
+                    // ENG-800: learned from a person's answer about other fields of this name.
+                    : x.basis === 'learned' ? 'Learned from a person\'s answer about fields of this name.'
                     // ENG-796: settled by its name; where nothing in the records could check that, a person's look matters most.
                     : x.checked === true ? 'Its name says so, and its records did not say otherwise.' : 'Its name says so; nothing in its records could check that.'}</span></span>
             ) },

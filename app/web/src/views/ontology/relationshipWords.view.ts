@@ -128,6 +128,8 @@ export function meaningWords(pattern: Pick<Pattern, 'meaning' | 'holder' | 'targ
   if (m.authority === 'documented') return `Documented: ${m.documented ?? ''}`.trim().replace(/([^.])$/, '$1.');
   // ENG-788: Silo's AI read it; a person may say it is wrong, and their word then stands.
   if (m.authority === 'ai') return `Silo's AI reads ${pattern.holder.field} as each ${holder}'s ${m.role}, a ${target}: ${(m.reasons ?? '').replace(/\.$/, '')}. Say if it is wrong.`;
+  // ENG-800: learned from a person's answer about fields of the same name: Silo's reading of that answer, put right as any.
+  if (m.authority === 'learned') return `Each ${holder}'s ${pattern.holder.field} names its ${m.role}, a ${target}: ${(m.reasons ?? 'learned from a person\'s answer').replace(/\.$/, '')}. Say if it is wrong here.`;
   // ENG-790: its records behave as references: each names a record that existed on its date, or another path agrees.
   if (m.authority === 'behaviour') return `Each ${holder}'s ${pattern.holder.field} names a ${target}, as its records show: ${(m.reasons ?? '').replace(/\.$/, '')}. Say if it is wrong.`;
   if (m.says === 'replacement') {

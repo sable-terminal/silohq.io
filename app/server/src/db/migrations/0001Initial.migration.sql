@@ -9686,6 +9686,51 @@ grant select, insert on ontology.standing_name_answers to silo_app;
 grant update (uses, last_used_at, withdrawn_by, withdrawn_at) on ontology.standing_name_answers to silo_app;
 grant select on ontology.standing_name_answers to silo_report;
 
+-- C.H.A.O.S ENG-800: what Silo learned from a person's answer about a few links, applied to the rest as readings (listed,
+-- checked by the records, undone as any). name: fields of that name holding that key mean (or do not mean) that record,
+-- in systems connected now and later. system: a system holding other parties' codes that look like ours, whose names
+-- and unchecked readings wait for a person. Names and keys only, never a value.
+create table ontology.relationship_lessons (
+  id                     uuid primary key,
+  organisation_id        uuid not null references iam.organisations (id),
+  kind                   text not null check (kind in ('name', 'system')),
+  target_connection_id   uuid,
+  target_object          text check (target_object is null or length(btrim(target_object)) between 1 and 200),
+  target_field           text check (target_field is null or length(btrim(target_field)) between 1 and 200),
+  name                   text check (name is null or length(btrim(name)) between 1 and 200),
+  answer                 text check (answer is null or answer in ('yes', 'no')),
+  meaning                text check (meaning is null or length(btrim(meaning)) between 1 and 500),
+  holder_connection_id   uuid,
+  learned_from           uuid,
+  learned_by             uuid not null,
+  learned_at             timestamptz not null default now(),
+  uses                   integer not null default 0 check (uses >= 0),
+  last_used_at           timestamptz,
+  forgotten_by           uuid,
+  forgotten_at           timestamptz,
+  unique (organisation_id, id),
+  check ((forgotten_by is null) = (forgotten_at is null)),
+  check (kind <> 'name' or (target_connection_id is not null and target_object is not null and target_field is not null and name is not null and answer is not null)),
+  check (kind <> 'system' or holder_connection_id is not null),
+  constraint relationship_lessons_learned_by_fkey
+    foreign key (organisation_id, learned_by) references iam.memberships (organisation_id, id),
+  constraint relationship_lessons_forgotten_by_fkey
+    foreign key (organisation_id, forgotten_by) references iam.memberships (organisation_id, id)
+);
+comment on table ontology.relationship_lessons is
+  'C.H.A.O.S ENG-800: patterns learned from a person''s answers about a few links, applied to the rest as readings; names and keys only.';
+create unique index relationship_lessons_open_name on ontology.relationship_lessons
+  (organisation_id, target_connection_id, target_object, target_field, lower(name)) where kind = 'name' and forgotten_at is null;
+create unique index relationship_lessons_open_system on ontology.relationship_lessons
+  (organisation_id, holder_connection_id) where kind = 'system' and forgotten_at is null;
+create index relationship_lessons_learned_by on ontology.relationship_lessons (organisation_id, learned_by);
+create index relationship_lessons_forgotten_by on ontology.relationship_lessons (organisation_id, forgotten_by) where forgotten_by is not null;
+select platform.enable_tenant_rls('ontology.relationship_lessons');
+
+grant select, insert on ontology.relationship_lessons to silo_app;
+grant update (uses, last_used_at, forgotten_by, forgotten_at) on ontology.relationship_lessons to silo_app;
+grant select on ontology.relationship_lessons to silo_report;
+
 -- Proven chains (C.H.A.O.S, CH-79, ENG-641): a sequence of links an answer crossed, each standing as fact when it did,
 -- kept so the same kind of question reuses the route rather than finding it again. Each record is still checked when it
 -- is followed (CH-63); a chain whose links no longer all stand is not offered. Ids and counts only, never a value.

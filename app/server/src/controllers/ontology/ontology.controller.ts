@@ -11,7 +11,7 @@ import * as aliases from '../../services/ontology/fieldAliases.service.ts';
 import type { ElementKind } from '../../contracts/ontology/proposal.contract.ts';
 import type { answerSetupQuestion as answerContract, listSetupQuestions as listContract } from '../../contracts/ontology/setup.contract.ts';
 import type {
-  answerRelationshipQuestion, listStandingAnswers, withdrawStandingAnswer, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
+  answerRelationshipQuestion, listStandingAnswers, withdrawStandingAnswer, forgetRelationshipLesson, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
   markRelationshipsStale, recordRelationshipChains, standRoutes,
   undoRelationshipChange, recordWrittenJoins, proveRelationships, retestRelationships,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
@@ -227,6 +227,10 @@ export function ontologyController(deps: OntologyDeps) {
     withdrawStandingAnswer: {
       handle: ({ params }, ctx) => relationships.withdrawStandingAnswer(deps, ctx, params.answerId),
     } satisfies RouteHandlers<typeof withdrawStandingAnswer>,
+    // ENG-800: a pattern Silo learned from people's answers, forgotten.
+    forgetRelationshipLesson: {
+      handle: ({ params }, ctx) => relationships.forgetRelationshipLesson(deps, ctx, params.lessonId),
+    } satisfies RouteHandlers<typeof forgetRelationshipLesson>,
     undoRelationshipChange: {
       handle: ({ params }, ctx) => relationships.undoRelationshipChange(deps, ctx, params.patternId),
     } satisfies RouteHandlers<typeof undoRelationshipChange>,

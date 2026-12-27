@@ -24,5 +24,7 @@ export const ONTOLOGY_EVENTS = [
   'relationship_meaning_read',
   // ENG-790: how found links' records behave was read (counts, never values).
   'relationship_behaviour_read',
+  // ENG-800: a pattern learned from a person's answer, applied to other links, and forgotten.
+  'relationship_lesson_learned', 'relationship_lesson_applied', 'relationship_lesson_forgotten',
 ] as const;
 export type OntologyEventName = (typeof ONTOLOGY_EVENTS)[number];

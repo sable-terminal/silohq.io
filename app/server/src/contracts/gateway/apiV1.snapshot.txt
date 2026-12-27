@@ -31482,7 +31482,7 @@ op POST /api/v1/ontology/object-sets/{objectSetId}/runs runOntologyObjectSet 200
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|behaviour|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
                   role string!
                   words string!?
                 patternId string:uuid
@@ -33221,8 +33221,41 @@ op GET /api/v1/ontology/relationship-chains listOntologyRelationshipChains 200 m
         stands boolean!
         uses integer!
     withheld integer!
+op POST /api/v1/ontology/relationship-lessons/{lessonId}/forget forgetOntologyRelationshipLesson 200 model:write
+  path.lessonId string:uuid!
+  response object!
+    lesson object!
+      answer string!?
+      holderConnectionId string:uuid!?
+      id string:uuid!
+      kind string! enum=name|system
+      learnedAt string!
+      learnedBy string:uuid!
+      meaning string!?
+      name string!?
+      target object!?
+        connectionId string:uuid!
+        field string!
+        object string!
+      uses integer!
+    released integer!
 op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions 200 model:read
   response object!
+    lessons array!
+      [] object!
+        answer string!?
+        holderConnectionId string:uuid!?
+        id string:uuid!
+        kind string! enum=name|system
+        learnedAt string!
+        learnedBy string:uuid!
+        meaning string!?
+        name string!?
+        target object!?
+          connectionId string:uuid!
+          field string!
+          object string!
+        uses integer!
     questions array!
       [] object!
         names array!
@@ -33232,7 +33265,8 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
               reasons string!
               role string!
               sure boolean!
-            basis string enum=ai|behaviour|names
+            ask integer
+            basis string enum=ai|behaviour|learned|names
             behaviour object
               verdict string! enum=contradicts|supports
               words string!
@@ -33260,7 +33294,8 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
               reasons string!
               role string!
               sure boolean!
-            basis string enum=ai|behaviour|names
+            ask integer
+            basis string enum=ai|behaviour|learned|names
             behaviour object
               verdict string! enum=contradicts|supports
               words string!
@@ -33283,6 +33318,7 @@ op GET /api/v1/ontology/relationship-questions listOntologyRelationshipQuestions
 op POST /api/v1/ontology/relationship-questions/answers answerOntologyRelationshipQuestion 200 model:write
   body object!
     answer string! enum=no|yes
+    learn boolean
     meaning string
     name string!
     patternIds array!
@@ -33371,7 +33407,7 @@ op GET /api/v1/ontology/relationships listOntologyRelationships 200 model:read
         linkTypeId string:uuid!?
         matched integer!?
         meaning object!
-          authority string! enum=ai|behaviour|declared|documented|names|none|person
+          authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
           documented string!?
           established boolean!
           reasons string?
@@ -33644,7 +33680,7 @@ op GET /api/v1/ontology/relationships/{patternId} readOntologyRelationship 200 m
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|behaviour|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -33747,7 +33783,7 @@ op POST /api/v1/ontology/relationships/{patternId}/decisions decideOntologyRelat
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|behaviour|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -33843,7 +33879,7 @@ op POST /api/v1/ontology/relationships/{patternId}/disputes disputeOntologyRelat
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|behaviour|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -33937,7 +33973,7 @@ op POST /api/v1/ontology/relationships/{patternId}/undo undoOntologyRelationship
       linkTypeId string:uuid!?
       matched integer!?
       meaning object!
-        authority string! enum=ai|behaviour|declared|documented|names|none|person
+        authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
         documented string!?
         established boolean!
         reasons string?
@@ -38409,7 +38445,7 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|behaviour|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
                   role string!
                   words string!?
                 patternId string:uuid
@@ -38769,7 +38805,7 @@ op POST /api/v1/plans/named runNamedPlan 200 query:read
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|behaviour|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
                   role string!
                   words string!?
                 patternId string:uuid
@@ -40102,7 +40138,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|behaviour|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
                   role string!
                   words string!?
                 patternId string:uuid
@@ -43820,7 +43856,7 @@ op GET /api/v1/results/{queryId} readResult 200 actions:read
             confirmed const:true
             linkTypeId string:uuid!
             meaning object
-              authority string! enum=ai|behaviour|declared|documented|names|none|person
+              authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
               role string!
               words string!?
             patternId string:uuid
@@ -48137,7 +48173,7 @@ op POST /api/v1/studio/apps/{appId}/variables/{variable}/runs runAppVariable 200
                 confirmed const:true
                 linkTypeId string:uuid!
                 meaning object
-                  authority string! enum=ai|behaviour|declared|documented|names|none|person
+                  authority string! enum=ai|behaviour|declared|documented|learned|names|none|person
                   role string!
                   words string!?
                 patternId string:uuid

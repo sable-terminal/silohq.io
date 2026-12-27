@@ -62,7 +62,7 @@ export const linkMeaning = z.object({
   says: z.enum(['target', 'role', 'replacement']),
   replacement: z.enum(['replaced_by', 'replaces']).optional(),
   /** ai (ENG-788): Silo's AI read what the field names, the values having held; a person may say it is wrong at any time. */
-  authority: z.enum(['declared', 'person', 'documented', 'names', 'behaviour', 'ai', 'none']),
+  authority: z.enum(['declared', 'person', 'documented', 'names', 'behaviour', 'learned', 'ai', 'none']),
   words: z.string().nullable(),
   /** Stage 7: what documentation says the field is (a dictionary's description, a vendor pack's meaning). */
   documented: z.string().nullable(),
@@ -335,10 +335,32 @@ export const relationshipQuestion = z.object({
      * ENG-796: for a name Silo settled without a person, on what (its name, its records, its AI's reading checked by them),
      * and whether anything in its records could have said otherwise (false: nothing could, so a person's look matters most).
      */
-    basis: z.enum(['names', 'behaviour', 'ai']).optional(),
+    basis: z.enum(['names', 'behaviour', 'learned', 'ai']).optional(),
     checked: z.boolean().optional(),
+    /**
+     * ENG-800: Silo asks this first (one of the few whose answer teaches it most: what it could not check, deciding the
+     * most links and patterns), ranked from 1.
+     */
+    ask: z.int().min(1).optional(),
   })),
 });
+
+/** ENG-800: a pattern Silo learned from a person's answer, applied to other links as a reading (names and keys only). */
+export const lessonView = z.object({
+  id: z.uuid(),
+  kind: z.enum(['name', 'system']),
+  /** A name lesson: the key and the name, and the answer (yes with the role, or no). */
+  target: z.object({ connectionId: z.uuid(), object: z.string(), field: z.string() }).nullable(),
+  name: z.string().nullable(),
+  answer: z.enum(['yes', 'no']).nullable(),
+  meaning: z.string().nullable(),
+  /** A system lesson: the system holding other parties' look-alike codes. */
+  holderConnectionId: z.uuid().nullable(),
+  learnedBy: z.uuid(),
+  learnedAt: z.string(),
+  uses: z.int(),
+});
+export type LessonView = z.infer<typeof lessonView>;
 export type RelationshipQuestion = z.infer<typeof relationshipQuestion>;
 
 export const listRelationshipQuestions = defineContract({
@@ -348,7 +370,18 @@ export const listRelationshipQuestions = defineContract({
    * withheld: links waiting on a person the reader may not know of (stage 9), counted, never named. read (ENG-788): the
    * names Silo's AI read as holding their record, used now, for a person to say right or wrong (a person's word stands).
    */
-  response: z.object({ questions: z.array(relationshipQuestion), read: z.array(relationshipQuestion), withheld: z.int() }),
+  response: z.object({
+    questions: z.array(relationshipQuestion), read: z.array(relationshipQuestion), withheld: z.int(),
+    /** ENG-800: the patterns Silo learned from people's answers and applies, for anyone who may confirm the model to forget. */
+    lessons: z.array(lessonView).default([]),
+  }),
+});
+
+/** ENG-800: a lesson forgotten, by one who may confirm the model: the links it settled wait again or are read afresh. */
+export const forgetRelationshipLesson = defineContract({
+  service: 'ontology', name: 'forgetRelationshipLesson', method: 'POST', path: '/v1/relationship-map/lessons/:lessonId/forget', callers: ['gateway'],
+  context: 'organisation', idempotency: 'none', params: z.object({ lessonId: z.uuid() }),
+  response: z.object({ lesson: lessonView, released: z.int() }),
 });
 
 /**
@@ -371,6 +404,12 @@ export const answerRelationshipQuestion = defineContract({
      * decision in the person's name (invariant 9). Never a default: only when the person chooses it.
      */
     standing: z.boolean().optional(),
+    /**
+     * ENG-800: whether Silo learns from this answer (default yes): fields of this name holding this key, now and in systems
+     * connected later, are read as it says, and a No teaches it the system holds others' look-alike codes. False for an
+     * answer about some of a name's fields only (the name holds both kinds, so nothing about the name is learned).
+     */
+    learn: z.boolean().optional(),
   }),
   response: z.object({ decided: z.int(), skipped: z.int(), standingAnswerId: z.uuid().nullable() }),
 });

@@ -1900,3 +1900,14 @@ Tommy, 27 December: "we shouldnt be building anything specific to the test compa
 - **ENG-798.** Links whose keys are written differently on each side are checked by time too.
 - **ENG-799.** Readings that fail or are left over are retried by a follow-up pass asked for later (minutes to a day, then no more). Background jobs gain `not_before`.
 - **ENG-792.** Links within one kind of record (parent, replaces, follows) are discovered where the values are codes with letters and digits, never bare numbers.
+
+## C.H.A.O.S learns from a few questions at setup (ENG-800), 2026-12-27
+
+Tommy, 27 December: "could on system setup silo ask if its correct and a user select yes or no or somewhat", "not neccersarily for every data aspect but a few questions so it can learn the patterns", and "everything that makes silo understand an estate should be apart of chaos not a seperate system".
+
+- **The questions.** At the end of connecting a system, and first on "What Silo understands", Silo asks the up-to-five questions whose answers teach it most. It ranks first what it uses but could not check, and what decides the most links and patterns.
+- **The answers.** Yes / No / Some of them / Not sure.
+- **What it learns** (`ontology.relationship_lessons`, names and keys only):
+  - fields of that name holding that key are read as the answer said, now and in systems connected later;
+  - from a No, that the system holds other parties' look-alike codes, so its unchecked names wait.
+- **Lessons are readings, never a person's decision.** They are listed, checked by records, one press to undo on each link, and forgettable as a whole. Every lesson learned, applied or forgotten is audited.

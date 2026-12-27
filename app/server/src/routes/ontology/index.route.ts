@@ -12,7 +12,7 @@ import { deprecateElement, openRollback, retireElement, retireOwnTypes } from '.
 import { listFieldProfiles, profileConnection } from '../../contracts/ontology/profile.contract.ts';
 import { answerSetupQuestion, listSetupQuestions } from '../../contracts/ontology/setup.contract.ts';
 import {
-  answerRelationshipQuestion, listStandingAnswers, withdrawStandingAnswer, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
+  answerRelationshipQuestion, listStandingAnswers, withdrawStandingAnswer, forgetRelationshipLesson, decideRelationship, disputeRelationship, getRelationship, listRelationshipChains, listRelationshipQuestions, listRelationships,
   markRelationshipsStale, recordRelationshipChains, standRoutes,
   undoRelationshipChange, recordWrittenJoins, proveRelationships, retestRelationships,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
@@ -84,7 +84,7 @@ export function createOntologyService(options: {
           route(disputeRelationship, c.disputeRelationship), route(decideRelationship, c.decideRelationship),
           // Stage 12: links waiting on a person's word, asked about once per name.
           route(listRelationshipQuestions, c.listRelationshipQuestions), route(answerRelationshipQuestion, c.answerRelationshipQuestion),
-          route(listStandingAnswers, c.listStandingAnswers), route(withdrawStandingAnswer, c.withdrawStandingAnswer),
+          route(listStandingAnswers, c.listStandingAnswers), route(withdrawStandingAnswer, c.withdrawStandingAnswer), route(forgetRelationshipLesson, c.forgetRelationshipLesson),
           route(undoRelationshipChange, c.undoRelationshipChange), route(markRelationshipsStale, c.markRelationshipsStale),
           // Stage 7: joins already written down.
           route(recordWrittenJoins, c.recordWrittenJoins),

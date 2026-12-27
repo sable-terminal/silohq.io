@@ -15,7 +15,7 @@ import {
   type ChainView, type LinkMeaningView, type listRelationshipChains as listChainsContract, type recordRelationshipChains as recordChainsContract, type getRelationship as getContract, type listRelationships as listContract, type markRelationshipsStale as markStaleContract,
   type PatternView, type RouteEnds, type RouteStanding, type standRoutes as standRoutesContract,
   type answerRelationshipQuestion as answerQuestionContract, type listRelationshipQuestions as listQuestionsContract, type RelationshipQuestion,
-  type StandingAnswerView,
+  type StandingAnswerView, type LessonView,
 } from '../../contracts/ontology/relationshipMap.contract.ts';
 import type { StandingNameAnswer } from '../../models/ontology/standingNameAnswer.model.ts';
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
@@ -34,7 +34,10 @@ import {
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { hierarchyOf } from '../../utils/hierarchy.util.ts';
-import { containment, meaningOf, noun, valueNotKey, type BehaviourMeaning } from '../../utils/linkMeaning.util.ts';
+import { containment, meaningOf, noun, valueNotKey, type BehaviourMeaning, type LessonMeaning } from '../../utils/linkMeaning.util.ts';
+import { askFirst, type AskCandidate } from '../../utils/chaosAsk.util.ts';
+import { relationshipLessonRepo } from '../../repos/ontology/relationshipLesson.repo.ts';
+import type { RelationshipLesson } from '../../models/ontology/relationshipLesson.model.ts';
 import { detectDates, observeBehaviour, type OtherPath } from './linkBehaviour.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
 import { refitScorer, scoresOf } from './linkScorer.service.ts';
@@ -425,6 +428,7 @@ async function meaningTest(deps: OntologyDeps, ctx: Context, patternId: string, 
         : m.authority === 'documented' ? `documented: ${(m.documented ?? '').slice(0, 200)}`
         : m.authority === 'ai' ? `read by Silo's AI as ${m.role} (${(m.reasons ?? '').slice(0, 160)}); a person may say it is wrong`
         : m.authority === 'behaviour' ? `its records behave as references to the ${target} named (${(m.reasons ?? '').slice(0, 160)}); a person may say it is wrong`
+        : m.authority === 'learned' ? `learned from a person's answer about fields of this name (${(m.reasons ?? '').slice(0, 160)}); a person may say it is wrong here`
         : m.says === 'replacement' ? `${holder} is named for a ${target} replacing another`
           : m.says === 'target' ? `${holder} is named for the ${target} it refers to`
             : `${holder} is named "${m.role}": nothing says what it names is a ${target}`;
@@ -667,8 +671,18 @@ export function patternMeaning(p: RelationshipPattern): LinkMeaningView {
     holder: { connectionId: p.holderConnectionId, object: p.holderObject, field: p.holderField },
     target: { connectionId: p.targetConnectionId, object: p.targetObject, field: p.targetField },
   }, p.origin, p.state === 'confirmed' && p.confirmedAt !== null, wordsOf(p.meaning), extra, documentedOf(p.meaning), aiOf(p.meaning, p.state),
-  p.state === 'rejected' ? null : behaviourOf(p.meaning));
+  p.state === 'rejected' ? null : behaviourOf(p.meaning), p.state === 'rejected' ? null : lessonOf(p.meaning));
 }
+
+/** ENG-800: the lesson applied to a link (from a person's answer about others), where one is. */
+export const lessonOf = (meaning: unknown): LessonMeaning | null => {
+  const l = ((meaning ?? {}) as { lesson?: { answer?: unknown; role?: unknown; system?: unknown; words?: unknown } }).lesson;
+  if (l === undefined || l === null) return null;
+  return {
+    ...(l.answer === 'yes' || l.answer === 'no' ? { answer: l.answer } : {}), ...(typeof l.role === 'string' ? { role: l.role } : {}),
+    ...(l.system === true ? { system: true } : {}), ...(typeof l.words === 'string' ? { words: l.words } : {}),
+  };
+};
 
 /** ENG-790: what the link's records showed (verdict and words), where they were read. */
 export const behaviourOf = (meaning: unknown): BehaviourMeaning | null => {
@@ -898,6 +912,10 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
       if (done > 0) await refitScorer(deps, ctx, (p) => patternMeaning(p).established);
       // D-53: links now waiting on a person's word that an answer standing for later systems covers, decided under it.
       const answered = done > 0 ? await applyStandingAnswers(deps, ctx, connectionId) : 0;
+      // ENG-800: what Silo learned from people's answers, applied to the links these tests proved.
+      if (done > 0) await applyLessons(deps, ctx).catch((error: unknown) => deps.logger.warn('what Silo learned could not be applied', {
+        event: 'ontology.lessons_unapplied', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+      }));
       // ENG-790: how the records of links still waiting behave (and of those only the AI's reading settles), read first.
       const failedWhole: ReadingsDone = { read: 0, failed: 1, remaining: 0 };
       const behaviour = await readLinkBehaviour(deps, ctx).catch((error: unknown) => {
@@ -1107,7 +1125,7 @@ export const readByAi = (p: RelationshipPattern) => p.state === 'validated' && !
  * AI's reading: used now, listed for a person to say right or wrong.
  */
 export const settledBySilo = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
-  && p.origin !== 'person_declared' && ['ai', 'behaviour', 'names'].includes(patternMeaning(p).authority);
+  && p.origin !== 'person_declared' && ['ai', 'behaviour', 'names', 'learned'].includes(patternMeaning(p).authority);
 /** ENG-796: a link settled by its name alone, which its records are read to check. */
 const namedOnly = (p: RelationshipPattern) => p.state === 'validated' && !p.stale && p.origin !== 'declared_key'
   && p.origin !== 'person_declared' && patternMeaning(p).authority === 'names';
@@ -1156,7 +1174,7 @@ export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context
         if (behaviour !== null && behaviour.verdict !== 'insufficient' && name.behaviour === undefined) name.behaviour = { verdict: behaviour.verdict, words: behaviour.words };
         // ENG-796: how Silo settled it without a person, and whether anything in the records could have said otherwise.
         const m = patternMeaning(p);
-        if (m.established && (m.authority === 'names' || m.authority === 'ai' || m.authority === 'behaviour') && name.basis === undefined) {
+        if (m.established && (m.authority === 'names' || m.authority === 'ai' || m.authority === 'behaviour' || m.authority === 'learned') && name.basis === undefined) {
           name.basis = m.authority;
           name.checked = behaviour?.checked === true || behaviour?.verdict === 'supports';
         }
@@ -1171,8 +1189,26 @@ export async function listRelationshipQuestions(deps: OntologyDeps, ctx: Context
       }
       return [...byTarget.values()].sort((a, b) => rank(a.names[0]!) - rank(b.names[0]!) || a.target.object.localeCompare(b.target.object));
     };
+    const questions = grouped(seen.filter(waitsOnMeaning));
+    const read = grouped(seen.filter(settledBySilo));
+    // ENG-800: the few Silo asks first, across what waits and what it settled itself, by what their answer teaches it.
+    const byId = new Map(seen.map((p) => [p.id, p]));
+    const entries = [...questions.map((q) => ({ q, waiting: true })), ...read.map((q) => ({ q, waiting: false }))]
+      .flatMap(({ q, waiting }) => q.names.map((n) => ({ q, n, waiting })));
+    const candidates: AskCandidate[] = entries.map(({ q, n, waiting }) => ({
+      target: `${q.target.connectionId}|${q.target.object}|${q.target.field}`, name: n.name, links: n.links.length,
+      holders: [...new Set(n.links.map((l) => l.holder.connectionId))], waiting, basis: n.basis, checked: n.checked,
+      ...(n.ai === undefined ? {} : { ai: { names: n.ai.names, sure: n.ai.sure } }),
+      contradicted: n.links.some((l) => behaviourOf(byId.get(l.patternId)?.meaning)?.verdict === 'contradicts'),
+    }));
+    for (const [i, rank] of askFirst(candidates)) entries[i]!.n.ask = rank;
+    // The lessons in force, about the systems the reader may know of.
+    const connections = new Set(seen.flatMap((p) => [p.holderConnectionId, p.targetConnectionId]));
+    const lessons = (await relationshipLessonRepo.listOpen(db)).filter((l) => connections.has(l.targetConnectionId ?? l.holderConnectionId ?? ''));
     // Withheld: the links waiting on a person's word that the reader may not know of (what is settled is not asked).
-    return { questions: grouped(seen.filter(waitsOnMeaning)), read: grouped(seen.filter(settledBySilo)), withheld: all.filter(waitsOnMeaning).length - seen.filter(waitsOnMeaning).length };
+    return {
+      questions, read, withheld: all.filter(waitsOnMeaning).length - seen.filter(waitsOnMeaning).length, lessons: lessons.map(lessonViewOf),
+    };
   }, { readOnly: true });
 }
 
@@ -1212,7 +1248,110 @@ export async function answerRelationshipQuestion(deps: OntologyDeps, ctx: Contex
       return row.id;
     });
   }
+  // ENG-800: Silo learns from the answer (unless it was about some of a name's fields only) and applies it to the rest now.
+  if (body.learn !== false && decided.length > 0) {
+    const holders = [...new Set(found.filter(asked).map((p) => p.holderConnectionId))];
+    await learnFromAnswer(deps, ctx, actor, { target: body.target, name: body.name, answer: body.answer, meaning: body.answer === 'yes' ? body.meaning ?? null : null, holders, from: decided[0]!.pattern.id });
+    await applyLessons(deps, ctx);
+  }
   return { decided: decided.length, skipped: ids.length - decided.length, standingAnswerId };
+}
+
+// ------------------------------------------------------------- what Silo learns from a few answers (ENG-800)
+
+const lessonViewOf = (l: RelationshipLesson) => ({
+  id: l.id, kind: l.kind,
+  target: l.targetConnectionId === null ? null : { connectionId: l.targetConnectionId, object: l.targetObject!, field: l.targetField! },
+  name: l.name, answer: l.answer, meaning: l.meaning, holderConnectionId: l.holderConnectionId, learnedBy: l.learnedBy, learnedAt: l.learnedAt, uses: l.uses,
+});
+
+/**
+ * ENG-800: what Silo learns from a person's answer about a name: fields of that name holding that key mean (or do not
+ * mean) that record, in systems connected now and later; and, from a No, that each system holding them keeps other
+ * parties' look-alike codes. A new answer for the same name takes the place of the lesson before; recorded and audited.
+ */
+async function learnFromAnswer(deps: OntologyDeps, ctx: Context, actor: Acting,
+  a: { target: { connectionId: string; object: string; field: string }; name: string; answer: 'yes' | 'no'; meaning: string | null; holders: readonly string[]; from: string }): Promise<void> {
+  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const now = new Date().toISOString();
+    const before = await relationshipLessonRepo.lockOpenName(db, a.target, a.name);
+    if (before === undefined || before.answer !== a.answer || before.meaning !== a.meaning) {
+      if (before !== undefined) await relationshipLessonRepo.update(db, before.id, { forgottenBy: actor.membershipId!, forgottenAt: now });
+      const row = await relationshipLessonRepo.insert(db, {
+        id: uuidv7(), organisationId: ctx.request.organisationId!, kind: 'name', targetConnectionId: a.target.connectionId, targetObject: a.target.object,
+        targetField: a.target.field, name: a.name, answer: a.answer, meaning: a.meaning, learnedFrom: a.from, learnedBy: actor.membershipId!,
+      });
+      await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_lesson_learned', resource: { type: 'relationship_lesson', id: row.id }, detail: { kind: 'name', answer: a.answer, replaced: before?.id ?? null } });
+    }
+    if (a.answer !== 'no') return;
+    for (const holder of a.holders) {
+      if (await relationshipLessonRepo.lockOpenSystem(db, holder) !== undefined) continue;
+      const row = await relationshipLessonRepo.insert(db, {
+        id: uuidv7(), organisationId: ctx.request.organisationId!, kind: 'system', holderConnectionId: holder, learnedFrom: a.from, learnedBy: actor.membershipId!,
+      });
+      await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_lesson_learned', resource: { type: 'relationship_lesson', id: row.id }, detail: { kind: 'system' } });
+    }
+  });
+}
+
+/**
+ * ENG-800: the lessons in force applied to every link they speak of, kept on each link's meaning as a reading (never a
+ * person's decision): a name lesson to fields of that name holding that key, a system lesson to links its system holds.
+ * A link a person decided is left as they decided it. Each lesson's uses counted, the change audited in counts.
+ */
+export async function applyLessons(deps: OntologyDeps, ctx: Context): Promise<number> {
+  const control = deps.databases.pool('control');
+  const holds: RelationshipPattern[] = [];
+  const changed = await inTransaction(control, ctx.request, async (db) => {
+    const lessons = await relationshipLessonRepo.listOpen(db);
+    const patterns = await relationshipPatternRepo.listWithStatement(db, { state: 'validated' }, QUESTION_LINKS);
+    const names = new Map(lessons.filter((l) => l.kind === 'name').map((l) => [`${l.targetConnectionId}|${l.targetObject}|${l.targetField}|${l.name!.toLowerCase()}`, l]));
+    const systems = new Map(lessons.filter((l) => l.kind === 'system').map((l) => [l.holderConnectionId!, l]));
+    const uses = new Map<string, number>();
+    let count = 0;
+    for (const p of patterns) {
+      if (p.stale || p.origin === 'declared_key' || p.origin === 'person_declared') continue;
+      const name = names.get(`${p.targetConnectionId}|${p.targetObject}|${p.targetField}|${p.holderField.toLowerCase()}`);
+      const system = systems.get(p.holderConnectionId);
+      const lesson = name === undefined && system === undefined ? undefined : {
+        ...(name === undefined ? {} : {
+          answer: name.answer, ...(name.meaning === null ? {} : { role: name.meaning }), lessonId: name.id,
+          words: name.answer === 'yes' ? `a person said fields named ${name.name} mean ${noun(p.targetObject)}` : `a person said fields named ${name.name} are not ${noun(p.targetObject)}`,
+        }),
+        ...(system === undefined ? {} : { system: true, systemLessonId: system.id }),
+      };
+      const was = ((p.meaning ?? {}) as { lesson?: unknown }).lesson;
+      if (JSON.stringify(was ?? null) === JSON.stringify(lesson ?? null)) continue;
+      const before = patternMeaning(p).established;
+      const { lesson: _old, ...rest } = (p.meaning ?? {}) as Record<string, unknown>;
+      const updated = (await relationshipPatternRepo.update(db, p.id, { meaning: (lesson === undefined ? rest : { ...rest, lesson }) as never }))!;
+      if (!before && patternMeaning(updated).established) holds.push(updated);
+      for (const id of [name?.id, system?.id]) if (id !== undefined) uses.set(id, (uses.get(id) ?? 0) + 1);
+      count += 1;
+    }
+    for (const [id, n] of uses) await relationshipLessonRepo.recordUses(db, id, n);
+    if (count > 0) {
+      await recordEvent(db, auditActor(ctx), ctx.correlationId, { event: 'relationship_lesson_applied', resource: { type: 'relationship_pattern', id: patterns[0]!.id }, detail: { links: count, lessons: uses.size } });
+    }
+    return count;
+  });
+  if (holds.length > 0) await tellWorkspace(deps, ctx, { holds });
+  return changed;
+}
+
+/** See contracts/ontology/relationshipMap.contract.ts: a lesson forgotten; the links it spoke of are read afresh. */
+export async function forgetRelationshipLesson(deps: OntologyDeps, ctx: Context, lessonId: string): Promise<{ lesson: LessonView; released: number }> {
+  const actor = person(ctx, 'forgetting what Silo learned');
+  await demand(deps, ctx, 'ontology.confirm');
+  const lesson = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const l = await relationshipLessonRepo.findById(db, lessonId);
+    if (l === undefined || l.forgottenAt !== null) throw new AppError('not_found', 'no lesson in force by that id', { code: 'ontology.lesson_not_found' });
+    const forgotten = (await relationshipLessonRepo.update(db, l.id, { forgottenBy: actor.membershipId!, forgottenAt: new Date().toISOString() }))!;
+    await recordEvent(db, actor, ctx.correlationId, { event: 'relationship_lesson_forgotten', resource: { type: 'relationship_lesson', id: l.id }, detail: { kind: l.kind, uses: l.uses } });
+    return forgotten;
+  });
+  const released = await applyLessons(deps, ctx);
+  return { lesson: lessonViewOf(lesson), released };
 }
 
 // ---------------------------------------------------------------- Silo's AI reads what a field named for a role names (ENG-788)

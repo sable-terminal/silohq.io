@@ -25,9 +25,11 @@ export function linksFollowed(result: Pick<Result, 'lineage'>, names: Pick<Names
           // ENG-788: never fixed fact: whoever may confirm the model can say it is wrong, and answers stop using it.
           : hop.meaning.authority === 'ai' ? `. Silo's AI read it as the ${hop.meaning.role}; if that is wrong, say so and answers stop using it`
             // ENG-790: settled by how its records behave, put right the same way.
-            : hop.meaning.authority === 'behaviour' ? `. Its records show it names the ${hop.meaning.role}; if that is wrong, say so and answers stop using it` : '';
+            : hop.meaning.authority === 'behaviour' ? `. Its records show it names the ${hop.meaning.role}; if that is wrong, say so and answers stop using it`
+              // ENG-800: learned from a person's answer about fields of the same name.
+              : hop.meaning.authority === 'learned' ? `. Learned from a person's answer about fields of this name: the ${hop.meaning.role}; if that is wrong here, say so and answers stop using it` : '';
       // ENG-796: a name is a reading too: put right from here as the others are.
-      if (hop.meaning !== undefined && ['ai', 'behaviour', 'names'].includes(hop.meaning.authority) && hop.patternId !== undefined) aiRead.set(hop.routeId, { patternId: hop.patternId, role: hop.meaning.role });
+      if (hop.meaning !== undefined && ['ai', 'behaviour', 'names', 'learned'].includes(hop.meaning.authority) && hop.patternId !== undefined) aiRead.set(hop.routeId, { patternId: hop.patternId, role: hop.meaning.role });
       const at = hop.asOf === undefined ? '' : `. Followed at each record's ${hop.asOf.field}, to the record in effect then`
         + (hop.asOf.unknown === 0 ? '' : `; for ${hop.asOf.unknown} ${hop.asOf.unknown === 1 ? 'record' : 'records'} none was in effect then, so that is unknown and nothing is shown`);
       const now = hop.changedSince === undefined || hop.changedSince.changed === 0 ? ''

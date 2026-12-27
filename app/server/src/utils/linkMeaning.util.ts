@@ -106,7 +106,7 @@ export function roleOf(field: string, targetObject: string): string {
 }
 
 /** ai (ENG-788): Silo's AI read what a field named for a role names, its values having held; never above a person. */
-export type MeaningAuthority = 'declared' | 'person' | 'documented' | 'names' | 'behaviour' | 'ai' | 'none';
+export type MeaningAuthority = 'declared' | 'person' | 'documented' | 'names' | 'behaviour' | 'learned' | 'ai' | 'none';
 /** ENG-788: what Silo's AI said a field named for a role names, and why. */
 export interface AiMeaning { role: string; reasons: string }
 /**
@@ -114,6 +114,13 @@ export interface AiMeaning { role: string; reasons: string }
  * to the records named, by time or agreement with another path), contradicted (by time: no more within the named records'
  * lives than chance), or neither; and why, in words.
  */
+/**
+ * ENG-800: what Silo learned from a person's answer about other links, applied to this one: the answer for fields of this
+ * name holding this key (yes, with the role, or no); and whether its system holds other parties' look-alike codes, so its
+ * names stand only where its records could check them. `words` says why, for the reader.
+ */
+export interface LessonMeaning { answer?: 'yes' | 'no' | undefined; role?: string | null | undefined; system?: boolean | undefined; words?: string | undefined }
+
 export interface BehaviourMeaning {
   verdict: 'supports' | 'contradicts' | 'insufficient'; words: string;
   /**
@@ -154,7 +161,7 @@ export interface MeaningEnds {
  */
 export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean, words: string | null = null,
   extra: readonly { holderField: string; targetField: string }[] = [], documented: string | null = null, ai: AiMeaning | null = null,
-  behaviour: BehaviourMeaning | null = null): LinkMeaning {
+  behaviour: BehaviourMeaning | null = null, lesson: LessonMeaning | null = null): LinkMeaning {
   const self = ends.holder.connectionId === ends.target.connectionId && ends.holder.object === ends.target.object;
   const replacement = self ? replacementOf(ends.holder.field) : undefined;
   const keys = [{ holderField: ends.holder.field, targetField: ends.target.field }, ...extra];
@@ -166,16 +173,24 @@ export function meaningOf(ends: MeaningEnds, origin: string, confirmed: boolean,
   // ENG-788, ENG-794: else by Silo's AI's reading, where it gave one, only where its records could have contradicted it and
   // did not. Never on the AI's word alone: where nothing could check it, its reading waits for a person, ready to confirm.
   // ENG-796: a name is a reading too: where the records contradict it, it is overruled and the link waits for a person.
+  // ENG-800: a person's lesson about fields of this name holding this key stands over a name or a reading (no: it waits;
+  // yes: learned, unless its records contradict it); in a system holding others' look-alike codes, a name stands only
+  // where its records could have contradicted it and did not.
+  const contradicted = behaviour?.verdict === 'contradicts';
+  const nameStands = says !== 'role' && !contradicted && (lesson?.system !== true || behaviour?.checked === true);
   const authority: MeaningAuthority = origin === 'declared_key' || origin === 'person_declared' ? 'declared'
-    : confirmed ? 'person' : documented !== null ? 'documented' : says !== 'role' && behaviour?.verdict !== 'contradicts' ? 'names'
+    : confirmed ? 'person' : documented !== null ? 'documented' : lesson?.answer === 'no' ? 'none' : nameStands ? 'names'
       : behaviour?.verdict === 'supports' ? 'behaviour'
-        : ai !== null && behaviour?.checked === true && behaviour.verdict !== 'contradicts' ? 'ai' : 'none';
+        : lesson?.answer === 'yes' && !contradicted ? 'learned'
+          : ai !== null && behaviour?.checked === true && !contradicted ? 'ai' : 'none';
   return {
     // An abbreviation calls the record by its own name ("prj" is the project).
-    role: words ?? (authority === 'ai' ? ai!.role : abbreviated ? singular(ends.target.object).replace(/_/g, ' ') : roleOf(ends.holder.field, ends.target.object)), says,
+    role: words ?? (authority === 'ai' ? ai!.role : authority === 'learned' && lesson?.role ? lesson.role
+      : abbreviated ? singular(ends.target.object).replace(/_/g, ' ') : roleOf(ends.holder.field, ends.target.object)), says,
     ...(replacement === undefined ? {} : { replacement }),
     authority, words, documented,
-    ...(authority === 'ai' ? { reasons: ai!.reasons } : authority === 'behaviour' ? { reasons: behaviour!.words } : {}), established: authority !== 'none',
+    ...(authority === 'ai' ? { reasons: ai!.reasons } : authority === 'behaviour' ? { reasons: behaviour!.words }
+      : authority === 'learned' && lesson?.words !== undefined ? { reasons: lesson.words } : {}), established: authority !== 'none',
   };
 }
 

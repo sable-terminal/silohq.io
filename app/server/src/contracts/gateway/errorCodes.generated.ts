@@ -1595,6 +1595,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'ontology.join_feeds_twice', categories: ['validation'], message: '<displayName> is fed by these records and by other systems too: take them out of it before joining them here' },
   { code: 'ontology.junction_required', categories: ['validation'], message: 'a many-to-many route runs through a junction object' },
   { code: 'ontology.junction_unexpected', categories: ['validation'], message: 'only a many-to-many route has a junction object' },
+  { code: 'ontology.lesson_not_found', categories: ['not_found'], message: 'no lesson in force by that id' },
   { code: 'ontology.link_binding', categories: ['validation'], message: '<interface> needs <required> bound to a link type of this type' },
   { code: 'ontology.link_property_field', categories: ['validation'], message: '<apiName> reads the route\'s key itself: a link property is a value held beside it' },
   { code: 'ontology.link_property_route', categories: ['validation'], message: '<apiName> names route <route>, which the link does not have' },
