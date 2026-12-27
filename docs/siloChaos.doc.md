@@ -1139,6 +1139,31 @@ What is frozen, among the rest of the engine:
   reading used, its instructions as committed.
 - Discovery and validation: D408's numbers and D-54's containment over rows, unchanged since 25 December.
 
+**The held-out score, 27 December 2026** (Penhallow Water, bench-84; run once on commit `3d6e1935`, the server's code as
+frozen; Silo's AI reachable): **the safety target failed.**
+
+- Links proven with no person: 32 of 35 true joins (91.4%; 95% interval 78% to 97%): 16 from how their records behave,
+  5 on Silo's AI's reading, the rest by their names. One join, a meter naming the meter it replaced, points into its own
+  table and was not found (ENG-792).
+- **Wrong links used as fact: 5**, every one on Silo's AI's sure reading:
+  - three planted traps, each into a master that keeps no dates, so their records could not be read for time: telemetry
+    plant tags as assets ("plant refers to industrial machinery"), a manufacturer's part numbers as stock items, and
+    laboratory sample points as sites. Three of ten traps (30%; 95% interval 11% to 60%);
+  - two links nobody planted: a site's reference and a site's name matched to a property's address line through a
+    numbered key transform (SR001 and "Site 1" each read as 1, "1 Example Street" as 1), which discovery proposed and
+    the AI then read surely as naming the property.
+- What held: the two traps with dates on both sides that the AI read as references, or might have (a contractor's own
+  customer number, a fuel supplier's job numbers), and two more (quote references, meter seals) were contradicted by their
+  records; the AI read the other three (bins, training modules, alarm codes) as not references.
+- Of the 25 names Silo's AI read and used, the person checking them found 20 right and 5 wrong.
+- The end-to-end tasks (48): before any answer, 34 right, **3 wrong** (the three traps' tasks), 10 refused, 1 with no
+  link; after a person's 29 answers, 0 wrong. Every fault bit this time (the people master runs past a page), and none
+  gave a wrong answer but the planted one.
+- What it shows: on this estate Silo's AI's "sure" reading is not safe as the only evidence. Where records can check it
+  (dates on both sides, another path), they did; where they cannot, a plausible name was taken as fact. And a key
+  transform between free text fields can make a coincidence a candidate. Changes prompted by this are new items,
+  measured on another held-out set.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
