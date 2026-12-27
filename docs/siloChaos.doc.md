@@ -1180,6 +1180,26 @@ After the held-out score, Tommy, 27 December 2026: "yeah fix these issues".
   or "Site 1", is never a candidate.
 - Both are measured once on a third held-out estate, written and committed before anything is run on it.
 
+**The third held-out score, 27 December 2026** (Calderline Buses, bench-86; run once on `0d5f7713`, the server's code as
+frozen at `chaos-rules-frozen-2026-12-27b`; Silo's AI reachable):
+
+- Links proven with no person: 23 of 29 (79.3%; 95% interval 62% to 90%): 7 from how their records behave, the rest by
+  their names; none on the AI's reading. Every join was discovered.
+- **Silo's AI: no wrong link.** It was sure of two traps: an agency's worker ids (driver_id), which their records
+  contradicted, and a bank's payee references (payee), which nothing could check. Both waited, as did four true links
+  into masters that keep no dates (the cost of ENG-794). No key transform was proposed between text fields.
+- **Wrong links used as fact: 4, all by the names rule** (a field named for what it refers to, stage 6), exactly the four
+  predicted in the estate's commit before scoring: stop_ref, route_no, contract_no and budget_code, each another
+  organisation's code under the name of ours. Neither the records nor the AI were asked about them: only links waiting
+  on their meaning, or settled by the AI alone, are read. Two (route_no, contract_no) have dates on both sides that could
+  have checked them; two (stop_ref, budget_code) point at masters that keep none.
+- The end-to-end tasks (45): before any answer, 27 right, **4 wrong** (those four traps), 11 refused, 3 with no link;
+  after a person's 14 answers, 0 wrong. Every fault met Silo and none gave a wrong answer (the planted wrong confirmation
+  found no link to confirm, so it measured nothing).
+- What it shows: on unseen data the AI and key transform changes held. A field's name is not safe as the only evidence
+  either, where it is another organisation's code under our name. Changes prompted by this are new items, measured on
+  another held-out set, best written by someone other than the one who wrote the rules.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
