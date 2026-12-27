@@ -1,7 +1,10 @@
 // The ten stages (spec 50): each has exit criteria the orchestrator evaluates from the
-// platform's own state and a person confirms. No stage begins before the one before has
-// passed. Stage 8 may be skipped by decision where Scenarios are not used (50.11); stage 9
-// ends when the handover is accepted (engagements.service.ts).
+// platform's own state. No stage begins before the one before has passed. Stages 0 to 3 (a
+// system connected, which systems, each live, each modelled) pass on their own once their
+// criteria are met, as connecting a system now does that work itself (ENG-763): they are the
+// one step "Systems ready", which the engagement owner signs off at stage 4's exit. The owner
+// confirms every stage after. Stage 8 may be skipped by decision where Scenarios are not used
+// (50.11); stage 9 ends when the handover is accepted (engagements.service.ts).
 //
 // The criteria are read as the engagement's own principals see the estate (49.4): what the
 // engaging administrator could not see is not counted.
@@ -37,6 +40,9 @@ const CRITERIA: readonly (readonly Criterion[])[] = [
 ];
 
 export const criteriaFor = (stageNumber: number): readonly Criterion[] => CRITERIA[stageNumber]!;
+
+/** ENG-763: the stages that pass on their own once their criteria are met; the owner signs off the step at stage 4. */
+export const AUTOMATIC_STAGES: ReadonlySet<number> = new Set([0, 1, 2, 3]);
 
 /** The stage whose work writes to source systems: action types' sandboxed write, verify and undo (50.8). */
 export const WRITING_STAGE = 5;
@@ -122,7 +128,8 @@ export function createStages(deps: FdeDeps) {
 
     /**
      * The orchestrator's look at a running stage: its criteria recorded; all met, it waits for
-     * a person to confirm the exit. Stage 0's first ready connection starts the clock (54.1).
+     * a person to confirm the exit, or passes on its own (stages 0 to 3, ENG-763) and the next
+     * stage begins. Stage 0's first ready connection starts the clock (54.1).
      */
     async review(e: FdeEngagement, stage: FdeStage, correlationId: string): Promise<FdeStage> {
       if (stage.status !== 'running' || stage.stageNumber === 9) return stage;
@@ -131,6 +138,18 @@ export function createStages(deps: FdeDeps) {
       return inTransaction(pool, { organisationId: e.organisationId }, async (db) => {
         if (stage.stageNumber === 0 && all && e.agentInstalledAt === null) {
           await fdeEngagementRepo.update(db, e.id, { agentInstalledAt: nowOf(deps).toISOString() });
+        }
+        if (all && AUTOMATIC_STAGES.has(stage.stageNumber)) {
+          const fresh = await fdeEngagementRepo.findById(db, e.id);
+          if (fresh?.status !== 'active' || fresh.currentStage !== stage.stageNumber) return stage;
+          const passed = (await fdeStageRepo.update(db, stage.id, {
+            status: 'passed', exitAutomatic: true, exitedAt: nowOf(deps).toISOString(), exitCriteria: criteria as never,
+          }))!;
+          await recordEvent(db, { organisationId: e.organisationId, correlationId, event: 'fde_stage_passed', engagementId: e.id, actor: 'orchestrator',
+            resource: { type: 'fde_stage', id: stage.id }, detail: { stage: stage.stageNumber, attempt: stage.attempt, automatic: true } });
+          const next = (await fdeEngagementRepo.update(db, e.id, { currentStage: stage.stageNumber + 1 }))!;
+          await enterStage(db, deps, next, stage.stageNumber + 1, 1, correlationId);
+          return passed;
         }
         const updated = (await fdeStageRepo.update(db, stage.id, { exitCriteria: criteria as never, ...(all ? { status: 'awaiting_confirmation' } : {}) }))!;
         if (all) {
@@ -172,6 +191,9 @@ export function createStages(deps: FdeDeps) {
         if (e.status !== 'active') throw new AppError('conflict', `the engagement is ${e.status}`, { code: 'fde.not_active' });
         if (stageNumber !== e.currentStage) throw new AppError('conflict', `the engagement is at stage ${e.currentStage}`, { code: 'fde.not_current_stage' });
         if (stageNumber === 9) throw new AppError('conflict', 'stage 9 ends with the handover', { code: 'fde.handover_ends_stage_9' });
+        if (AUTOMATIC_STAGES.has(stageNumber)) {
+          throw new AppError('conflict', 'this stage passes on its own once its checks are met; the owner signs off "Systems ready" at stage 4', { code: 'fde.stage_passes_itself' });
+        }
         const stage = await fdeStageRepo.latest(db, e.id, stageNumber);
         if (stage === undefined) throw new AppError('not_found', 'the stage has not begun', { code: 'fde.stage_unknown' });
         if (skip) {

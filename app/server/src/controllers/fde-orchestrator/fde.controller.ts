@@ -3,6 +3,7 @@
 
 import type * as c from '../../contracts/fde-orchestrator/engagement.contract.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
+import type { AiEngineerSettings } from '../../services/fde-orchestrator/aiEngineer.service.ts';
 import type { Engagements } from '../../services/fde-orchestrator/engagements.service.ts';
 import type { Metrics } from '../../services/fde-orchestrator/metrics.service.ts';
 import type { Proposals } from '../../services/fde-orchestrator/proposals.service.ts';
@@ -41,13 +42,19 @@ export interface FdeHandlers {
   addSystem: RouteHandlers<typeof c.addEngagementSystem>;
   systems: RouteHandlers<typeof c.listEngagementSystems>;
   withdrawSystem: RouteHandlers<typeof c.withdrawEngagementSystem>;
+  readSettings: RouteHandlers<typeof c.readAiEngineerSettings>;
+  setSettings: RouteHandlers<typeof c.setAiEngineerSettings>;
+  myReviews: RouteHandlers<typeof c.listMyComplianceReviews>;
 }
 
 export function fdeController(s: {
-  engagements: Engagements; stages: Stages; proposals: Proposals; sessions: Sessions; metrics: Metrics; systems: Systems;
+  engagements: Engagements; stages: Stages; proposals: Proposals; sessions: Sessions; metrics: Metrics; systems: Systems; settings: AiEngineerSettings;
 }): FdeHandlers {
-  const { engagements, stages, proposals, sessions, metrics, systems } = s;
+  const { engagements, stages, proposals, sessions, metrics, systems, settings } = s;
   return {
+    readSettings: { handle: (_input, ctx) => settings.read(ctx) },
+    setSettings: { handle: (input, ctx) => settings.set(ctx, input.body) },
+    myReviews: { handle: (_input, ctx) => settings.myReviews(ctx) },
     addSystem: { handle: (input, ctx) => systems.add(ctx, input.params.engagementId, input.body) },
     systems: { handle: (input, ctx) => systems.list(ctx, input.params.engagementId) },
     withdrawSystem: { handle: (input, ctx) => systems.withdraw(ctx, input.params.engagementId, input.params.systemId) },

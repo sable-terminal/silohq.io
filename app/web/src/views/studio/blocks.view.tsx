@@ -41,7 +41,7 @@ export const FAMILY_NAMES: Record<Family, string> = {
   data: 'Data', mathematical: 'Mathematics', logic: 'Logic', process: 'Process', state: 'State', integration: 'Systems and Actions', application: 'App pieces', assurance: 'Checks',
 };
 const ORIGIN_NAMES: Record<Origin, string> = {
-  native: 'Silo', library: 'Approved library', composite: 'Your organisation (combined)', fde: 'The AI FDE', developer: 'Your organisation',
+  native: 'Silo', library: 'Approved library', composite: 'Your organisation (combined)', fde: 'The AI engineer', developer: 'Your organisation',
 };
 const WHERE: Record<BlockView['contract']['backend'], string> = {
   engine: 'Silo\'s engine', webassembly: 'The sandbox', container: 'The sandbox\'s library tier', service: 'A Silo service', browser: 'The person\'s browser',
@@ -419,7 +419,7 @@ function BlockDialog({ existing, onClose }: { existing?: BlockDetail; onClose: (
           <TextField label="Title" required value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
           <SelectField label="Kind" value={family} onChange={(e) => setFamily(e.target.value as Family)} options={Object.entries(FAMILY_NAMES).map(([value, label]) => ({ value, label }))} />
         </div>
-        <TextField label="What it does" required value={purpose} maxLength={2000} hint="Said plainly: people and the AI FDE find it by this." onChange={(e) => setPurpose(e.target.value)} />
+        <TextField label="What it does" required value={purpose} maxLength={2000} hint="Said plainly: people and the AI engineer find it by this." onChange={(e) => setPurpose(e.target.value)} />
         <PortRows legend="It takes" ports={inputs} onChange={setInputs} />
         <PortRows legend="It gives" ports={outputs} onChange={setOutputs} />
         {kind === 'code' ? (

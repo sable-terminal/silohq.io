@@ -1,7 +1,7 @@
 'use client';
 
 // The requirements contract (ENG-626), as people work with it on a use case: what it must do, each requirement
-// numbered (REQ-001), in their words or marked as the AI FDE's assumption, with how each is checked. Nothing is built
+// numbered (REQ-001), in their words or marked as the AI engineer's assumption, with how each is checked. Nothing is built
 // until each is confirmed; nothing is proposed until every one it must do is checked, withdrawn or waived (the release
 // check). A requirement is changed, withdrawn or waived with a reason, never deleted; its history is kept and shown.
 // Security and administration requirements are changed only by the people responsible for them. `BuiltFor` shows,
@@ -11,7 +11,7 @@
 // ENG-628: an app test's latest run in the cell's browser: who it ran as, each step and how it ended, in words.
 
 import { useState } from 'react';
-import { formatRelative } from '../../utils/format.util.ts';
+import { formatRelative, plural } from '../../utils/format.util.ts';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -25,6 +25,7 @@ import { Time } from '../../components/time.component.tsx';
 import { useToast } from '../../components/toast.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { useDirectory } from '../../hooks/directory.hook.ts';
+import { useWorkspace } from '../../shell/context.shell.tsx';
 import styles from './connect.view.module.css';
 
 type UseCase = Output<'getUseCase'>;
@@ -42,9 +43,9 @@ const STATUS: Record<Requirement['status'], { label: string; tone: Tone }> = {
   verified: { label: 'Checked', tone: 'ok' }, blocked: { label: 'Nothing built for it', tone: 'danger' }, failed: { label: 'Not met', tone: 'danger' },
   withdrawn: { label: 'Withdrawn', tone: 'neutral' }, waived: { label: 'Waived', tone: 'neutral' },
 };
-const SOURCE: Record<Requirement['source'], string> = { quoted: 'Your words', data: 'Found in your data', assumed: 'Assumed by the AI FDE' };
+const SOURCE: Record<Requirement['source'], string> = { quoted: 'Your words', data: 'Found in your data', assumed: 'Assumed by the AI engineer' };
 const CONCERN: Record<Requirement['concern'], string | null> = {
-  business: null, security: 'Security', administration: 'Administration', platform_control: 'Platform security control',
+  business: null, security: 'Security', administration: 'Administration', regulatory: 'Regulatory', platform_control: 'Platform security control',
 };
 const CHECK: Record<Check, string> = { build: 'Silo checks what is built', figure: 'You confirm a figure it works out', person: 'You confirm it does this' };
 const live = (r: Requirement): boolean => r.status !== 'withdrawn' && r.status !== 'waived';
@@ -88,9 +89,18 @@ export function GateBanner({ u }: { u: UseCase }) {
 /** The contract: each requirement, what to confirm, and adding one. */
 export function Requirements({ u }: { u: UseCase }) {
   const say = useToast();
-  const confirm = useMutation('confirmUseCaseRequirements', { invalidates: [...INVALIDATES] });
+  const people = useDirectory();
+  const workspace = useWorkspace();
+  const settings = useQuery('readAiEngineerSettings', {});
+  const confirm = useMutation('confirmUseCaseRequirements', { invalidates: [...INVALIDATES, 'listMyComplianceReviews', 'listFdeEscalations'] });
   const [adding, setAdding] = useState(false);
-  const proposed = u.requirements.filter((r) => r.status === 'proposed');
+  // ENG-763: with regulatory review on, a regulatory requirement is the compliance officer's alone to confirm.
+  const officer = settings.data?.regulatoryReview === true ? settings.data.complianceOfficerMembershipId : null;
+  const isOfficer = officer !== null && officer === workspace.session.membershipId;
+  const theirs = (r: Requirement) => officer !== null && r.concern === 'regulatory';
+  const waiting = u.requirements.filter((r) => r.status === 'proposed');
+  const regulatory = waiting.filter(theirs);
+  const proposed = waiting.filter((r) => !theirs(r));
   const changeable = CHANGEABLE.has(u.status);
   if (u.requirements.length === 0) return null;
   return (
@@ -108,9 +118,22 @@ export function Requirements({ u }: { u: UseCase }) {
             const r = await confirm.run({ params: { useCaseId: u.id }, body: { requirements: proposed.map((x) => ({ id: x.id, version: x.version })) } });
             if (r.ok) say(proposed.length === 1 ? 'Confirmed' : `${proposed.length} requirements confirmed`);
           }}>{proposed.length === 1 ? 'Confirm it' : `Confirm all ${proposed.length}`}</Button>}>
-          Read each one: change any that is not right, or withdraw one you do not need. Those marked “Assumed” are the AI FDE’s assumptions.
+          Read each one: change any that is not right, or withdraw one you do not need. Those marked “Assumed” are the AI engineer’s assumptions.
         </Banner>
       ) : null}
+      {regulatory.length > 0 && changeable ? (isOfficer ? (
+        <Banner tone="warn" title={`As compliance officer, confirm ${regulatory.length === 1 ? 'this regulatory requirement' : `these ${regulatory.length} regulatory requirements`}`}
+          action={<Button variant="primary" pending={confirm.pending} blocked={confirm.blocked} onClick={async () => {
+            const r = await confirm.run({ params: { useCaseId: u.id }, body: { requirements: regulatory.map((x) => ({ id: x.id, version: x.version })) } });
+            if (r.ok) say(regulatory.length === 1 ? 'Confirmed' : `${regulatory.length} regulatory requirements confirmed`);
+          }}>{regulatory.length === 1 ? 'Confirm it' : `Confirm all ${regulatory.length}`}</Button>}>
+          Only you can confirm, change or withdraw these. Nothing is built for this use case until you have.
+        </Banner>
+      ) : (
+        <Banner tone="info" title={`${plural(regulatory.length, 'regulatory requirement')} waiting for ${people.nameOf(officer)}`}>
+          Your organisation sends regulatory requirements to its compliance officer, who alone confirms, changes or withdraws them. They have been told.
+        </Banner>
+      )) : null}
       {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
       <ol className={styles.plainList}>{u.requirements.map((r) => <RequirementCard key={r.id} r={r} useCaseId={u.id} changeable={changeable} />)}</ol>
       {changeable ? <span><Button size="sm" variant="ghost" icon="plus" onClick={() => setAdding(true)}>Add a requirement</Button></span> : null}
@@ -271,8 +294,9 @@ function AddRequirement({ open, onClose, useCaseId }: { open: boolean; onClose: 
         <RadioGroup name="new-priority" label="Is it a must?" value={priority} onChange={setPriority}
           options={[{ value: 'mandatory', label: 'Must: nothing is proposed without it' }, { value: 'optional', label: 'Optional' }]} />
         <SelectField label="Whose responsibility" value={concern} onChange={(e) => setConcern(e.target.value as Concern)}
-          options={[{ value: 'business', label: 'The business (yours)' }, { value: 'security', label: 'Security' }, { value: 'administration', label: 'Administration' }]}
-          hint="Security and administration requirements are changed, withdrawn or waived only by the people responsible for them." />
+          options={[{ value: 'business', label: 'The business (yours)' }, { value: 'security', label: 'Security' }, { value: 'administration', label: 'Administration' },
+            { value: 'regulatory', label: 'Regulatory: a law, regulation, licence or standard' }]}
+          hint="Security and administration requirements are changed, withdrawn or waived only by the people responsible for them; regulatory ones by your compliance officer, where your organisation sends them there." />
         <CriteriaEditor value={criteria} onChange={setCriteria} />
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" disabled={!complete} pending={add.pending}>Add it</Button></FormActions>
@@ -283,7 +307,7 @@ function AddRequirement({ open, onClose, useCaseId }: { open: boolean; onClose: 
 
 const METHOD: Record<string, string> = { build: 'Silo\'s checks', figure: 'a figure confirmed', person: 'a person\'s confirmation', test: 'an independent test' };
 const CHANGE: Record<string, string> = {
-  proposed: 'Proposed by the AI FDE', confirmed: 'Confirmed', amended: 'Changed', reinstated: 'Wanted again', withdrawn: 'Withdrawn', waived: 'Waived',
+  proposed: 'Proposed by the AI engineer', confirmed: 'Confirmed', amended: 'Changed', reinstated: 'Wanted again', withdrawn: 'Withdrawn', waived: 'Waived',
   implemented: 'Built', verified: 'Checked', failed: 'Not met', blocked: 'Nothing built for it',
 };
 
@@ -299,7 +323,7 @@ function RequirementHistory({ r, onClose }: { r: Requirement; onClose: () => voi
             <ol className={styles.plainList}>{t.versions.map((v) => (
               <li key={v.version} className={styles.stackTight}>
                 <span className={styles.row}><strong>Version {v.version}</strong><Badge tone={STATUS[v.status].tone}>{CHANGE[v.change] ?? v.change}</Badge>
-                  <span className={styles.muted}>{v.actor === 'person' ? `by ${people.nameOf(v.changedBy)}` : v.actor === 'fde' ? 'by the AI FDE' : `by Silo, build ${v.round}`}, <Time value={v.createdAt} /></span></span>
+                  <span className={styles.muted}>{v.actor === 'person' ? `by ${people.nameOf(v.changedBy)}` : v.actor === 'fde' ? 'by the AI engineer' : `by Silo, build ${v.round}`}, <Time value={v.createdAt} /></span></span>
                 {v.change === 'proposed' || v.change === 'amended' ? <span>{v.statement}</span> : null}
                 {v.reason !== null ? <span className={styles.muted}>{v.reason}</span> : null}
               </li>
@@ -326,7 +350,7 @@ export function BuiltFor({ artefactKind, artefactId }: { artefactKind: 'pipeline
   const found = affected.data?.requirements ?? [];
   if (found.length === 0) return null;
   return (
-    <Section title="What it was built for" description="The AI FDE built this for these requirements. After changing it, check them again.">
+    <Section title="What it was built for" description="The AI engineer built this for these requirements. After changing it, check them again.">
       <ul className={styles.plainList}>{found.map((a) => (
         <li key={a.requirement.id} className={styles.stackTight}>
           <span className={styles.row}><strong className={styles.mono}>{a.requirement.ref}</strong>{a.requirement.statement}

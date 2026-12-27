@@ -21,6 +21,7 @@ import { createProposals } from '../../services/fde-orchestrator/proposals.servi
 import { createSessions } from '../../services/fde-orchestrator/sessions.service.ts';
 import { createStages } from '../../services/fde-orchestrator/stages.service.ts';
 import { createSystems } from '../../services/fde-orchestrator/systems.service.ts';
+import { createAiEngineerSettings } from '../../services/fde-orchestrator/aiEngineer.service.ts';
 import { orchestratorWorker } from '../../workers/fde-orchestrator/orchestrator.worker.ts';
 
 export function createFdeOrchestratorService(options: {
@@ -38,13 +39,14 @@ export function createFdeOrchestratorService(options: {
       const objects = options.objects ?? (deps.config.objectStorage === undefined ? undefined : await createObjectStore(deps.config.objectStorage));
       const shared: FdeDeps = {
         databases: deps.databases, services: deps.services, logger: deps.logger, cellId: deps.config.cell.id,
+        sovereignCell: deps.config.cell.kind === 'sovereign' || deps.config.cell.buildTarget === 'sovereign',
         providerPrice: deps.config.fde.providerPrice, ...(options.now ? { now: options.now } : {}),
         browser, objects,
         appTests: options.appTests ?? (browser === undefined ? undefined : (input) => runAppTests(deps.services, browser, input)),
       };
       const h = fdeController({
         engagements: createEngagements(shared), stages: createStages(shared), proposals: createProposals(shared),
-        sessions: createSessions(shared), metrics: createMetrics(shared), systems: createSystems(shared),
+        sessions: createSessions(shared), metrics: createMetrics(shared), systems: createSystems(shared), settings: createAiEngineerSettings(shared),
       });
       const cases = useCaseController(createUseCases(shared));
       return {
@@ -57,7 +59,8 @@ export function createFdeOrchestratorService(options: {
           route(c.getMetrics, h.metrics), route(c.listProposals, h.proposals), route(c.getProposal, h.proposal), route(c.decideProposal, h.decide),
           route(c.acceptProposalGroup, h.acceptGroup), route(c.assignProposals, h.assign), route(c.startSession, h.startSession),
           route(c.endSession, h.endSession), route(c.raiseEscalation, h.raise), route(c.resolveEscalation, h.resolve), route(c.listEscalations, h.escalations),
-          route(c.listSessions, h.sessions),
+          route(c.listSessions, h.sessions), route(c.readAiEngineerSettings, h.readSettings), route(c.setAiEngineerSettings, h.setSettings),
+          route(c.listMyComplianceReviews, h.myReviews),
           route(c.addEngagementSystem, h.addSystem), route(c.listEngagementSystems, h.systems), route(c.withdrawEngagementSystem, h.withdrawSystem),
           route(uc.describeUseCase, cases.describe), route(uc.listUseCases, cases.list), route(uc.getUseCase, cases.get), route(uc.listFindingFixes, cases.fixes),
           route(uc.listMyUseCaseQuestions, cases.mine), route(uc.answerUseCaseQuestion, cases.answer), route(uc.assignUseCaseQuestion, cases.assign),

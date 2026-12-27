@@ -25,7 +25,6 @@ export const CREATE: readonly CreateGroup[] = [
       { label: 'Connector', description: 'Write a connector yourself, for developers', icon: 'edit', href: '/connect/builder/?new=1', route: 'draftConnector' },
       { label: 'Agent pool', description: 'For systems inside your network', icon: 'agent', href: '/connect/agents/?new=1', route: 'createAgentPool' },
       { label: 'Discovery scan', description: 'Find the systems on your network', icon: 'search', href: '/connect/discovery/?new=1', route: 'requestScanAuthorisation' },
-      { label: 'AI FDE engagement', description: 'Let the AI engineer onboard a system', icon: 'sparkle', href: '/connect/fde/?new=1', route: 'startEngagement' },
       { label: 'Webhook', description: 'Send events to another system', icon: 'send', href: '/connect/webhooks/?new=1', route: 'registerOutboundWebhook' },
     ],
   },
@@ -53,6 +52,9 @@ export const CREATE: readonly CreateGroup[] = [
     label: 'Build and operate',
     items: [
       { label: 'App', description: 'An operational app in Studio', icon: 'studio', href: '/studio/apps/?new=1', route: 'createApp' },
+      // ENG-763: the AI engineer, in Apps and tools: what it builds ends in actions, apps, checks and dashboards.
+      { label: 'Work for the AI engineer', description: 'Have the AI engineer build or improve something, step by step', icon: 'sparkle', href: '/studio/engineer/?new=1',
+        route: 'startEngagement', keywords: ['ai engineer', 'fde', 'forward deployed engineer', 'build'] },
       { label: 'Pipeline', description: 'Transform data on a schedule', icon: 'arrowRight', href: '/studio/pipelines/?new=1', route: 'createPipeline' },
       { label: 'AI agent', description: 'An assistant with tools', icon: 'agent', href: '/studio/agents/?new=1', route: 'createAiAgent' },
       { label: 'ML model', description: 'Train and predict', icon: 'chart', href: '/studio/models/?new=1', route: 'createMlModel' },

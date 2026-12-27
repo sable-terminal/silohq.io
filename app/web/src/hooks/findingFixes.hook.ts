@@ -1,7 +1,7 @@
 'use client';
 
-// ENG-561: the fix each scan finding has (a use case asked of the AI FDE from it), read as the person may, and who is
-// reading: whether they may have a finding fixed (they see the AI FDE and an engagement is running). Shared by Findings and
+// ENG-561: the fix each scan finding has (a use case asked of the AI engineer from it), read as the person may, and who is
+// reading: whether they may have a finding fixed (they see the AI engineer and an engagement is running). Shared by Findings and
 // Home, each finding's next step said from them (views/home/fix.view.ts).
 
 import { useMemo } from 'react';

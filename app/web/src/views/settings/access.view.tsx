@@ -42,7 +42,7 @@ const AREA: Record<string, string> = {
   action: 'Actions', action_type: 'Actions', actuation: 'Physical equipment', admin: 'Administration', agent: 'Silo Agents', ai_agent: 'AI agents',
   app: 'Apps', ask: 'Ask', asset: 'Files', audit: 'Audit log', authority: 'Authority', automation: 'Automations', billing: 'Billing',
   calendar: 'Organisation', canvas: 'Canvases', clearance: 'Markings and clearances', clone: 'Clones', connect: 'Connections', connection: 'Connections',
-  connector: 'Connections', contract: 'Billing', discovery: 'Discovery', estate: 'Clones', fde: 'AI FDE', file: 'Files', finding: 'Findings',
+  connector: 'Connections', contract: 'Billing', discovery: 'Discovery', estate: 'Clones', fde: 'AI engineer', file: 'Files', finding: 'Findings',
   fleet: 'Releases', function: 'Functions', gov: 'Lineage', graph: 'Dependency graph', iam: 'Audit log', industrial: 'Industrial systems',
   key: 'Encryption keys', lens: 'Your own model', lineage: 'Lineage', live: 'Live state', marking: 'Markings and clearances', member: 'People',
   model: 'Models', mutation: 'Changes to connected systems', notebook: 'Notebooks', oauth_client: 'Connections', object: 'Objects',

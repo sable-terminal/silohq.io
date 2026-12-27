@@ -20,6 +20,7 @@ const columns = {
   exitedAt: column.timestamptz().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
+  exitAutomatic: column.bool(),
 };
 
 /** A row as the database returns it. */
@@ -40,6 +41,7 @@ export const newFdeStageSchema = z.strictObject({
   exitedAt: columns.exitedAt.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
+  exitAutomatic: columns.exitAutomatic.exactOptional(),
 }) satisfies z.ZodType<NewFdeStage>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -50,4 +52,5 @@ export const fdeStageChangesSchema = z.strictObject({
   exitConfirmedBy: columns.exitConfirmedBy.exactOptional(),
   enteredAt: columns.enteredAt.exactOptional(),
   exitedAt: columns.exitedAt.exactOptional(),
+  exitAutomatic: columns.exitAutomatic.exactOptional(),
 }) satisfies z.ZodType<FdeStageChanges>;

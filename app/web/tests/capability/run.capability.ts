@@ -276,7 +276,7 @@ async function main(): Promise<void> {
   await connect(silo, systems.origin);
 
   const engagement = await silo.must('engagement', 'POST', '/v1/fde/engagements', {
-    name: 'Running the business from Silo', goals: 'Build what the operations team asks for, from the systems now connected.', engagementClass: 'standard', tokenBudget: budget, providerCostBudget: pounds,
+    name: 'Running the business from Silo', goals: 'Build what the operations team asks for, from the systems now connected.', tokenBudget: budget, providerCostBudget: pounds,
   });
   log(`engagement ${engagement.id}, budget ${budget} tokens and £${pounds}`);
   const built: Built[] = [];

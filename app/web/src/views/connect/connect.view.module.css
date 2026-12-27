@@ -235,3 +235,13 @@
   font-size: var(--text-xs);
   color: var(--text-muted);
 }
+
+/* ENG-763: the AI engineer's steps, numbered in their headings, so the list draws no marker of its own. */
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}

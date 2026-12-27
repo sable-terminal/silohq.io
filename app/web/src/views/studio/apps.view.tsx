@@ -126,7 +126,7 @@ function Directory() {
               columns={[
                 { id: 'name', header: 'App', primary: true, cell: (a) => (
                   <span className={styles.stackTight}>
-                    <span className={styles.row}>{a.name}{a.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : a.generatedBy === 'ai_builder' ? <Badge tone="info">Drafted by Silo</Badge> : null}</span>
+                    <span className={styles.row}>{a.name}{a.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI engineer</Badge> : a.generatedBy === 'ai_builder' ? <Badge tone="info">Drafted by Silo</Badge> : null}</span>
                     {a.description !== null ? <span className={styles.muted}>{a.description}</span> : null}
                   </span>
                 ) },

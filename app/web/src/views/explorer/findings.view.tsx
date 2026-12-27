@@ -222,7 +222,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
   const scan = scanned.data?.findings.find((x) => x.findingId === findingId);
   const detectors = useQuery('listRecognitionDetectors', scan === undefined ? null : {}, { staleMs: 600_000 });
   const watch = useMutation('createCron', { invalidates: ['listCrons'] });
-  // D416, ENG-561: the fix is built by the AI FDE, as a use case in the organisation's engagement, each piece a proposal a
+  // D416, ENG-561: the fix is built by the AI engineer, as a use case in the organisation's engagement, each piece a proposal a
   // person decides; it is followed here, from the finding's next step.
   const { reader, engagementId, canRead } = useFixReader(scan !== undefined);
   const fixes = useFindingFixes(scan === undefined ? undefined : [scan], canRead);

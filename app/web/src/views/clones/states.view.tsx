@@ -127,7 +127,7 @@ function Rules({ type, propose: proposeAtOnce = false }: { type: ObjectType; pro
               { id: 'v', header: 'Version', primary: true, sortValue: (r) => r.version, cell: (r) => String(r.version) },
               { id: 'status', header: 'State', width: 'sm', cell: (r) => <Badge tone={r.status === 'active' ? 'ok' : r.status === 'proposed' ? 'info' : 'neutral'}>{r.status}</Badge> },
               { id: 'what', header: 'Conditions', cell: (r) => <span className={styles.muted}>{r.rules.map((l) => `${l.state} when ${l.when}`).join('; ')}</span> },
-              { id: 'by', header: 'Proposed by', width: 'md', cell: (r) => (r.proposedBy.kind === 'membership' ? people.nameOf(r.proposedBy.membershipId) : 'The AI FDE') },
+              { id: 'by', header: 'Proposed by', width: 'md', cell: (r) => (r.proposedBy.kind === 'membership' ? people.nameOf(r.proposedBy.membershipId) : 'The AI engineer') },
               { id: 'act', header: <span className="visually-hidden">Act</span>, width: 'md', align: 'end', cell: (r) => (r.status === 'proposed' ? (
                 <Button size="sm" variant="primary" pending={confirm.pending} blocked={confirm.blocked}
                   onClick={async () => {

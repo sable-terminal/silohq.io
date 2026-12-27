@@ -115,8 +115,8 @@ export function billingStatusOf(status: ProviderSubscriptionStatus): BillingStat
   }
 }
 
-/** Top-up is £20 per 100 tokens (spec 73.4), in pence, whatever the plan. */
-export const TOKEN_TOPUP_PENCE_PER_HUNDRED = 2_000;
+/** Top-up is £20 per 100 tokens (spec 73.4): defined beside the purchase it prices, so metering can use it too. */
+export { TOKEN_TOPUP_PENCE_PER_HUNDRED } from '../../contracts/billing/autoTopup.contract.ts';
 
 /** YYYY-MM, or YYYY-MM/YYYY-MM for an invoice covering more than one month. */
 export function periodCovered(start: string, end: string): string {

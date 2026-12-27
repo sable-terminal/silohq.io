@@ -66,7 +66,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   const [askNew, setAskNew] = useState<'report' | 'workbook' | 'notebook' | undefined>();
   const blockedOf = usePermits();
   const mayKeep = { report: blockedOf('createReport'), workbook: blockedOf('createWorkbook'), notebook: blockedOf('createNotebook') };
-  // D421: kept an eye on (each answer re-run each morning, the person told when it changes), or built into an app by the AI FDE.
+  // D421: kept an eye on (each answer re-run each morning, the person told when it changes), or built into an app by the AI engineer.
   const { api } = useData();
   const { lookup } = useVocabulary();
   const saveView = useMutation('saveWorkspaceView', { invalidates: ['listWorkspaceViews'] });
@@ -99,8 +99,8 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
     });
     const out = await describe.run({ params: { engagementId: engagement.id }, body: { description } });
     if (out.ok) {
-      say('The AI FDE is reading it: its questions, then the app it proposes, come to the use case');
-      router.push(hrefWith('/connect/fde/', { engagement: engagement.id, tab: 'usecases', useCase: out.data.id }) as never);
+      say('The AI engineer is reading it: its questions, then the app it proposes, come to the use case');
+      router.push(hrefWith('/studio/engineer/', { engagement: engagement.id, tab: 'usecases', useCase: out.data.id }) as never);
     }
   };
   // What the last action here did, said while the version it speaks of is the one shown (Ask may change it since).
@@ -190,9 +190,9 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
             { separator: true as const },
             { label: 'Keep an eye on it', icon: 'eye' as const, description: 'Each morning Silo runs it again and tells you on Home when it changes',
               blocked: blockedOf('createCron') ?? blockedOf('saveWorkspaceView'), disabled: saveView.pending || cron.pending || answersHere.length === 0, onSelect: () => void keepAnEye() },
-            { label: 'Build an app from it', icon: 'sparkle' as const, description: 'The AI FDE proposes an app that keeps track of it, for you to accept',
-              blocked: describe.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined || blockedOf('listEngagements') !== undefined ? 'Only people who can see the AI FDE can ask it to build an app' : 'Reading the AI FDE')
-                : engagement === undefined ? 'The AI FDE builds it: start it under Connect, AI FDE' : undefined),
+            { label: 'Build an app from it', icon: 'sparkle' as const, description: 'The AI engineer proposes an app that keeps track of it, for you to accept',
+              blocked: describe.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined || blockedOf('listEngagements') !== undefined ? 'Only people who can see the AI engineer can ask it to build an app' : 'Reading the AI engineer')
+                : engagement === undefined ? 'The AI engineer builds it: start it under Apps and tools, AI engineer' : undefined),
               disabled: describe.pending || answersHere.length === 0, onSelect: () => void buildApp() },
           ]} renderTrigger={(props) => <IconButton {...props} label="More ways to keep it" icon="more" size="sm" />} />
           <IconButton label="Close" icon="close" size="sm" onClick={onClose} />

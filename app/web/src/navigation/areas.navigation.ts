@@ -288,20 +288,6 @@ export const AREAS: readonly Area[] = [
         keywords: ['oauth client', 'client id', 'provider'],
         routes: ['listOAuthClients', 'discoverOAuthProvider', 'registerOAuthClient', 'revokeOAuthClient'],
       },
-      {
-        id: 'fde', label: 'AI FDE', href: '/connect/fde/', icon: 'sparkle',
-        purpose: 'The AI forward-deployed engineer that onboards your systems.',
-        does: ['Start an engagement', 'Describe a use case and answer the AI FDE\'s questions', 'Follow its stages, tasks and proposals; accept or decide them', 'Escalations, limits, cost and metrics', 'Pause, resume or stop; accept the hand-over'],
-        keywords: ['forward deployed engineer', 'onboarding', 'ai engineer'],
-        routes: ['listEngagements', 'getEngagement', 'startEngagement', 'pauseEngagement', 'resumeEngagement', 'stopEngagement', 'closeEngagement', 'setEngagementLimits',
-          'nameFdeEngagementOwner', 'addFdeSystem', 'withdrawFdeSystem', 'listFdeSystems', 'listFdeTasks', 'listFdeProposals', 'getFdeProposal', 'decideFdeProposal',
-          'acceptFdeProposalGroup', 'assignFdeProposals', 'listFdeEscalations', 'raiseFdeEscalation', 'resolveFdeEscalation', 'assignFdeEngineer', 'removeFdeEngineer',
-          'startFdeSession', 'listFdeSessions', 'endFdeSession', 'confirmStageExit', 'getFdeMetrics', 'getHandover', 'acceptHandover', 'readEngagementCost',
-          'describeUseCase', 'listUseCases', 'getUseCase', 'listMyUseCaseQuestions', 'answerUseCaseQuestion', 'assignUseCaseQuestion', 'buildUseCase', 'abandonUseCase',
-          // ENG-626: the requirements contract.
-          'confirmUseCaseRequirements', 'addUseCaseRequirement', 'amendUseCaseRequirement', 'withdrawUseCaseRequirement', 'waiveUseCaseRequirement',
-          'getRequirementTrace', 'listAffectedRequirements'],
-      },
     ],
   },
   {
@@ -419,6 +405,25 @@ export const AREAS: readonly Area[] = [
         does: ['Find anything built, by name', 'Filter by kind, and show archived ones', 'Open one where it is worked on', 'Make a new one of any kind'],
         keywords: ['library', 'apps', 'tools', 'workbooks', 'reports', 'notebooks', 'pipelines', 'processes', 'agents', 'models', 'everything built'],
         routes: [],
+      },
+      {
+        // ENG-763 (26 Dec 2026): moved here from Connections, as what it builds ends in actions, apps, checks and dashboards.
+        id: 'engineer', label: 'AI engineer', href: '/studio/engineer/', icon: 'sparkle',
+        purpose: 'The AI engineer: say what to build or improve, and it works through fixed steps, each signed off by the work\'s owner.',
+        does: ['Have it build or improve something: say what in your own words', 'Answer its questions about a use case', 'Follow its steps and accept or decide what it proposes',
+          'Sign off each step as its owner, or hand that to someone else', 'As compliance officer, decide the regulatory requirements sent to you',
+          'Pause, resume or stop it; accept the hand-over'],
+        keywords: ['ai engineer', 'forward deployed engineer', 'fde', 'onboarding', 'use case', 'build'],
+        routes: ['listEngagements', 'getEngagement', 'startEngagement', 'pauseEngagement', 'resumeEngagement', 'stopEngagement', 'closeEngagement', 'setEngagementLimits',
+          'nameFdeEngagementOwner', 'addFdeSystem', 'withdrawFdeSystem', 'listFdeSystems', 'listFdeTasks', 'listFdeProposals', 'getFdeProposal', 'decideFdeProposal',
+          'acceptFdeProposalGroup', 'assignFdeProposals', 'listFdeEscalations', 'raiseFdeEscalation', 'resolveFdeEscalation', 'assignFdeEngineer', 'removeFdeEngineer',
+          'startFdeSession', 'listFdeSessions', 'endFdeSession', 'confirmStageExit', 'getFdeMetrics', 'getHandover', 'acceptHandover', 'readEngagementCost',
+          'describeUseCase', 'listUseCases', 'getUseCase', 'listMyUseCaseQuestions', 'answerUseCaseQuestion', 'assignUseCaseQuestion', 'buildUseCase', 'abandonUseCase',
+          // ENG-626: the requirements contract.
+          'confirmUseCaseRequirements', 'addUseCaseRequirement', 'amendUseCaseRequirement', 'withdrawUseCaseRequirement', 'waiveUseCaseRequirement',
+          'getRequirementTrace', 'listAffectedRequirements',
+          // ENG-763: what waits on the compliance officer.
+          'listMyComplianceReviews'],
       },
       {
         id: 'apps', label: 'Apps', href: '/studio/apps/', icon: 'studio', sidebar: false,

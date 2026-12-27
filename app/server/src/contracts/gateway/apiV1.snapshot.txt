@@ -16372,7 +16372,7 @@ op GET /api/v1/fde/affected-requirements listAffectedRequirements 200 fde:read
               criterion string!
               result string!?
           changedAt string:date-time!
-          concern string! enum=administration|business|platform_control|security
+          concern string! enum=administration|business|platform_control|regulatory|security
           decisions array!
             [] string:uuid!
           id string:uuid!
@@ -16413,6 +16413,20 @@ op GET /api/v1/fde/affected-requirements listAffectedRequirements 200 fde:read
           useCaseId string:uuid!
           version integer!
         useCaseId string:uuid!
+op GET /api/v1/fde/compliance-reviews listMyComplianceReviews 200 fde:read
+  response object!
+    reviews array!
+      [] object!
+        createdAt string!
+        engagementId string:uuid!
+        engagementName string!
+        escalationId string:uuid!
+        ref string!
+        requirementId string:uuid!
+        statement string!
+        useCase string!
+        useCaseId string:uuid!
+        version integer!
 op GET /api/v1/fde/engagements listEngagements 200 fde:read
   response object!
     engagements array!
@@ -16429,7 +16443,7 @@ op GET /api/v1/fde/engagements listEngagements 200 fde:read
         modelRoute string!
         name string!
         ownerMembershipId string:uuid!
-        providerCostBudget string!
+        providerCostBudget string!?
         providerCostConsumed string!
         rateLimits object!
           attemptsPerTask integer!
@@ -16444,15 +16458,14 @@ op GET /api/v1/fde/engagements listEngagements 200 fde:read
         stopReason string!?
         stoppedAt string!?
         supervisingEngineerMembershipId string:uuid!?
-        tokenBudget string!
+        tokenBudget string!?
         tokensConsumed string!
 op POST /api/v1/fde/engagements startEngagement 201 fde:write
   header.Idempotency-Key string!
   body object!
-    engagementClass string enum=enterprise|regulated|sovereign|standard
     goals string!
     name string!
-    providerCostBudget string!
+    providerCostBudget string
     rateLimits object
       attemptsPerTask integer
       concurrentTasks integer
@@ -16461,7 +16474,7 @@ op POST /api/v1/fde/engagements startEngagement 201 fde:write
       probesPerMinute integer
       proposalsPerHour integer
     scopeId string:uuid
-    tokenBudget integer!
+    tokenBudget integer
   response object!
     agentInstalledAt string!?
     closedAt string!?
@@ -16483,7 +16496,7 @@ op POST /api/v1/fde/engagements startEngagement 201 fde:write
         servicePrincipalId string:uuid!
         toolPermissions array!
           [] string!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16496,6 +16509,7 @@ op POST /api/v1/fde/engagements startEngagement 201 fde:write
     stages array!
       [] object!
         attempt integer!
+        automatic boolean!
         enteredAt string!?
         exitConfirmedBy string:uuid!?
         exitCriteria array!
@@ -16522,7 +16536,7 @@ op POST /api/v1/fde/engagements startEngagement 201 fde:write
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op GET /api/v1/fde/engagements/{engagementId} getEngagement 200 fde:read
   path.engagementId string:uuid!
@@ -16537,6 +16551,11 @@ op GET /api/v1/fde/engagements/{engagementId} getEngagement 200 fde:read
     handedOverTo string:uuid!?
     id string:uuid!
     modelRoute string!
+    month object!
+      from string!
+      limit string!
+      reached boolean!
+      spent string!
     name string!
     openEscalations integer!
     ownerMembershipId string:uuid!
@@ -16550,7 +16569,7 @@ op GET /api/v1/fde/engagements/{engagementId} getEngagement 200 fde:read
           [] string!
     proposals object!
       {*} integer
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16563,6 +16582,7 @@ op GET /api/v1/fde/engagements/{engagementId} getEngagement 200 fde:read
     stages array!
       [] object!
         attempt integer!
+        automatic boolean!
         enteredAt string!?
         exitConfirmedBy string:uuid!?
         exitCriteria array!
@@ -16589,7 +16609,7 @@ op GET /api/v1/fde/engagements/{engagementId} getEngagement 200 fde:read
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op POST /api/v1/fde/engagements/{engagementId}/assignments assignFdeProposals 200 fde:write
   path.engagementId string:uuid!
@@ -16614,7 +16634,7 @@ op POST /api/v1/fde/engagements/{engagementId}/close closeEngagement 200 fde:wri
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16629,7 +16649,7 @@ op POST /api/v1/fde/engagements/{engagementId}/close closeEngagement 200 fde:wri
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op DELETE /api/v1/fde/engagements/{engagementId}/engineer removeFdeEngineer 200 fde:write
   path.engagementId string:uuid!
@@ -16646,7 +16666,7 @@ op DELETE /api/v1/fde/engagements/{engagementId}/engineer removeFdeEngineer 200 
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16661,7 +16681,7 @@ op DELETE /api/v1/fde/engagements/{engagementId}/engineer removeFdeEngineer 200 
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op PUT /api/v1/fde/engagements/{engagementId}/engineer assignFdeEngineer 200 fde:write
   path.engagementId string:uuid!
@@ -16680,7 +16700,7 @@ op PUT /api/v1/fde/engagements/{engagementId}/engineer assignFdeEngineer 200 fde
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16695,7 +16715,7 @@ op PUT /api/v1/fde/engagements/{engagementId}/engineer assignFdeEngineer 200 fde
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op GET /api/v1/fde/engagements/{engagementId}/escalations listFdeEscalations 200 fde:read
   path.engagementId string:uuid!
@@ -16708,18 +16728,21 @@ op GET /api/v1/fde/engagements/{engagementId}/escalations listFdeEscalations 200
         path string! enum=compliance_officer|deployment_engineer|engaging_administrator|ontology_owner|operations_safety_owner|support_ticket
         proposalId string:uuid!?
         raisedByMembershipId string:uuid!?
+        requirementId string:uuid!?
         resolutionNote string!?
         resolvedBy string:uuid!?
         stageId string:uuid!?
         status string! enum=open|resolved
         taskId string:uuid!?
         ticketRef string!?
+        useCaseId string:uuid!?
 op POST /api/v1/fde/engagements/{engagementId}/escalations raiseFdeEscalation 201 fde:write
   path.engagementId string:uuid!
   body object!
     cause string! enum=contested_ontology_decision|no_eligible_decider|physical_actuation|regulated_requirement|repeated_stage_failure|unsupported_transport
     path string! enum=compliance_officer|deployment_engineer|engaging_administrator|ontology_owner|operations_safety_owner|support_ticket
     proposalId string:uuid
+    requirementId string:uuid
     taskId string:uuid
     ticketRef string
   response object!
@@ -16729,12 +16752,14 @@ op POST /api/v1/fde/engagements/{engagementId}/escalations raiseFdeEscalation 20
     path string! enum=compliance_officer|deployment_engineer|engaging_administrator|ontology_owner|operations_safety_owner|support_ticket
     proposalId string:uuid!?
     raisedByMembershipId string:uuid!?
+    requirementId string:uuid!?
     resolutionNote string!?
     resolvedBy string:uuid!?
     stageId string:uuid!?
     status string! enum=open|resolved
     taskId string:uuid!?
     ticketRef string!?
+    useCaseId string:uuid!?
 op POST /api/v1/fde/engagements/{engagementId}/group-acceptances acceptFdeProposalGroup 200 fde:write
   path.engagementId string:uuid!
   body object!
@@ -16848,7 +16873,7 @@ op POST /api/v1/fde/engagements/{engagementId}/handover acceptHandover 200 fde:w
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16864,12 +16889,12 @@ op POST /api/v1/fde/engagements/{engagementId}/handover acceptHandover 200 fde:w
     stoppedAt string!?
     successorEngagementId string:uuid!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op PATCH /api/v1/fde/engagements/{engagementId}/limits setEngagementLimits 200 fde:write
   path.engagementId string:uuid!
   body object!
-    providerCostBudget string
+    providerCostBudget string?
     rateLimits object
       attemptsPerTask integer
       concurrentTasks integer
@@ -16877,7 +16902,7 @@ op PATCH /api/v1/fde/engagements/{engagementId}/limits setEngagementLimits 200 f
       pendingProposalsPerDecider integer
       probesPerMinute integer
       proposalsPerHour integer
-    tokenBudget integer
+    tokenBudget integer?
   response object!
     agentInstalledAt string!?
     closedAt string!?
@@ -16891,7 +16916,7 @@ op PATCH /api/v1/fde/engagements/{engagementId}/limits setEngagementLimits 200 f
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16906,7 +16931,7 @@ op PATCH /api/v1/fde/engagements/{engagementId}/limits setEngagementLimits 200 f
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op GET /api/v1/fde/engagements/{engagementId}/metrics getFdeMetrics 200 fde:read
   path.engagementId string:uuid!
@@ -16950,7 +16975,7 @@ op PUT /api/v1/fde/engagements/{engagementId}/owner nameFdeEngagementOwner 200 f
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16965,7 +16990,7 @@ op PUT /api/v1/fde/engagements/{engagementId}/owner nameFdeEngagementOwner 200 f
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op POST /api/v1/fde/engagements/{engagementId}/pause pauseEngagement 200 fde:write
   path.engagementId string:uuid!
@@ -16982,7 +17007,7 @@ op POST /api/v1/fde/engagements/{engagementId}/pause pauseEngagement 200 fde:wri
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -16997,7 +17022,7 @@ op POST /api/v1/fde/engagements/{engagementId}/pause pauseEngagement 200 fde:wri
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op GET /api/v1/fde/engagements/{engagementId}/proposals listFdeProposals 200 fde:read
   path.engagementId string:uuid!
@@ -17077,7 +17102,7 @@ op POST /api/v1/fde/engagements/{engagementId}/resume resumeEngagement 200 fde:w
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -17092,7 +17117,7 @@ op POST /api/v1/fde/engagements/{engagementId}/resume resumeEngagement 200 fde:w
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op GET /api/v1/fde/engagements/{engagementId}/sessions listFdeSessions 200 fde:read
   path.engagementId string:uuid!
@@ -17171,7 +17196,7 @@ op POST /api/v1/fde/engagements/{engagementId}/stages/{stageNumber}/exit confirm
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -17184,6 +17209,7 @@ op POST /api/v1/fde/engagements/{engagementId}/stages/{stageNumber}/exit confirm
     stages array!
       [] object!
         attempt integer!
+        automatic boolean!
         enteredAt string!?
         exitConfirmedBy string:uuid!?
         exitCriteria array!
@@ -17210,7 +17236,7 @@ op POST /api/v1/fde/engagements/{engagementId}/stages/{stageNumber}/exit confirm
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op POST /api/v1/fde/engagements/{engagementId}/stop stopEngagement 200 fde:write
   path.engagementId string:uuid!
@@ -17229,7 +17255,7 @@ op POST /api/v1/fde/engagements/{engagementId}/stop stopEngagement 200 fde:write
     modelRoute string!
     name string!
     ownerMembershipId string:uuid!
-    providerCostBudget string!
+    providerCostBudget string!?
     providerCostConsumed string!
     rateLimits object!
       attemptsPerTask integer!
@@ -17244,7 +17270,7 @@ op POST /api/v1/fde/engagements/{engagementId}/stop stopEngagement 200 fde:write
     stopReason string!?
     stoppedAt string!?
     supervisingEngineerMembershipId string:uuid!?
-    tokenBudget string!
+    tokenBudget string!?
     tokensConsumed string!
 op GET /api/v1/fde/engagements/{engagementId}/systems listFdeSystems 200 fde:read
   path.engagementId string:uuid!
@@ -17599,7 +17625,7 @@ op GET /api/v1/fde/engagements/{engagementId}/use-cases listUseCases 200 fde:rea
                 criterion string!
                 result string!?
             changedAt string:date-time!
-            concern string! enum=administration|business|platform_control|security
+            concern string! enum=administration|business|platform_control|regulatory|security
             decisions array!
               [] string:uuid!
             id string:uuid!
@@ -17892,7 +17918,7 @@ op POST /api/v1/fde/engagements/{engagementId}/use-cases describeUseCase 201 fde
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -17945,12 +17971,14 @@ op POST /api/v1/fde/escalations/{escalationId}/resolution resolveFdeEscalation 2
     path string! enum=compliance_officer|deployment_engineer|engaging_administrator|ontology_owner|operations_safety_owner|support_ticket
     proposalId string:uuid!?
     raisedByMembershipId string:uuid!?
+    requirementId string:uuid!?
     resolutionNote string!?
     resolvedBy string:uuid!?
     stageId string:uuid!?
     status string! enum=open|resolved
     taskId string:uuid!?
     ticketRef string!?
+    useCaseId string:uuid!?
 op POST /api/v1/fde/finding-fixes listFindingFixes 200 fde:read
   body object!
     findings array!
@@ -18206,7 +18234,7 @@ op POST /api/v1/fde/finding-fixes listFindingFixes 200 fde:read
                   criterion string!
                   result string!?
               changedAt string:date-time!
-              concern string! enum=administration|business|platform_control|security
+              concern string! enum=administration|business|platform_control|regulatory|security
               decisions array!
                 [] string:uuid!
               id string:uuid!
@@ -18408,7 +18436,7 @@ op GET /api/v1/fde/requirements/{requirementId} getRequirementTrace 200 fde:read
           criterion string!
           result string!?
       changedAt string:date-time!
-      concern string! enum=administration|business|platform_control|security
+      concern string! enum=administration|business|platform_control|regulatory|security
       decisions array!
         [] string:uuid!
       id string:uuid!
@@ -18469,7 +18497,7 @@ op GET /api/v1/fde/requirements/{requirementId} getRequirementTrace 200 fde:read
         actor string! enum=fde|person|platform
         change string!
         changedBy string:uuid!?
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         createdAt string:date-time!
         kind string! enum=constraint|functional|non_functional|objective|success_criterion
         priority string! enum=mandatory|optional
@@ -18487,7 +18515,7 @@ op POST /api/v1/fde/requirements/{requirementId}/versions amendUseCaseRequiremen
       [] object!
         check string! enum=build|figure|person
         criterion string!
-    concern string enum=administration|business|security
+    concern string enum=administration|business|regulatory|security
     kind string enum=constraint|functional|non_functional|objective|success_criterion
     priority string enum=mandatory|optional
     reason string!
@@ -18738,7 +18766,7 @@ op POST /api/v1/fde/requirements/{requirementId}/versions amendUseCaseRequiremen
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -19030,7 +19058,7 @@ op POST /api/v1/fde/requirements/{requirementId}/waiver waiveUseCaseRequirement 
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -19322,7 +19350,7 @@ op POST /api/v1/fde/requirements/{requirementId}/withdrawal withdrawUseCaseRequi
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -19390,6 +19418,40 @@ op POST /api/v1/fde/sessions/{sessionId}/end endFdeSession 200 fde:write
     scheduledAt string!?
     stageNumber integer!
     startedAt string!?
+op GET /api/v1/fde/settings readAiEngineerSettings 200 fde:read
+  response object!
+    complianceOfficerMembershipId string:uuid!?
+    contract boolean!
+    kind string! enum=enterprise|regulated|sovereign|standard
+    mayChangeLimit boolean!
+    mayChangeReview boolean!
+    month object!
+      from string!
+      limit string!
+      reached boolean!
+      spent string!
+    monthlyLimit string!
+    regulatoryReview boolean!
+    sovereignCell boolean!
+op PATCH /api/v1/fde/settings setAiEngineerSettings 200 fde:write
+  body object!
+    complianceOfficerMembershipId string:uuid?
+    monthlyLimit string
+    regulatoryReview boolean
+  response object!
+    complianceOfficerMembershipId string:uuid!?
+    contract boolean!
+    kind string! enum=enterprise|regulated|sovereign|standard
+    mayChangeLimit boolean!
+    mayChangeReview boolean!
+    month object!
+      from string!
+      limit string!
+      reached boolean!
+      spent string!
+    monthlyLimit string!
+    regulatoryReview boolean!
+    sovereignCell boolean!
 op GET /api/v1/fde/use-case-questions listMyUseCaseQuestions 200 fde:read
   response object!
     questions array!
@@ -19668,7 +19730,7 @@ op POST /api/v1/fde/use-case-questions/{questionId}/answer answerUseCaseQuestion
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -19959,7 +20021,7 @@ op POST /api/v1/fde/use-case-questions/{questionId}/assignee assignUseCaseQuesti
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -20248,7 +20310,7 @@ op GET /api/v1/fde/use-cases/{useCaseId} getUseCase 200 fde:read
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -20537,7 +20599,7 @@ op POST /api/v1/fde/use-cases/{useCaseId}/abandonment abandonUseCase 200 fde:wri
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -20826,7 +20888,7 @@ op POST /api/v1/fde/use-cases/{useCaseId}/builds buildUseCase 200 fde:write
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -21120,7 +21182,7 @@ op POST /api/v1/fde/use-cases/{useCaseId}/requirement-confirmations confirmUseCa
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -21170,7 +21232,7 @@ op POST /api/v1/fde/use-cases/{useCaseId}/requirements addUseCaseRequirement 201
       [] object!
         check string! enum=build|figure|person
         criterion string!
-    concern string! enum=administration|business|security
+    concern string! enum=administration|business|regulatory|security
     kind string! enum=constraint|functional|non_functional|objective|success_criterion
     priority string! enum=mandatory|optional
     statement string!
@@ -21419,7 +21481,7 @@ op POST /api/v1/fde/use-cases/{useCaseId}/requirements addUseCaseRequirement 201
             criterion string!
             result string!?
         changedAt string:date-time!
-        concern string! enum=administration|business|platform_control|security
+        concern string! enum=administration|business|platform_control|regulatory|security
         decisions array!
           [] string:uuid!
         id string:uuid!
@@ -28261,10 +28323,11 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         dataSiloViewId string!?
         deliveredAt string:date-time!?
         developerBudgetWarningId string!?
+        fdeEscalationId string!?
         findingId string!?
         id string!
         jobKind string?
-        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
         objectViewLayoutId string!?
         ontologyElementId string!?
         operatorAccessSessionId string!?
@@ -28298,10 +28361,11 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       dataSiloViewId string!?
       deliveredAt string:date-time!?
       developerBudgetWarningId string!?
+      fdeEscalationId string!?
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28335,10 +28399,11 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       dataSiloViewId string!?
       deliveredAt string:date-time!?
       developerBudgetWarningId string!?
+      fdeEscalationId string!?
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28372,10 +28437,11 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       dataSiloViewId string!?
       deliveredAt string:date-time!?
       developerBudgetWarningId string!?
+      fdeEscalationId string!?
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?

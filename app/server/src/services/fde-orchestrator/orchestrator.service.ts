@@ -3,7 +3,8 @@
 // limits, and looks at whether the stage's exit criteria are met. Everything it does is in
 // the engagement's tables and the audit log; the AI FDE has no other memory.
 //
-// Limits (52.5): a spent token or provider-cost budget pauses the engagement
+// Limits (52.5): the organisation's monthly limit for its AI engineer (ENG-763), or a spent token or provider-cost
+// budget of the engagement's own, where it has one, pauses the engagement
 // (fde_limit_reached); model calls per minute, proposals per hour and pending proposals per
 // decider hold tasks back until there is room; attempts per task bound retries, after which
 // the stop condition applies; three failures on one system in one stage escalate (53.4).
@@ -11,13 +12,15 @@
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { FdeEngagement, FdeStage, FdeTask } from '../../models/fde/index.model.ts';
 import {
-  fdeEngagementRepo, fdeEscalationRepo, fdePrincipalRepo, fdeProposalRepo, fdeStageRepo, fdeTaskRepo,
+  aiEngineerSettingRepo, fdeEngagementRepo, fdeEscalationRepo, fdePrincipalRepo, fdeProposalRepo, fdeStageRepo, fdeTaskRepo,
 } from '../../repos/fde/index.repo.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { ROLE_PROPOSAL_KINDS, type ErrorSemantic, type FdeRole } from '../../contracts/fde-orchestrator/events.contract.ts';
 import { limitsOf, nowOf, recordEvent, type FdeDeps } from './deps.service.ts';
 import { createProposal } from './proposals.service.ts';
+import { monthUseOf } from './aiEngineer.service.ts';
+import { raiseNotification } from '../../contracts/notify/notification.contract.ts';
 import { planStage, TaskFailure, TASKS, type ModelUse } from './roles.service.ts';
 import { createStages } from './stages.service.ts';
 import { failUseCase, isUseCaseTask, markModelPresented, markPresented, USE_CASE_TASK_RUNNERS } from './useCaseTasks.service.ts';
@@ -28,6 +31,9 @@ const MINUTE = 60_000;
 const HOUR = 3_600_000;
 /** Steady state (51.11): Reliability looks again this long after its last look finished. */
 export const RELIABILITY_EVERY_MS = 24 * HOUR;
+
+/** Which limit a refused charge reached: the organisation's monthly limit (ENG-763), or the engagement's own budget. */
+const limitOf = (error: unknown): string => (isAppError(error) && error.code === 'metering.ai_engineer_monthly_limit' ? 'monthly_limit' : 'token_budget');
 
 function semanticOf(error: unknown): { semantic: ErrorSemantic; subStage: string } {
   if (error instanceof TaskFailure) return { semantic: error.semantic, subStage: error.subStage };
@@ -143,7 +149,7 @@ export function createOrchestrator(deps: FdeDeps) {
       deps.logger.warn('an AI FDE task stopped', {
         event: 'fde.task_failed', organisationId: e.organisationId, resourceId: task.id, reason: semantic, outcome: subStage,
       });
-      if (semantic === 'limit') await pauseForLimit(e, 'token_budget');
+      if (semantic === 'limit') await pauseForLimit(e, limitOf(error));
       // A stage whose only task failed has nothing else to go on (51.1): it names itself and stops.
       const others = await tx(e, async (db) => (await fdeTaskRepo.listForStage(db, stage.id)).filter((t) => t.id !== task.id && t.status !== 'failed'));
       if (others.length === 0 && task.connectionId === null && !isUseCaseTask(task.kind)) {
@@ -186,12 +192,34 @@ export function createOrchestrator(deps: FdeDeps) {
     }
   }
 
+  /** ENG-763: each regulatory requirement sent to the compliance officer, told to them once (in the product and by email). */
+  async function tellReviewer(e: FdeEngagement): Promise<void> {
+    const waiting = await tx(e, async (db) => {
+      const open = await fdeEscalationRepo.toNotify(db, e.id);
+      if (open.length === 0) return [];
+      const settings = await aiEngineerSettingRepo.findByOrganisationId(db, e.organisationId);
+      return open.map((x) => ({ id: x.id, officer: settings?.complianceOfficerMembershipId ?? null }));
+    });
+    for (const x of waiting) {
+      if (x.officer !== null) {
+        await deps.services.call(raiseNotification, {
+          body: { recipientMembershipId: x.officer, kind: 'compliance_review', source: { fdeEscalationId: x.id }, channels: ['in_app', 'email'] },
+        }, { request: { organisationId: e.organisationId }, correlationId: x.id });
+      }
+      await tx(e, (db) => fdeEscalationRepo.update(db, x.id, { notifiedAt: nowOf(deps).toISOString() }));
+    }
+  }
+
   /** One engagement, as far as it can go this tick. */
   async function step(organisationId: string, engagementId: string): Promise<void> {
     const e = await tx({ organisationId }, (db) => fdeEngagementRepo.findById(db, engagementId));
-    if (e === undefined || e.status !== 'active') return;
-    if (BigInt(e.tokensConsumed) >= BigInt(e.tokenBudget) && BigInt(e.tokenBudget) > 0n) return pauseForLimit(e, 'token_budget');
-    if (Number(e.providerCostConsumed) >= Number(e.providerCostBudget) && Number(e.providerCostBudget) > 0) return pauseForLimit(e, 'provider_cost_budget');
+    if (e === undefined) return;
+    // ENG-763: the compliance officer is told of each regulatory requirement waiting on them, whatever the engagement's state.
+    await tellReviewer(e);
+    if (e.status !== 'active') return;
+    if (await tx(e, async (db) => (await monthUseOf(db, e.organisationId, nowOf(deps))).reached)) return pauseForLimit(e, 'monthly_limit');
+    if (e.tokenBudget !== null && BigInt(e.tokensConsumed) >= BigInt(e.tokenBudget)) return pauseForLimit(e, 'token_budget');
+    if (e.providerCostBudget !== null && Number(e.providerCostConsumed) >= Number(e.providerCostBudget)) return pauseForLimit(e, 'provider_cost_budget');
     const stage = await tx(e, (db) => fdeStageRepo.latest(db, e.id, e.currentStage));
     if (stage === undefined) return;
     // A use case's work (D325) waits on no stage: it runs whatever the stage's status, within the same limits.

@@ -22,6 +22,8 @@ export interface FdeDeps {
   services: ServiceClient;
   logger: Logger;
   cellId: string;
+  /** ENG-763: the cell is sovereign (its kind or its build): every engagement here is sovereign, and none elsewhere is. */
+  sovereignCell?: boolean | undefined;
   /** Pounds per million provider tokens, input and output, for provider cost (52.6); 0 when not configured. */
   providerPrice: { inputPerMillion: number; outputPerMillion: number };
   now?: () => Date;
@@ -117,7 +119,8 @@ export function stageView(s: FdeStage) {
   return {
     id: s.id, stageNumber: s.stageNumber, name: STAGES[s.stageNumber]!.name, attempt: s.attempt, status: s.status,
     exitCriteria: s.exitCriteria as { criterion: string; check: string; met: boolean | null }[],
-    failureDetail: s.failureDetail as Record<string, never> | null, exitConfirmedBy: s.exitConfirmedBy, enteredAt: s.enteredAt, exitedAt: s.exitedAt,
+    failureDetail: s.failureDetail as Record<string, never> | null, exitConfirmedBy: s.exitConfirmedBy, automatic: s.exitAutomatic,
+    enteredAt: s.enteredAt, exitedAt: s.exitedAt,
   };
 }
 

@@ -14,13 +14,14 @@
 // AI FDE work (73.5, 52.6) draws from the contract allocation when the organisation's
 // entitlement comes from a contract (overage accrues and is reported, never refused,
 // 74.3), otherwise from the engaging membership's purchased balance, never anyone's
-// allowance; each charge adds to the engagement's running total within its token budget.
+// allowance; each charge adds to the engagement's running total within its token budget, where it has one, and is
+// refused past the organisation's monthly limit for the AI engineer (ENG-763), set in pounds at the top-up price.
 //
 // Developer Mode (ENG-725): a member's charge made in a developer session names its credential or OAuth grant in the
 // ledger, and its tokens count against the organisation's Developer Mode budgets (developerBudgets.service.ts), which may
 // refuse it before anything is applied.
 
-import { autoTopUp } from '../../contracts/billing/autoTopup.contract.ts';
+import { autoTopUp, monthStart, tokensForPounds } from '../../contracts/billing/autoTopup.contract.ts';
 import type { charge } from '../../contracts/metering/charge.contract.ts';
 import type { HandlerOutput, ParsedInput } from '../../contracts/endpoint.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -30,7 +31,7 @@ import type { TokenTransaction } from '../../models/billing/tokenTransaction.mod
 import {
   entitlementRepo, simulationAllowanceRepo, tokenAllowanceRepo, tokenBalanceRepo, tokenTransactionRepo,
 } from '../../repos/billing/index.repo.ts';
-import { fdeEngagementRepo, fdePrincipalRepo } from '../../repos/fde/index.repo.ts';
+import { aiEngineerSettingRepo, fdeEngagementRepo, fdePrincipalRepo } from '../../repos/fde/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
 import { calendarOf, renewAllowances } from './allowances.service.ts';
 import { recordEvent, type MeteringDeps } from './deps.service.ts';
@@ -54,7 +55,7 @@ function chargedView(row: TokenTransaction): Charged {
 
 // ----------------------------------------------------------------------------- refusals
 
-type Refusal = 'daily_limit_reached' | 'allowance_exhausted' | 'no_allowance' | 'purchased_exhausted' | 'engagement_budget';
+type Refusal = 'daily_limit_reached' | 'allowance_exhausted' | 'no_allowance' | 'purchased_exhausted' | 'engagement_budget' | 'ai_engineer_monthly_limit';
 
 function refusal(kind: Refusal, pool: Pool, weight: string, details: Record<string, string | number>): AppError {
   const unit = pool === 'tokens' ? 'tokens' : 'simulations';
@@ -68,11 +69,13 @@ function refusal(kind: Refusal, pool: Pool, weight: string, details: Record<stri
     purchased_exhausted: `the engagement is paid from the ${unit} its owner bought, and too few remain. `
       + `Buy ${unit} (Settings, Tokens and allowances) to carry on.`,
     engagement_budget: `the engagement's token budget of ${details['limit']} is used. Raise its budget to carry on.`,
+    ai_engineer_monthly_limit: `this month's AI engineer limit of £${details['pounds']} is used. It starts again on the 1st; `
+      + 'an administrator can raise it (Settings, Tokens and allowances) to carry on now.',
   };
   const bound: Record<Refusal, string> = {
     daily_limit_reached: 'daily_token_limit', allowance_exhausted: `${pool === 'tokens' ? 'token' : 'simulation'}_allowance`,
     no_allowance: `${pool === 'tokens' ? 'token' : 'simulation'}_allowance`, purchased_exhausted: `purchased_${unit}`,
-    engagement_budget: 'engagement_token_budget',
+    engagement_budget: 'engagement_token_budget', ai_engineer_monthly_limit: 'ai_engineer_monthly_limit',
   };
   return new AppError('bounds', messages[kind], {
     code: `metering.${kind}`, retryable: false, details: { bound: bound[kind], pool, weight, ...details },
@@ -169,6 +172,15 @@ async function chargeEngagement(deps: MeteringDeps, ctx: HandlerContext, body: C
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const engagement = await fdeEngagementRepo.findById(db, engagementId);
     if (engagement === undefined) throw new AppError('not_found', 'no such engagement', { code: 'metering.engagement_unknown' });
+    if (pool === 'tokens') {
+      // ENG-763: the organisation's monthly limit for its AI engineer, held under the settings row's lock.
+      const settings = await aiEngineerSettingRepo.lockForCharge(db, organisationId);
+      const limit = tokensForPounds(Number(settings.monthlyLimit));
+      const used = await tokenTransactionRepo.engagementTokensSince(db, organisationId, monthStart(new Date()));
+      if (used + Number(weight) > limit) {
+        throw refusal('ai_engineer_monthly_limit', pool, weight, { limit, used: Math.round(used), pounds: Number(settings.monthlyLimit).toFixed(2) });
+      }
+    }
     const entitlement = await entitlementRepo.findOpen(db, organisationId);
     let source: Source;
     let membershipId: string | null;
@@ -187,7 +199,7 @@ async function chargeEngagement(deps: MeteringDeps, ctx: HandlerContext, body: C
         if (engagement.status !== 'active') {
           throw new AppError('conflict', `the engagement is ${engagement.status}; nothing more is charged to it`, { code: 'metering.engagement_not_active' });
         }
-        throw refusal('engagement_budget', pool, weight, { limit: Number(engagement.tokenBudget) });
+        throw refusal('engagement_budget', pool, weight, { limit: Number(engagement.tokenBudget ?? 0) });
       }
     }
     const row = await tokenTransactionRepo.insert(db, {

@@ -23,9 +23,14 @@ import {
   type LimitsInput,
 } from './deps.service.ts';
 import { criteriaFor } from './stages.service.ts';
+import { kindOf, monthUseOf } from './aiEngineer.service.ts';
 
 const notFound = (): AppError => new AppError('not_found', 'no such engagement', { code: 'fde.engagement_not_found' });
 const conflict = (code: string, message: string): AppError => new AppError('conflict', message, { code: `fde.${code}` });
+/** ENG-763: the organisation's monthly limit for its AI engineer is used. */
+const monthReached = (limit: string): AppError => new AppError('conflict',
+  `this month's AI engineer limit of £${limit} is used. It starts again on the 1st; an administrator can raise it (Settings, Tokens and allowances).`,
+  { code: 'fde.monthly_limit_reached', details: { limit } });
 
 /** Whether the person holds a permission, decided by policy in their own session. */
 export async function holds(deps: Pick<FdeDeps, 'services'>, ctx: Context, permission: string, where: { scopeId?: string | null } = {})
@@ -112,8 +117,12 @@ export function createEngagements(deps: FdeDeps) {
   }
 
   return {
+    /**
+     * ENG-763: a name and what to build or improve. Its kind follows the deployment and the organisation's settings
+     * (aiEngineer.service.ts); a budget of its own is optional, under the organisation's monthly limit.
+     */
     async start(ctx: Context, input: {
-      name: string; goals: string; engagementClass: FdeEngagement['engagementClass']; tokenBudget: number; providerCostBudget: string;
+      name: string; goals: string; tokenBudget?: number | undefined; providerCostBudget?: string | undefined;
       rateLimits?: LimitsInput | undefined; scopeId?: string | undefined;
     }) {
       const membershipId = ctx.request.membershipId!;
@@ -122,15 +131,18 @@ export function createEngagements(deps: FdeDeps) {
         if (input.scopeId !== undefined && await scopeRepo.findById(db, input.scopeId) === undefined) {
           throw new AppError('validation', 'no such scope', { code: 'fde.scope_unknown' });
         }
+        const month = await monthUseOf(db, organisationId, nowOf(deps));
+        if (month.reached) throw monthReached(month.limit);
+        const { kind } = await kindOf(deps, db, organisationId);
         const at = nowOf(deps).toISOString();
         const e = await fdeEngagementRepo.insert(db, {
           id: uuidv7(), organisationId, name: input.name, goals: input.goals, engagingMembershipId: membershipId, scopeId: input.scopeId ?? null,
-          engagementClass: input.engagementClass, cellId: deps.cellId, status: 'active', currentStage: 0, tokenBudget: String(input.tokenBudget),
-          providerCostBudget: input.providerCostBudget, rateLimits: limitsToRow(withLimits(DEFAULT_LIMITS, input.rateLimits)), modelRoute: 'fde',
-          startedAt: at,
+          engagementClass: kind, cellId: deps.cellId, status: 'active', currentStage: 0,
+          tokenBudget: input.tokenBudget === undefined ? null : String(input.tokenBudget), providerCostBudget: input.providerCostBudget ?? null,
+          rateLimits: limitsToRow(withLimits(DEFAULT_LIMITS, input.rateLimits)), modelRoute: 'fde', startedAt: at,
         });
         await recordEvent(db, { organisationId, correlationId: ctx.correlationId, event: 'fde_engagement_started', engagementId: e.id,
-          actor: { membershipId }, detail: { engagement_class: e.engagementClass, token_budget: input.tokenBudget, scoped: input.scopeId !== undefined } });
+          actor: { membershipId }, detail: { engagement_class: e.engagementClass, token_budget: input.tokenBudget ?? null, scoped: input.scopeId !== undefined } });
         for (const role of FDE_ROLES) await createPrincipal(db, deps, e, role, membershipId, ctx.correlationId);
         await enterStage(db, deps, e, 0, 1, ctx.correlationId);
         return full(db, e);
@@ -144,7 +156,10 @@ export function createEngagements(deps: FdeDeps) {
     async get(ctx: Context, engagementId: string) {
       return tx(ctx, async (db) => {
         const e = await loadEngagement(db, engagementId);
-        return { ...await full(db, e), proposals: await fdeProposalRepo.countByStatus(db, e.id) as never, openEscalations: await fdeEscalationRepo.countOpen(db, e.id) };
+        return {
+          ...await full(db, e), proposals: await fdeProposalRepo.countByStatus(db, e.id) as never, openEscalations: await fdeEscalationRepo.countOpen(db, e.id),
+          month: await monthUseOf(db, e.organisationId, nowOf(deps)),
+        };
       });
     },
 
@@ -163,9 +178,12 @@ export function createEngagements(deps: FdeDeps) {
       return tx(ctx, async (db) => {
         const e = await loadEngagement(db, engagementId);
         if (e.status !== 'paused') throw conflict('not_paused', `the engagement is ${e.status}`);
-        if (BigInt(e.tokensConsumed) >= BigInt(e.tokenBudget) || Number(e.providerCostConsumed) >= Number(e.providerCostBudget)) {
+        if ((e.tokenBudget !== null && BigInt(e.tokensConsumed) >= BigInt(e.tokenBudget))
+          || (e.providerCostBudget !== null && Number(e.providerCostConsumed) >= Number(e.providerCostBudget))) {
           throw conflict('limit_reached', 'a budget is spent: raise it before resuming');
         }
+        const month = await monthUseOf(db, e.organisationId, nowOf(deps));
+        if (month.reached) throw monthReached(month.limit);
         const resumed = (await fdeEngagementRepo.update(db, e.id, { status: 'active', pausedAt: null }))!;
         await recordEvent(db, { organisationId: e.organisationId, correlationId: ctx.correlationId, event: 'fde_engagement_resumed', engagementId: e.id,
           actor: { membershipId: ctx.request.membershipId! } });
@@ -212,7 +230,9 @@ export function createEngagements(deps: FdeDeps) {
     },
 
     /** fde.engage sets any limit; fde.supervise may lower one, never raise it (49.8). */
-    async setLimits(ctx: Context, engagementId: string, input: { tokenBudget?: number | undefined; providerCostBudget?: string | undefined; rateLimits?: LimitsInput | undefined }) {
+    async setLimits(ctx: Context, engagementId: string, input: {
+      tokenBudget?: number | null | undefined; providerCostBudget?: string | null | undefined; rateLimits?: LimitsInput | undefined;
+    }) {
       const engage = await holds(deps, ctx, 'fde.engage');
       if (!engage && !await holds(deps, ctx, 'fde.supervise')) {
         throw new AppError('forbidden', 'you hold neither fde.engage nor fde.supervise', { code: 'fde.not_permitted' });
@@ -223,13 +243,17 @@ export function createEngagements(deps: FdeDeps) {
         const current = limitsOf(e.rateLimits);
         const next = withLimits(current, input.rateLimits);
         if (!engage) {
-          const raised = (input.tokenBudget !== undefined && input.tokenBudget > Number(e.tokenBudget))
-            || (input.providerCostBudget !== undefined && Number(input.providerCostBudget) > Number(e.providerCostBudget))
+          // ENG-763: removing a budget (null) is raising it; setting one where there was none is lowering.
+          const higher = (given: number | null | undefined, now: number | null): boolean =>
+            given !== undefined && now !== null && (given === null || given > now);
+          const raised = higher(input.tokenBudget, e.tokenBudget === null ? null : Number(e.tokenBudget))
+            || higher(input.providerCostBudget === undefined ? undefined : input.providerCostBudget === null ? null : Number(input.providerCostBudget),
+              e.providerCostBudget === null ? null : Number(e.providerCostBudget))
             || (Object.keys(next) as (keyof RateLimits)[]).some((k) => next[k] > current[k]);
           if (raised) throw new AppError('forbidden', 'a supervisor may only lower a limit', { code: 'fde.supervisor_raises' });
         }
         const updated = (await fdeEngagementRepo.update(db, e.id, {
-          ...(input.tokenBudget !== undefined ? { tokenBudget: String(input.tokenBudget) } : {}),
+          ...(input.tokenBudget !== undefined ? { tokenBudget: input.tokenBudget === null ? null : String(input.tokenBudget) } : {}),
           ...(input.providerCostBudget !== undefined ? { providerCostBudget: input.providerCostBudget } : {}),
           rateLimits: limitsToRow(next),
         }))!;
@@ -355,7 +379,8 @@ export function createEngagements(deps: FdeDeps) {
           const successor = await fdeEngagementRepo.insert(db, {
             id: uuidv7(), organisationId: e.organisationId, name: `${e.name} · Reliability`.slice(0, 200), goals: e.goals, engagingMembershipId: membershipId,
             scopeId: e.scopeId, engagementClass: e.engagementClass, cellId: e.cellId, status: 'active', currentStage: 9,
-            tokenBudget: String(input.reliabilityTokenBudget!), providerCostBudget: input.reliabilityProviderCostBudget!, rateLimits: e.rateLimits,
+            tokenBudget: input.reliabilityTokenBudget === undefined ? null : String(input.reliabilityTokenBudget),
+            providerCostBudget: input.reliabilityProviderCostBudget ?? null, rateLimits: e.rateLimits,
             modelRoute: e.modelRoute, startedAt: at, predecessorEngagementId: e.id,
           });
           await recordEvent(db, { organisationId: e.organisationId, correlationId: ctx.correlationId, event: 'fde_engagement_started', engagementId: successor.id,

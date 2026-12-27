@@ -102,7 +102,7 @@ export function AppEditor({ appId }: { appId: string }) {
         <span className={styles.row}>
           {app.app.archivedAt !== null ? <Badge tone="neutral">Archived</Badge> : published !== undefined ? <Badge tone="ok">Version {published.version} published</Badge> : <Badge tone="neutral">Not published</Badge>}
           {app.app.draft !== null ? <Badge tone={STATE[app.app.draft.state].tone}>{STATE[app.app.draft.state].label} {app.app.draft.version}{app.app.draft.findings > 0 ? `, ${plural(app.app.draft.findings, 'thing')} to fix` : ''}</Badge> : null}
-          {app.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : app.app.generatedBy === 'ai_builder' ? <Badge tone="info">Drafted by Silo</Badge> : null}
+          {app.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI engineer</Badge> : app.app.generatedBy === 'ai_builder' ? <Badge tone="info">Drafted by Silo</Badge> : null}
           {branchId !== undefined ? <Badge tone="accent">On a branch</Badge> : null}
         </span>
       }

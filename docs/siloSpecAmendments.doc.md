@@ -1505,3 +1505,72 @@ Tommy, 26 December 2026, of "Team that owns it" on a new connection:
   - **Super admins only.**
 - **Departments and their admins** are teams in Settings › Teams (formerly Scopes), with the Admin role given within a
   team. The setting is on that page.
+
+## The AI engineer: a simpler start, its kind from the deployment, a monthly limit, and its steps shown (ENG-763, 2026-12-26)
+
+Tommy, 26 December 2026, of the "Start an AI FDE engagement" form:
+
+> its all a little complicated and for example those who are on a shared cloud should [not] be able to do a soverign
+> engagement and token budget is confusing. im not sure it neccerarily belongs in connecotrs and process it must follow
+> should be enforced
+
+**Where it lives (49).** It is called the AI engineer in the product and is under Apps and tools at `/studio/engineer/`,
+since its work ends in Actions, apps, checks and dashboards. The old address `/connect/fde/` opens it there with its
+parameters kept. The service, its permissions (`fde.*`) and its API paths keep their names.
+
+**Starting it (49.1).** It asks for two things: a name, and "What should it build or improve?". The person who starts it
+is its owner, who signs off each step and may hand that to someone else.
+
+**Its kind (49.2) is never chosen.** It follows the deployment and the organisation's settings:
+
+| Kind | When |
+|---|---|
+| Sovereign | On a sovereign cell (its kind or its build), where the cell's model routes already keep every call to the models it allows. An organisation on a shared cell is never sovereign. |
+| Regulated | Where the organisation has regulatory review on (below). |
+| Enterprise | Where its entitlement is a contract. |
+| Standard | Otherwise. |
+
+Before this change the kind was stored and shown but changed nothing. The form's claim that "Regulated requirements are
+escalated to your compliance officer" was not true until this change built it.
+
+**Regulatory review (53.4).**
+- **The setting.** An organisation setting, changed only by a super admin, on Settings › Tokens and allowances.
+- **What it does.** A requirement that comes from a law, regulation, licence or industry standard has the concern
+  `regulatory`. The model may propose one, and a person may add one. With the setting on, it goes to the named
+  compliance officer:
+  - An escalation (`regulated_requirement`, to `compliance_officer`) is raised as it is proposed.
+  - The officer is told once, in the product and by email.
+  - The officer alone confirms, changes, withdraws or waives it, and their decision closes the escalation.
+- **Effect on building.** Nothing is built for the use case until they have decided, since a proposed requirement holds
+  the use case at asking.
+- **Where the officer sees them.** On the AI engineer's page, under "Waiting for you as compliance officer".
+- **With the setting off,** a regulatory requirement is the use case owner's, as a business one is.
+
+**Budgets (52.5, 52.6).**
+- **Payment.** Unchanged: the contract allocation, else the starter's bought tokens.
+- **No budget on the form.** An engagement has no token or model-cost budget of its own unless one is set through the
+  API.
+- **The monthly limit.** It works within the organisation's monthly limit for the AI engineer:
+  - **Set:** in pounds at the top-up price of £20 per 100 tokens.
+  - **Default:** £500.
+  - **Who changes it:** someone who manages billing, or a super admin, on Settings › Tokens and allowances.
+- **Enforcement.**
+  - Metering refuses a charge to an engagement past the limit, holding the organisation's settings row for the
+    charge.
+  - The orchestrator pauses at the limit and the page says so.
+  - Nothing starts or resumes until the limit is raised or the month turns. The month is the calendar month, UTC.
+
+**The steps (50).** The page shows its work as six steps in a fixed order over the ten stages the server runs:
+
+| Step | Stages | Signed off |
+|---|---|---|
+| Systems ready | 0 to 4 | Stages 0 to 3 pass on their own once their checks are met, since connecting a system now does that work. The owner signs off at stage 4. |
+| Actions | 5 | By the owner, who needs `mutation.policy` on each connection in scope, as before. |
+| Apps | 6 | By the owner. |
+| Checks and detectors | 7 | By the owner. |
+| Scenarios | 8 | By the owner. The only step that may be skipped. |
+| Hand-over | 9 | Ends with the hand-over. |
+
+- **What the server enforces.** The order, the checks and who signs off.
+- **A stage that passes on its own** is recorded as such (`exit_automatic`, with no confirmer). The database allows that
+  only for stages 0 to 3.

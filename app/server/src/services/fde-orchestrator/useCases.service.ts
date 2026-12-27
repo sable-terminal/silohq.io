@@ -24,6 +24,7 @@ import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { limitsOf, recordEvent, type Context, type FdeDeps } from './deps.service.ts';
 import { createPrincipal, holds, loadEngagement } from './engagements.service.ts';
+import { closeReview, regulatoryReviewer } from './aiEngineer.service.ts';
 import {
   addVersion, awaitingConfirmation, builtPieces, contractView, criteriaOf, currentTests, raisedByOf, recordAnswer, refOf, requirementViewOf, settle, wouldPass,
   type Criterion,
@@ -131,14 +132,28 @@ export function createUseCases(deps: FdeDeps) {
   }
 
   /**
-   * Decision 5: the business's requirements are the use case's owner's to withdraw, waive or change (the person who
-   * described it, or fde.engage); security's need a designated security owner; administration's an administrator; a
-   * platform security control, no one.
+   * ENG-763: with regulatory review on, a regulatory requirement is the compliance officer's alone; without it, the use
+   * case's owner's, as the business's are.
    */
-  async function mayChange(ctx: Context, u: FdeUseCase, concern: FdeRequirement['concern'], what: 'withdrawn' | 'waived' | 'changed'): Promise<void> {
+  async function officerOrSteward(ctx: Context, db: Queryable, u: FdeUseCase, what: string): Promise<void> {
+    const reviewer = await regulatoryReviewer(db, u.organisationId);
+    if (reviewer === null) return steward(ctx, u);
+    if (ctx.request.membershipId !== reviewer) {
+      throw new AppError('forbidden', `a regulatory requirement is ${what} by your compliance officer`, { code: 'fde.compliance_officer_only' });
+    }
+  }
+
+  /**
+   * Decision 5: the business's requirements are the use case's owner's to withdraw, waive or change (the person who
+   * described it, or fde.engage); security's need a designated security owner; administration's an administrator;
+   * regulatory ones the compliance officer, where the organisation sends them there (ENG-763); a platform security
+   * control, no one.
+   */
+  async function mayChange(ctx: Context, db: Queryable, u: FdeUseCase, concern: FdeRequirement['concern'], what: 'withdrawn' | 'waived' | 'changed'): Promise<void> {
     if (concern === 'platform_control') {
       throw new AppError('forbidden', `a platform security control is never ${what}, by anyone`, { code: 'fde.platform_control' });
     }
+    if (concern === 'regulatory') return officerOrSteward(ctx, db, u, what);
     if (concern === 'business') return steward(ctx, u);
     const permission = concern === 'security' ? 'fde.requirement_security' : 'fde.requirement_administration';
     if (!await holds(deps, ctx, permission)) {
@@ -165,7 +180,7 @@ export function createUseCases(deps: FdeDeps) {
     const membershipId = me(ctx);
     return tx(ctx, async (db) => {
       const { u, r, v } = await requirementFor(db, requirementId, input.version);
-      await mayChange(ctx, u, r.concern, to);
+      await mayChange(ctx, db, u, r.concern, to);
       open(u, ['asking', 'ready', 'blocked', 'presented']);
       if (!isLive(r.status)) throw conflict(`${refOf(r.ref)} is already ${r.status}`, 'fde.requirement_not_live');
       if (to === 'waived' && r.priority !== 'mandatory') {
@@ -174,6 +189,7 @@ export function createUseCases(deps: FdeDeps) {
       await addVersion(db, v, { status: to, change: to, actor: 'person', changedBy: membershipId, reason: input.reason });
       await recordEvent(db, { organisationId: u.organisationId, correlationId: ctx.correlationId, event: to === 'waived' ? 'fde_requirement_waived' : 'fde_requirement_withdrawn',
         engagementId: u.engagementId, actor: { membershipId }, resource: { type: 'fde_requirement', id: r.id }, detail: { ref: refOf(r.ref), priority: r.priority, concern: r.concern } });
+      await closeReview(db, deps, r, u.engagementId, u.organisationId, membershipId, `${refOf(r.ref)} ${to}: ${input.reason}`.slice(0, 2000), ctx.correlationId);
       const now = (await fdeUseCaseRepo.findById(db, u.id))!;
       if (now.status === 'blocked' && await wouldPass(db, now)) {
         await fdeUseCaseRepo.update(db, u.id, { status: 'presenting' });
@@ -332,16 +348,25 @@ export function createUseCases(deps: FdeDeps) {
       const membershipId = me(ctx);
       return tx(ctx, async (db) => {
         const u = await load(db, id, true);
-        await steward(ctx, u);
         open(u, ['asking', 'ready', 'blocked']);
+        // ENG-763: a regulatory requirement is confirmed by the compliance officer, where the organisation sends them there;
+        // every other by the use case's owner. Each is checked before any is confirmed.
+        const found = [];
+        for (const w of which) found.push(await requirementOf(db, u, w.id, w.version));
+        const reviewer = await regulatoryReviewer(db, u.organisationId);
+        const theirs = (r: FdeRequirement) => r.concern === 'regulatory' && reviewer !== null;
+        if (found.some(({ r }) => !theirs(r))) await steward(ctx, u);
+        if (found.some(({ r }) => theirs(r)) && membershipId !== reviewer) {
+          throw new AppError('forbidden', 'a regulatory requirement is confirmed by your compliance officer', { code: 'fde.compliance_officer_only' });
+        }
         let changed = 0;
-        for (const w of which) {
-          const { r, v } = await requirementOf(db, u, w.id, w.version);
+        for (const { r, v } of found) {
           if (r.status !== 'proposed' && r.status !== 'withdrawn' && r.status !== 'waived') continue;
           await addVersion(db, v, { status: 'confirmed', change: r.status === 'proposed' ? 'confirmed' : 'reinstated', actor: 'person', changedBy: membershipId });
           changed++;
           await recordEvent(db, { organisationId: u.organisationId, correlationId: ctx.correlationId, event: 'fde_requirement_confirmed', engagementId: u.engagementId,
             actor: { membershipId }, resource: { type: 'fde_requirement', id: r.id }, detail: { ref: refOf(r.ref), reinstated: r.status !== 'proposed' } });
+          if (theirs(r)) await closeReview(db, deps, r, u.engagementId, u.organisationId, membershipId, `${refOf(r.ref)} confirmed`, ctx.correlationId);
         }
         // A reinstated requirement has nothing built for it in this round: a blocked use case is built again for it.
         if (changed > 0 && u.status === 'blocked') await fdeUseCaseRepo.update(db, u.id, { status: 'ready' });
@@ -355,7 +380,8 @@ export function createUseCases(deps: FdeDeps) {
       const membershipId = me(ctx);
       return tx(ctx, async (db) => {
         const u = await load(db, id, true);
-        await steward(ctx, u);
+        if (input.concern === 'regulatory') await officerOrSteward(ctx, db, u, 'added');
+        else await steward(ctx, u);
         open(u, ['asking', 'ready', 'blocked', 'presented']);
         const r = await fdeRequirementRepo.insert(db, {
           id: uuidv7(), organisationId: u.organisationId, useCaseId: u.id, ref: await fdeRequirementRepo.nextRef(db, u.id),
@@ -379,8 +405,8 @@ export function createUseCases(deps: FdeDeps) {
       const membershipId = me(ctx);
       return tx(ctx, async (db) => {
         const { u, r, v } = await requirementFor(db, requirementId, input.version);
-        await mayChange(ctx, u, r.concern, 'changed');
-        if (input.concern !== undefined && input.concern !== r.concern) await mayChange(ctx, u, input.concern, 'changed');
+        await mayChange(ctx, db, u, r.concern, 'changed');
+        if (input.concern !== undefined && input.concern !== r.concern) await mayChange(ctx, db, u, input.concern, 'changed');
         open(u, ['asking', 'ready', 'blocked', 'presented']);
         if (!isLive(r.status)) throw conflict('a withdrawn or waived requirement is confirmed again before it is changed', 'fde.requirement_not_live');
         const statement = input.statement !== undefined && input.statement !== v.statement ? input.statement : undefined;
@@ -394,6 +420,10 @@ export function createUseCases(deps: FdeDeps) {
         await recordEvent(db, { organisationId: u.organisationId, correlationId: ctx.correlationId, event: 'fde_requirement_amended', engagementId: u.engagementId,
           actor: { membershipId }, resource: { type: 'fde_requirement', id: r.id },
           detail: { ref: refOf(r.ref), statement: statement !== undefined, priority: input.priority ?? null, criteria: input.acceptance?.length ?? null } });
+        // ENG-763: amended, it stands confirmed, by whoever mayChange allowed (the compliance officer, for a regulatory one).
+        if (r.concern === 'regulatory') {
+          await closeReview(db, deps, r, u.engagementId, u.organisationId, membershipId, `${refOf(r.ref)} amended: ${input.reason}`.slice(0, 2000), ctx.correlationId);
+        }
         await rebuildAfterChange(db, u);
         return viewOf(db, (await fdeUseCaseRepo.findById(db, u.id))!);
       });

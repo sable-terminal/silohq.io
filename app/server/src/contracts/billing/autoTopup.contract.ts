@@ -8,6 +8,18 @@
 import { z } from 'zod';
 import { defineContract } from '../endpoint.contract.ts';
 
+/** Top-up is £20 per 100 tokens (spec 73.4), in pence, whatever the plan. */
+export const TOKEN_TOPUP_PENCE_PER_HUNDRED = 2_000;
+
+/** Pounds as whole tokens at the top-up price (ENG-763: the AI engineer's monthly limit is set in pounds). */
+export const tokensForPounds = (pounds: number): number => Math.floor((pounds * 100 * 100) / TOKEN_TOPUP_PENCE_PER_HUNDRED);
+
+/** Tokens as pounds at the top-up price, to the penny. */
+export const poundsForTokens = (tokens: number): string => ((tokens * TOKEN_TOPUP_PENCE_PER_HUNDRED) / 100 / 100).toFixed(2);
+
+/** The first instant of the calendar month (UTC) a moment is in: where a monthly limit starts again. */
+export const monthStart = (at: Date): string => new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), 1)).toISOString();
+
 export const autoTopUp = defineContract({
   service: 'billing', name: 'autoTopUp', method: 'POST', path: '/v1/auto-topups', callers: ['metering'],
   // The purchase id is derived from requestKey, and every provider call is keyed from it: a

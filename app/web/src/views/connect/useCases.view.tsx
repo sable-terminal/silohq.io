@@ -1,6 +1,6 @@
 'use client';
 
-// Use cases (D325): a person describes what they need in their own words; the AI FDE breaks it
+// Use cases (D325): a person describes what they need in their own words; the AI engineer breaks it
 // into building blocks, names what the data lacks, and asks the people who know the business what
 // it cannot know, waiting for their answers. Asked to build, it drafts and runs each pipeline and
 // checks each figure with a person before it proposes anything. Questions are answered here, and
@@ -181,7 +181,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
                   </Banner>
                 ) : null}
               </div>
-            ) : u.status === 'compiling' ? <p className={styles.muted}>The AI FDE is reading it against your ontology.</p> : null}
+            ) : u.status === 'compiling' ? <p className={styles.muted}>The AI engineer is reading it against your ontology.</p> : null}
             <Requirements u={u} />
             {before.length > 0 ? (
               <div className={styles.stackTight}>
@@ -226,12 +226,12 @@ export function UseCases({ engagementId, onProposals }: { engagementId: string; 
   const selected = params.get('useCase');
   return (
     <div className={styles.stack} data-grow-host="">
-      <Section title="Use cases" description="Say what you need in your own words. The AI FDE breaks it into building blocks, asks the people who know what it cannot work out, builds, checks figures with you and proposes each piece."
+      <Section title="Use cases" description="Say what you need in your own words. The AI engineer breaks it into building blocks, asks the people who know what it cannot work out, builds, checks figures with you and proposes each piece."
         actions={<Button variant="primary" icon="plus" blocked={describe.blocked} onClick={() => setDescribing(true)}>Describe a use case</Button>}>
         <QueryView query={list} what="Use cases" isEmpty={(d) => d.useCases.length === 0}
           empty={<EmptyState icon="sparkle" title="No use case yet">For example: which deployed systems run a component version an advisory names, and who should patch first.</EmptyState>}>
           {(d) => (
-            <DataTable label="Use cases" rows={d.useCases} rowKey={(u) => u.id} rowHref={(u) => hrefWith('/connect/fde/', { engagement: engagementId, tab: 'usecases', useCase: u.id })} columns={[
+            <DataTable label="Use cases" rows={d.useCases} rowKey={(u) => u.id} rowHref={(u) => hrefWith('/studio/engineer/', { engagement: engagementId, tab: 'usecases', useCase: u.id })} columns={[
               { id: 'what', header: 'Use case', primary: true, cell: (u) => (u.description.length > 120 ? `${u.description.slice(0, 120)}…` : u.description) },
               { id: 'state', header: 'State', width: 'md', cell: (u) => <Badge tone={STATUS[u.status].tone}>{STATUS[u.status].label}</Badge> },
               { id: 'open', header: 'Open questions', width: 'sm', align: 'end', cell: (u) => String(u.questions.filter((q) => q.status === 'open').length) },
@@ -246,7 +246,7 @@ export function UseCases({ engagementId, onProposals }: { engagementId: string; 
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await describe.run({ params: { engagementId }, body: { description: words.trim() } });
-          if (r.ok) { setDescribing(false); setWords(''); set({ useCase: r.data.id }); say('The AI FDE is reading it; its questions come here'); }
+          if (r.ok) { setDescribing(false); setWords(''); set({ useCase: r.data.id }); say('The AI engineer is reading it; its questions come here'); }
         }}>
           <TextArea label="What do you need?" rows={6} required value={words} onChange={(e) => setWords(e.target.value)}
             hint="In your own words: what you want to see or decide, and for whom. It asks about anything it cannot work out." />
@@ -263,7 +263,7 @@ export function MyQuestions() {
   const mine = useQuery('listMyUseCaseQuestions', {});
   if (mine.data === undefined || mine.data.questions.length === 0) return null;
   return (
-    <Section title={`Questions for you (${mine.data.questions.length})`} description="The AI FDE is waiting on these to build what was asked for.">
+    <Section title={`Questions for you (${mine.data.questions.length})`} description="The AI engineer is waiting on these to build what was asked for.">
       <ol className={styles.plainList}>{mine.data.questions.map((q) => <QuestionCard key={q.id} question={q} description={q.description} />)}</ol>
     </Section>
   );

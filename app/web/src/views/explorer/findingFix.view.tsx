@@ -1,9 +1,9 @@
 'use client';
 
-// A finding's fix, followed from the finding (ENG-561). Each finding says its next step: have it fixed (the AI FDE works
-// out a fix for every record this can happen to), answer what the AI FDE asks, build it, check its figures, decide what
+// A finding's fix, followed from the finding (ENG-561). Each finding says its next step: have it fixed (the AI engineer works
+// out a fix for every record this can happen to), answer what the AI engineer asks, build it, check its figures, decide what
 // it proposes, or done. The fix is followed here, where the finding is: its questions answered, its build asked for and
-// its proposals accepted or rejected without going to the AI FDE's own page (which keeps the whole of it, for those who
+// its proposals accepted or rejected without going to the AI engineer's own page (which keeps the whole of it, for those who
 // want it). A scan states its findings afresh on every run: the fix is found again by what the finding is about.
 
 import Link from 'next/link';
@@ -72,7 +72,7 @@ function FixPiece({ piece, engagementId }: { piece: FindingFix['pieces'][number]
       {undecided(piece) && piece.kind === 'model' ? (
         // ENG-612: a model change is a decision per type and link (the organisation model's own), each made where they are listed.
         <span className={styles.row}>
-          <Link href={hrefWith('/connect/fde/', { engagement: engagementId, tab: 'proposals', status: 'pending' }) as never}>Decide its types and links</Link>
+          <Link href={hrefWith('/studio/engineer/', { engagement: engagementId, tab: 'proposals', status: 'pending' }) as never}>Decide its types and links</Link>
         </span>
       ) : undecided(piece) ? (
         <span className={styles.row}>
@@ -80,7 +80,7 @@ function FixPiece({ piece, engagementId }: { piece: FindingFix['pieces'][number]
             onClick={() => void run({ decision: 'accept' }, piece.kind === 'action' ? 'Accepted: the Action can be used, each change staged for approval' : 'Accepted: it is yours now')}>Accept</Button>
           {piece.proposalStatus === 'pending' ? <Button size="sm" variant="ghost" blocked={decide.blocked} onClick={() => void run({ decision: 'defer' }, 'Deferred: it waits for later')}>Later</Button> : null}
           <Button size="sm" variant="ghost" blocked={decide.blocked} onClick={() => setRejecting(true)}>Reject</Button>
-          <Link href={hrefWith('/connect/fde/', { engagement: engagementId, tab: 'proposals', proposal: piece.proposalId ?? undefined, status: 'all' }) as never} className={styles.muted}>Correct it first</Link>
+          <Link href={hrefWith('/studio/engineer/', { engagement: engagementId, tab: 'proposals', proposal: piece.proposalId ?? undefined, status: 'all' }) as never} className={styles.muted}>Correct it first</Link>
         </span>
       ) : null}
       {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
@@ -93,7 +93,7 @@ function FixPiece({ piece, engagementId }: { piece: FindingFix['pieces'][number]
             { value: 'not_needed', label: 'Not needed' }, { value: 'wrong', label: 'Wrong' }, { value: 'duplicate', label: 'We already have it' },
             { value: 'out_of_scope', label: 'Not what was asked' }, { value: 'unclear', label: 'Unclear' }, { value: 'other', label: 'Something else' },
           ]} />
-          <TextArea label="Note (optional)" rows={3} value={note} onChange={(e) => setNote(e.target.value)} hint="Tells the AI FDE what to propose next time." />
+          <TextArea label="Note (optional)" rows={3} value={note} onChange={(e) => setNote(e.target.value)} hint="Tells the AI engineer what to propose next time." />
           <FormActions><Button onClick={() => setRejecting(false)}>Cancel</Button><Button type="submit" variant="danger" pending={decide.pending}>Reject</Button></FormActions>
         </form>
       </Dialog>
@@ -103,7 +103,7 @@ function FixPiece({ piece, engagementId }: { piece: FindingFix['pieces'][number]
 
 /**
  * The finding's next step, marked, with the one thing to do about it; then, once a fix was asked for, the fix itself: what
- * the AI FDE asks, what it built and proposed, each decided here.
+ * the AI engineer asks, what it built and proposed, each decided here.
  */
 export function FindingNextStep({ findingId, scan, fix, reader, engagementId, onAsk, onWatch, watching }: {
   findingId: string; scan: ScanFinding | undefined; fix: FindingFix | undefined; reader: Reader; engagementId: string | undefined;
@@ -117,7 +117,7 @@ export function FindingNextStep({ findingId, scan, fix, reader, engagementId, on
   const askForFix = async () => {
     if (engagementId === undefined || scan === undefined) return;
     const out = await describe.run({ params: { engagementId }, body: { description: scanFixDescription(scan), findingId } });
-    if (out.ok) say('Asked: the AI FDE is reading it. Its questions, and then the fix it proposes, come here');
+    if (out.ok) say('Asked: the AI engineer is reading it. Its questions, and then the fix it proposes, come here');
   };
   const live = fix !== undefined && fix.status !== 'abandoned';
   const before = live ? fix.questions.filter((q) => q.phase === 'before_build') : [];
@@ -148,9 +148,9 @@ export function FindingNextStep({ findingId, scan, fix, reader, engagementId, on
         {build.error !== undefined ? <ErrorMessage error={build.error} /> : null}
       </section>
       {live ? (
-        <Section title="Fixing it" description={fix.plan?.summary ?? 'The AI FDE is working out how to fix this for every record it can happen to.'}
+        <Section title="Fixing it" description={fix.plan?.summary ?? 'The AI engineer is working out how to fix this for every record it can happen to.'}
           actions={<>
-            {engagementId !== undefined ? <Link href={hrefWith('/connect/fde/', { engagement: engagementId, tab: 'usecases', useCase: fix.id }) as never} className={styles.muted}>All of it, in the AI FDE</Link> : null}
+            {engagementId !== undefined ? <Link href={hrefWith('/studio/engineer/', { engagement: engagementId, tab: 'usecases', useCase: fix.id }) as never} className={styles.muted}>All of it, in the AI engineer</Link> : null}
             {fix.status !== 'presented' ? <Button size="sm" variant="ghost" pending={abandon.pending} blocked={abandon.blocked} onClick={async () => {
               const r = await abandon.run({ params: { useCaseId: fix.id } });
               if (r.ok) say('Stopped: nothing was changed');

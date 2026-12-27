@@ -33,6 +33,7 @@ export interface Notification {
   dataSiloStreamBatchId: string | null;
   developerBudgetWarningId: string | null;
   standingNameAnswerId: string | null;
+  fdeEscalationId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -61,7 +62,8 @@ export interface Notification {
     | 'data_silo_stream_paused'
     | 'developer_budget_reached'
     | 'developer_budget_yours'
-    | 'standing_answer_used';
+    | 'standing_answer_used'
+    | 'compliance_review';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -100,6 +102,7 @@ export interface NewNotification {
   dataSiloStreamBatchId?: string | null;
   developerBudgetWarningId?: string | null;
   standingNameAnswerId?: string | null;
+  fdeEscalationId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -128,7 +131,8 @@ export interface NewNotification {
     | 'data_silo_stream_paused'
     | 'developer_budget_reached'
     | 'developer_budget_yours'
-    | 'standing_answer_used';
+    | 'standing_answer_used'
+    | 'compliance_review';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -171,6 +175,7 @@ export const notificationTable: TableSpec<Notification> = {
     dataSiloStreamBatchId: '"data_silo_stream_batch_id"',
     developerBudgetWarningId: '"developer_budget_warning_id"',
     standingNameAnswerId: '"standing_name_answer_id"',
+    fdeEscalationId: '"fde_escalation_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -206,6 +211,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"data_silo_stream_batch_id" as "dataSiloStreamBatchId"',
     '"developer_budget_warning_id" as "developerBudgetWarningId"',
     '"standing_name_answer_id" as "standingNameAnswerId"',
+    '"fde_escalation_id" as "fdeEscalationId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

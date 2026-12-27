@@ -149,7 +149,8 @@ export const raiseFdeEscalation = definePublicRoute({
   });
 
 export const resolveFdeEscalation = definePublicRoute({
-    name: 'resolveFdeEscalation', method: 'POST', path: '/fde/escalations/:escalationId/resolution', session: 'complete', decidedByService: ENGAGE_OR_SUPERVISE,
+    name: 'resolveFdeEscalation', method: 'POST', path: '/fde/escalations/:escalationId/resolution', session: 'complete',
+    decidedByService: `${ENGAGE_OR_SUPERVISE}; a regulatory requirement's review, the compliance officer alone where regulatory review is on (ENG-763)`,
     params: f.resolveEscalation.params, body: f.resolveEscalation.body, response: f.resolveEscalation.response, forwards: f.resolveEscalation,
     call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
   });
@@ -185,6 +186,8 @@ export const withdrawFdeSystem = definePublicRoute({
 const DESCRIBER = 'fde-orchestrator allows fde.engage or fde.confirm: describing a use case spends the engagement\'s budget';
 const ASKED = 'fde-orchestrator allows the person a question is asked of, or the person who described the use case';
 const STEWARD = 'fde-orchestrator allows the person who described the use case, or one holding fde.engage';
+// ENG-763: confirming and adding requirements: a regulatory one is the compliance officer's where the organisation sends them there.
+const CONFIRMER = 'fde-orchestrator allows the person who described the use case, or one holding fde.engage; a regulatory requirement, the compliance officer where regulatory review is on';
 const MINE = 'fde-orchestrator shows the caller only the questions asked of them';
 
 export const describeUseCase = definePublicRoute({
@@ -236,16 +239,16 @@ export const abandonUseCase = definePublicRoute({
   });
 
 // ENG-626: the requirements contract.
-const CONCERNED = 'fde-orchestrator allows by whose responsibility the requirement touches (decision 5): the business\'s, the person who described the use case or fde.engage; security\'s, fde.requirement_security; administration\'s, fde.requirement_administration; a platform security control, no one';
+const CONCERNED = 'fde-orchestrator allows by whose responsibility the requirement touches (decision 5): the business\'s, the person who described the use case or fde.engage; security\'s, fde.requirement_security; administration\'s, fde.requirement_administration; regulatory, the compliance officer where regulatory review is on; a platform security control, no one';
 
 export const confirmUseCaseRequirements = definePublicRoute({
-    name: 'confirmUseCaseRequirements', method: 'POST', path: '/fde/use-cases/:useCaseId/requirement-confirmations', session: 'complete', decidedByService: STEWARD,
+    name: 'confirmUseCaseRequirements', method: 'POST', path: '/fde/use-cases/:useCaseId/requirement-confirmations', session: 'complete', decidedByService: CONFIRMER,
     params: uc.confirmUseCaseRequirements.params, body: uc.confirmUseCaseRequirements.body, response: uc.confirmUseCaseRequirements.response,
     forwards: uc.confirmUseCaseRequirements, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
   });
 
 export const addUseCaseRequirement = definePublicRoute({
-    name: 'addUseCaseRequirement', method: 'POST', path: '/fde/use-cases/:useCaseId/requirements', session: 'complete', decidedByService: STEWARD,
+    name: 'addUseCaseRequirement', method: 'POST', path: '/fde/use-cases/:useCaseId/requirements', session: 'complete', decidedByService: CONFIRMER,
     params: uc.addUseCaseRequirement.params, body: uc.addUseCaseRequirement.body, response: uc.addUseCaseRequirement.response, status: 201,
     forwards: uc.addUseCaseRequirement, call: (i) => ({ params: i.params, body: i.body }), reply: (o) => o,
   });
@@ -279,7 +282,30 @@ export const listAffectedRequirements = definePublicRoute({
     call: (i) => ({ query: i.query }), reply: (o) => o,
   });
 
+// ENG-763: the organisation's AI engineer settings: its monthly limit, regulatory review and compliance officer.
+export const readAiEngineerSettings = definePublicRoute({
+    name: 'readAiEngineerSettings', method: 'GET', path: '/fde/settings', session: 'complete',
+    decidedByService: 'fde-orchestrator allows fde.view, fde.engage or billing.view: the limit, this month\'s use and the kind a new engagement takes',
+    response: f.readAiEngineerSettings.response, forwards: f.readAiEngineerSettings, call: () => ({}), reply: (o) => o,
+  });
+
+export const setAiEngineerSettings = definePublicRoute({
+    name: 'setAiEngineerSettings', method: 'PATCH', path: '/fde/settings', session: 'complete',
+    decidedByService: 'fde-orchestrator allows billing.manage or a super admin to set the monthly limit, and a super admin alone regulatory review and the compliance officer',
+    body: f.setAiEngineerSettings.body, response: f.setAiEngineerSettings.response, forwards: f.setAiEngineerSettings,
+    call: (i) => ({ body: i.body }), reply: (o) => o,
+  });
+
+export const listMyComplianceReviews = definePublicRoute({
+    name: 'listMyComplianceReviews', method: 'GET', path: '/fde/compliance-reviews', session: 'complete',
+    decidedByService: 'fde-orchestrator shows the regulatory requirements waiting on the caller as compliance officer, and nothing to anyone else',
+    response: f.listMyComplianceReviews.response, forwards: f.listMyComplianceReviews, call: () => ({}), reply: (o) => o,
+  });
+
 export const FDE_ROUTES = [
+  readAiEngineerSettings,
+  setAiEngineerSettings,
+  listMyComplianceReviews,
   startEngagement,
   listEngagements,
   getEngagement,

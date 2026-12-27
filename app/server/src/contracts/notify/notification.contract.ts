@@ -49,6 +49,8 @@ export const NOTIFICATION_KINDS = [
   'developer_budget_yours',
   // C.H.A.O.S D-53: Silo decided links under an answer the recipient let stand for systems connected later; by ontology.
   'standing_answer_used',
+  // ENG-763: a regulatory requirement of what the AI engineer builds waits on the compliance officer; by fde-orchestrator.
+  'compliance_review',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -79,6 +81,7 @@ const source = z.union([
   z.strictObject({ dataSiloStreamBatchId: z.uuid() }),
   z.strictObject({ developerBudgetWarningId: z.uuid() }),
   z.strictObject({ standingNameAnswerId: z.uuid() }),
+  z.strictObject({ fdeEscalationId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({

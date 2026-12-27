@@ -1,12 +1,12 @@
 'use client';
 
-// The AI FDE (spec 49 to 54): an engagement moves the organisation from connected systems to a
-// confirmed ontology, governed Action types and working apps, through ten stages. It proposes;
-// people confirm; its service principals execute and never authorise. Each stage's exit is
-// confirmed by the customer's named engagement owner. Proposals carry their evidence and
-// confidence, and go to people who hold the permission each needs; a session works through a
-// stage's proposals in order. The stop button revokes at once. Budgets, limits, cost, metrics
-// and the hand-over are all here.
+// The AI engineer (spec 49 to 54; ENG-763, 26 Dec 2026: in Apps and tools, called the AI engineer). Someone says what to
+// build or improve; it works through fixed steps, in order, each ending only when its checks are met: Systems ready
+// (stages 0 to 4, the first four passing on their own as Silo checks the systems), Actions, Apps, Checks and detectors,
+// Scenarios (the only one that may be skipped) and Hand-over. Its owner signs off each step; the server enforces the
+// order, the checks and who signs (stages.service.ts). It proposes; people confirm; its service principals execute and
+// never authorise. Its kind follows the deployment and the organisation's settings, never chosen, and it is paid from
+// the organisation's plan within a monthly limit, so starting one asks only a name and what to build or improve.
 
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
@@ -45,14 +45,12 @@ type ProposalStatus = Proposal['status'];
 type Kind = Proposal['kind'];
 type Escalation = Output<'listFdeEscalations'>['escalations'][number];
 type Limits = Summary['rateLimits'];
+type Stage = Engagement['stages'][number];
+type Settings = Output<'readAiEngineerSettings'>;
 
 const STATUS: Record<Summary['status'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
   active: { label: 'Working', tone: 'ok' }, paused: { label: 'Paused', tone: 'warn' }, stopped: { label: 'Stopped', tone: 'danger' },
   handed_over: { label: 'Handed over', tone: 'info' }, closed: { label: 'Closed', tone: 'neutral' },
-};
-const STAGE_STATE: Record<Engagement['stages'][number]['status'], { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
-  pending: { label: 'Not started', tone: 'neutral' }, running: { label: 'Working', tone: 'info' }, awaiting_confirmation: { label: 'Waiting for the owner', tone: 'warn' },
-  passed: { label: 'Passed', tone: 'ok' }, failed: { label: 'Failed', tone: 'danger' }, stopped: { label: 'Stopped', tone: 'neutral' },
 };
 const PROPOSAL_STATE: Record<ProposalStatus, string> = {
   pending: 'Waiting', accepted: 'Accepted', accepted_edited: 'Accepted with changes', rejected: 'Rejected', deferred: 'Deferred', expired: 'Expired', superseded: 'Superseded', withdrawn: 'Withdrawn',
@@ -65,7 +63,7 @@ const KIND: Record<Kind, string> = {
 };
 const CAUSE: Record<Escalation['cause'], string> = {
   unsupported_transport: 'A system it cannot reach', contested_ontology_decision: 'A contested ontology decision', no_eligible_decider: 'Nobody may decide it',
-  regulated_requirement: 'A regulated requirement', repeated_stage_failure: 'A stage keeps failing', physical_actuation: 'Physical actuation',
+  regulated_requirement: 'A regulatory requirement, for the compliance officer', repeated_stage_failure: 'A step keeps failing', physical_actuation: 'Physical actuation',
 };
 const PATH: Record<Escalation['path'], string> = {
   support_ticket: 'Silo support', ontology_owner: 'The ontology owner', engaging_administrator: 'The engaging administrator', compliance_officer: 'The compliance officer',
@@ -77,56 +75,139 @@ const LIMIT: Record<keyof Limits, string> = {
 };
 const BAND: Record<Proposal['confidenceBand'], 'ok' | 'warn' | 'danger'> = { high: 'ok', medium: 'warn', low: 'danger' };
 
-const used = (consumed: string, budget: string) => {
-  const b = Number(budget);
-  return b > 0 ? Math.min(100, Math.round((Number(consumed) / b) * 100)) : 0;
+/** What decided its kind, in words: it is never chosen (ENG-763). */
+const KIND_SAID: Record<Summary['engagementClass'], string> = {
+  standard: 'Standard',
+  enterprise: 'Enterprise: paid from your contract',
+  regulated: 'Regulated: regulatory requirements go to your compliance officer',
+  sovereign: 'Sovereign: this Silo runs where your data must stay, and its AI uses only the models allowed here',
 };
+
+/** Each check a step ends on, in plain words (the stage's exit criteria). */
+const CHECK: Record<string, string> = {
+  connection_ready: 'A system is connected',
+  survey_decided: 'Every system Silo found is in or out of scope',
+  scope_confirmed: 'At least one system is in scope',
+  in_scope_verified: 'Every system in scope is live',
+  ontology_decided: 'The model of each system is settled',
+  resolution_decided: 'Matching records across systems is settled',
+  action_types_decided: 'Every proposed Action is decided',
+  app_published: 'At least one app is published to the people who use it',
+  crons_and_detectors_decided: 'Every proposed check and detector is decided',
+  edges_decided: 'Every proposed dependency is decided',
+  handover_accepted: 'The owner accepts the hand-over',
+};
+
+/**
+ * The steps, in their fixed order, over the ten stages the server runs. Systems ready is stages 0 to 4: the first four
+ * pass on their own as Silo checks the systems; the owner signs off the step at stage 4, and every step after.
+ */
+const STEPS: readonly { title: string; does: string; stages: readonly number[]; checks: readonly string[]; optional?: boolean }[] = [
+  { title: 'Systems ready', does: 'Silo checks every system it will work on is connected, live and modelled, and asks you what it cannot settle.', stages: [0, 1, 2, 3, 4],
+    checks: ['connection_ready', 'survey_decided', 'scope_confirmed', 'in_scope_verified', 'ontology_decided', 'resolution_decided'] },
+  { title: 'Actions', does: 'The changes people may make in your systems, each tried in a sandbox and undone before it is offered.', stages: [5], checks: ['action_types_decided'] },
+  { title: 'Apps', does: 'Apps, object pages and dashboards for the people who do the work.', stages: [6], checks: ['app_published'] },
+  { title: 'Checks and detectors', does: 'Crons that tell people when something needs them, and detectors that find what goes wrong.', stages: [7], checks: ['crons_and_detectors_decided'] },
+  { title: 'Scenarios', does: 'How your systems depend on each other, to test changes before making them. The only step you may skip.', stages: [8], checks: ['edges_decided'], optional: true },
+  { title: 'Hand-over', does: 'Everything it made, with who accepted it, handed to you. It can keep watching your systems afterwards.', stages: [9], checks: ['handover_accepted'] },
+];
+
+const stepOf = (stageNumber: number): number => STEPS.findIndex((s) => s.stages.includes(stageNumber));
+
+/** The latest attempt at each stage. */
+const latestStages = (stages: readonly Stage[]): Map<number, Stage> => {
+  const out = new Map<number, Stage>();
+  for (const s of stages) if ((out.get(s.stageNumber)?.attempt ?? 0) <= s.attempt) out.set(s.stageNumber, s);
+  return out;
+};
+
+type StepState = 'done' | 'skipped' | 'working' | 'waiting' | 'failed' | 'stopped' | 'not_started';
+const STEP_STATE: Record<StepState, { label: string; tone: 'ok' | 'warn' | 'danger' | 'neutral' | 'info' }> = {
+  done: { label: 'Done', tone: 'ok' }, skipped: { label: 'Skipped', tone: 'neutral' }, working: { label: 'In progress', tone: 'info' },
+  waiting: { label: 'Waiting for its owner to sign it off', tone: 'warn' }, failed: { label: 'Stopped on a problem', tone: 'danger' },
+  stopped: { label: 'Stopped', tone: 'neutral' }, not_started: { label: 'Not started', tone: 'neutral' },
+};
+
+function stepState(step: (typeof STEPS)[number], stages: Map<number, Stage>, current: number): StepState {
+  const all = step.stages.map((n) => stages.get(n));
+  if (all.every((s) => s?.status === 'passed')) {
+    return all.some((s) => s!.exitCriteria.some((c) => (c as { skipped?: boolean }).skipped === true)) ? 'skipped' : 'done';
+  }
+  if (!step.stages.includes(current)) return 'not_started';
+  const now = stages.get(current);
+  if (now === undefined) return 'not_started';
+  return now.status === 'awaiting_confirmation' ? 'waiting' : now.status === 'failed' ? 'failed' : now.status === 'stopped' ? 'stopped' : 'working';
+}
+
+/** Where it is, in words: "Step 2 of 6, Actions". */
+const whereItIs = (currentStage: number): string => {
+  const i = stepOf(currentStage);
+  return i < 0 ? '' : `Step ${i + 1} of ${STEPS.length}, ${STEPS[i]!.title}`;
+};
+
+const CRUMBS = [{ label: 'Apps and tools' }, { label: 'AI engineer', href: '/studio/engineer/' }];
+
+const pounds = (amount: string): string => `£${Number(amount).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/** The organisation's monthly limit for its AI engineer, as a line; readable by those who see its work or billing. */
+function MonthLine({ month, settings }: { month: Engagement['month']; settings?: Settings | undefined }) {
+  return (
+    <span>
+      {pounds(month.spent)} of {pounds(month.limit)} this month{month.reached ? ', used up' : ''}
+      {settings?.mayChangeLimit === true ? <> · <Link href="/settings/tokens/">Change the limit</Link></> : null}
+    </span>
+  );
+}
 
 // ----------------------------------------------------------------------------- start
 
 function StartDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const say = useToast();
+  const people = useDirectory();
   const [, set] = useParams();
   const scopes = useQuery('listMyPermittedScopes', { query: { permission: 'fde.engage' } });
-  const start = useMutation('startEngagement', { invalidates: ['listEngagements'] });
+  const settings = useQuery('readAiEngineerSettings', {});
+  const start = useMutation('startEngagement', { invalidates: ['listEngagements', 'readAiEngineerSettings'] });
   const [name, setName] = useState('');
   const [goals, setGoals] = useState('');
-  const [klass, setKlass] = useState<NonNullable<Input<'startEngagement'>['body']['engagementClass']>>('standard');
-  const [tokens, setTokens] = useState('2000000');
-  const [cost, setCost] = useState('500.00');
   const [scopeId, setScopeId] = useState('');
+  const s = settings.data;
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    const r = await start.run({ body: { name: name.trim(), goals: goals.trim(), engagementClass: klass, tokenBudget: Number(tokens), providerCostBudget: cost.trim(), ...(scopeId !== '' ? { scopeId } : {}) } });
+    const r = await start.run({ body: { name: name.trim(), goals: goals.trim(), ...(scopeId !== '' ? { scopeId } : {}) } });
     if (r.ok) {
-      say('Engagement started: list the systems it should onboard');
-      set({ new: undefined, engagement: r.data.id, tab: 'systems' }, { push: true });
+      say('Started: it checks your systems first, then asks you anything it cannot settle');
+      set({ new: undefined, engagement: r.data.id, tab: 'overview' }, { push: true });
     }
   };
   return (
-    <Dialog open={open} onClose={onClose} title="Start an AI FDE engagement" size="lg" busy={start.pending}
-      description="It proposes; your people confirm every change. It stops the moment anyone with the stop permission says so, and never spends past its budget.">
+    <Dialog open={open} onClose={onClose} title="Give the AI engineer something to build or improve" size="lg" busy={start.pending}
+      description="It proposes; your people accept each piece. Nothing changes in your systems until someone does, and anyone allowed can stop it at once.">
       <form onSubmit={submit} className={styles.form}>
-        <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus error={fieldError(start.error, 'name')} />
-        <TextArea label="What it is for" required rows={4} value={goals} onChange={(e) => setGoals(e.target.value)}
-          hint="In your words: the systems, the decisions people make, what good looks like. Read as vocabulary, never as data." error={fieldError(start.error, 'goals')} />
-        <RadioGroup name="class" label="Kind of engagement" value={klass} onChange={setKlass} options={[
-          { value: 'standard', label: 'Standard' }, { value: 'enterprise', label: 'Enterprise' },
-          { value: 'regulated', label: 'Regulated', hint: 'Regulated requirements are escalated to your compliance officer.' },
-          { value: 'sovereign', label: 'Sovereign', hint: 'Models run only where your residency allows.' },
-        ]} />
-        <div className={styles.split}>
-          <TextField label="Token budget" type="number" min={1} required value={tokens} onChange={(e) => setTokens(e.target.value)} error={fieldError(start.error, 'tokenBudget')} />
-          <TextField label="Model cost budget (£)" required value={cost} onChange={(e) => setCost(e.target.value)} inputMode="decimal" error={fieldError(start.error, 'providerCostBudget')} />
-        </div>
+        <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus
+          placeholder="For example: Late orders" error={fieldError(start.error, 'name')} />
+        <TextArea label="What should it build or improve?" required rows={5} value={goals} onChange={(e) => setGoals(e.target.value)}
+          hint="In your own words: what people do now, what goes wrong, and what good looks like. It reads your words and your systems' names, never your records."
+          error={fieldError(start.error, 'goals')} />
         {(scopes.data?.scopes.length ?? 0) > 1 ? (
-          <SelectField label="Confined to (optional)" value={scopeId} onChange={(e) => setScopeId(e.target.value)} placeholder="The whole organisation"
-            options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
+          <SelectField label="Only for this team (optional)" value={scopeId} onChange={(e) => setScopeId(e.target.value)} placeholder="The whole organisation"
+            options={(scopes.data?.scopes ?? []).map((x) => ({ value: x.id, label: x.name }))} />
         ) : null}
-        {start.error !== undefined && ['name', 'goals', 'tokenBudget', 'providerCostBudget'].every((f) => fieldError(start.error, f) === undefined) ? <ErrorMessage error={start.error} /> : null}
+        <ul className={styles.plainList}>
+          <li>You own it: you sign off each step, and can hand that to someone else.</li>
+          {s !== undefined ? <li>{KIND_SAID[s.kind]}{s.kind === 'regulated' && s.complianceOfficerMembershipId !== null ? ` (${people.nameOf(s.complianceOfficerMembershipId)})` : ''}.</li> : null}
+          {s !== undefined ? <li>Paid from your organisation's plan, within the AI engineer's monthly limit: <MonthLine month={s.month} settings={s} />.</li> : null}
+        </ul>
+        {s?.month.reached === true ? (
+          <Banner tone="warn" title="This month's limit is used">
+            It starts again on the 1st.{s.mayChangeLimit ? ' You can raise it under Settings › Tokens and allowances.' : ' Ask an administrator to raise it under Settings › Tokens and allowances.'}
+          </Banner>
+        ) : null}
+        {start.error !== undefined && ['name', 'goals'].every((f) => fieldError(start.error, f) === undefined) ? <ErrorMessage error={start.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={start.pending}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={start.pending} blocked={start.blocked} disabled={name.trim() === '' || goals.trim() === ''}>Start</Button>
+          <Button type="submit" variant="primary" pending={start.pending} blocked={start.blocked}
+            disabled={name.trim() === '' || goals.trim() === '' || s?.month.reached === true}>Start</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -135,33 +216,28 @@ function StartDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
 
 // ----------------------------------------------------------------------------- overview
 
-function LimitsDialog({ engagement, open, onClose }: { engagement: Engagement; open: boolean; onClose: () => void }) {
+/** How fast it works: its rate limits. A deployment engineer may only lower them. */
+function PaceDialog({ engagement, open, onClose }: { engagement: Engagement; open: boolean; onClose: () => void }) {
   const say = useToast();
   const set = useMutation('setEngagementLimits', { invalidates: ['listEngagements'] });
-  const [tokens, setTokens] = useState(engagement.tokenBudget);
-  const [cost, setCost] = useState(engagement.providerCostBudget);
   const [limits, setLimits] = useState<Record<keyof Limits, string>>(() => Object.fromEntries(Object.entries(engagement.rateLimits).map(([k, v]) => [k, String(v)])) as Record<keyof Limits, string>);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const r = await set.run({ params: { engagementId: engagement.id }, body: {
-      tokenBudget: Number(tokens), providerCostBudget: cost.trim(), rateLimits: Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, Number(v)])) as Limits,
+      rateLimits: Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, Number(v)])) as Limits,
     } });
     if (r.ok) {
-      say('Limits saved: every AI worker keeps within them from its next step');
+      say('Saved: it keeps within these from its next step');
       onClose();
     }
   };
   return (
-    <Dialog open={open} onClose={onClose} title="Budget and limits" size="md" busy={set.pending}
-      description="A deployment engineer may only lower these; the engagement's administrator may set any.">
+    <Dialog open={open} onClose={onClose} title="How fast it works" size="md" busy={set.pending}
+      description="Its spending is held by the organisation's monthly limit (Settings › Tokens and allowances). These set its pace. A deployment engineer may only lower them.">
       <form onSubmit={submit} className={styles.form}>
         <div className={styles.split}>
-          <TextField label="Token budget" type="number" min={1} value={tokens} onChange={(e) => setTokens(e.target.value)} hint={`${formatNumber(Number(engagement.tokensConsumed))} used`} />
-          <TextField label="Model cost budget (£)" value={cost} onChange={(e) => setCost(e.target.value)} hint={`£${engagement.providerCostConsumed} used`} />
-        </div>
-        <div className={styles.split}>
           {(Object.keys(LIMIT) as (keyof Limits)[]).map((k) => (
-            <TextField key={k} label={LIMIT[k]} type="number" min={0} value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} />
+            <TextField key={k} label={LIMIT[k]} type="number" min={1} value={limits[k]} onChange={(e) => setLimits({ ...limits, [k]: e.target.value })} />
           ))}
         </div>
         {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
@@ -187,13 +263,13 @@ function PeopleDialog({ engagement, open, onClose }: { engagement: Engagement; o
   return (
     <Dialog open={open} onClose={onClose} title="Who is responsible" size="md" busy={owner.pending || assign.pending || remove.pending}>
       <div className={styles.form}>
-        <SelectField label="Engagement owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} options={members}
-          hint="Alone confirms each stage's exit. Never the supervising engineer." />
+        <SelectField label="Owner" value={ownerId} onChange={(e) => setOwnerId(e.target.value)} options={members}
+          hint="Signs off each step. Never the supervising engineer." />
         <FormActions>
           <Button pending={owner.pending} blocked={owner.blocked} disabled={ownerId === engagement.ownerMembershipId} onClick={async () => {
             const r = await owner.run({ params: { engagementId: engagement.id }, body: { membershipId: ownerId } });
-            if (r.ok) say(`${people.nameOf(ownerId)} owns the engagement`);
-          }}>Name the owner</Button>
+            if (r.ok) say(`${people.nameOf(ownerId)} owns it now, and signs off its steps`);
+          }}>Make them the owner</Button>
         </FormActions>
         <SelectField label="Supervising deployment engineer" value={engineerId} onChange={(e) => setEngineerId(e.target.value)} options={members} placeholder="None"
           hint="Facilitates sessions, raises and resolves escalations, decides technical proposals and may lower limits." />
@@ -216,65 +292,86 @@ function PeopleDialog({ engagement, open, onClose }: { engagement: Engagement; o
   );
 }
 
-function Overview({ engagement }: { engagement: Engagement }) {
+function Overview({ engagement, onPeople }: { engagement: Engagement; onPeople: () => void }) {
   const say = useToast();
   const people = useDirectory();
   const workspace = useWorkspace();
+  const permits = usePermits();
+  const settings = useQuery('readAiEngineerSettings', {});
   const confirm = useMutation('confirmStageExit', { invalidates: ['listEngagements'] });
   const owner = engagement.ownerMembershipId === workspace.session.membershipId;
-  const waiting = engagement.stages.filter((s) => s.status === 'awaiting_confirmation');
+  const ownerName = people.nameOf(engagement.ownerMembershipId);
+  const stages = latestStages(engagement.stages);
+  const notOwner = owner ? undefined : `Only ${ownerName}, its owner, signs off a step`;
+  const signOff = async (stageNumber: number, skip: boolean) => {
+    const r = await confirm.run({ params: { engagementId: engagement.id, stageNumber }, body: skip ? { skip: true } : {} });
+    if (r.ok) say(skip ? 'Scenarios skipped: it goes on to the hand-over' : 'Signed off: it goes on to the next step');
+  };
   return (
     <div className={styles.stack} data-grow-host="">
       {engagement.status === 'stopped' ? <Banner tone="danger" title="Stopped">{engagement.stopReason ?? 'Every AI worker was stopped.'} <Time value={engagement.stoppedAt} /></Banner> : null}
-      {engagement.openEscalations > 0 ? <Banner tone="warn" title={plural(engagement.openEscalations, 'escalation')} >Open: see Escalations.</Banner> : null}
+      {engagement.status === 'paused' && engagement.month.reached ? (
+        <Banner tone="warn" title="Paused: this month's limit is used">
+          The AI engineer has used {pounds(engagement.month.spent)} of its {pounds(engagement.month.limit)} monthly limit. It starts again on the 1st;
+          {settings.data?.mayChangeLimit === true ? <> you can <Link href="/settings/tokens/">raise the limit</Link> and resume it now.</> : ' an administrator can raise the limit under Settings › Tokens and allowances.'}
+        </Banner>
+      ) : engagement.status === 'paused' ? <Banner tone="warn" title="Paused">No new task starts until it is resumed.</Banner> : null}
+      {engagement.openEscalations > 0 ? <Banner tone="warn" title={plural(engagement.openEscalations, 'escalation')}>Open: see Escalations.</Banner> : null}
       <Properties columns={3} items={[
-        ['Stage', `${engagement.currentStage} of 9`],
-        ['Owner', people.nameOf(engagement.ownerMembershipId)],
-        ['Engineer', engagement.supervisingEngineerMembershipId === null ? 'None' : people.nameOf(engagement.supervisingEngineerMembershipId)],
-        ['Tokens', `${formatNumber(Number(engagement.tokensConsumed))} of ${formatNumber(Number(engagement.tokenBudget))} (${used(engagement.tokensConsumed, engagement.tokenBudget)}%)`],
-        ['Model cost', `£${engagement.providerCostConsumed} of £${engagement.providerCostBudget}`],
+        ['Owner', <span key="o" className={styles.row}>{ownerName}{permits('nameFdeEngagementOwner') === undefined && (engagement.status === 'active' || engagement.status === 'paused')
+          ? <Button size="sm" variant="ghost" onClick={onPeople}>Hand it to someone else</Button> : null}</span>],
+        ['Where it is', engagement.status === 'handed_over' ? 'Handed over' : whereItIs(engagement.currentStage)],
         ['Started', <Time key="s" value={engagement.startedAt} />],
-        ['Kind', engagement.engagementClass],
-        ['Agent installed', engagement.agentInstalledAt === null ? 'Not yet' : <Time key="a" value={engagement.agentInstalledAt} />],
-        ['Proposals waiting', String(engagement.proposals.pending ?? 0)],
+        ['Kind', KIND_SAID[engagement.engagementClass]],
+        ['This month', <MonthLine key="m" month={engagement.month} settings={settings.data} />],
+        ['Waiting for a decision', plural(engagement.proposals.pending ?? 0, 'proposal')],
       ]} />
-      <Panel><p className={styles.muted}>{engagement.goals}</p></Panel>
-      <Section title="Stages" description="Each stage ends only when the engagement owner confirms its criteria are met.">
-        <ol className={styles.stack} data-grow-host="">
-          {engagement.stages.map((s) => (
-            <li key={s.id}>
-              <Panel>
-                <div className={styles.next}>
-                  <div>
-                    <h3 className={styles.subheading}>{s.stageNumber}. {s.name}{s.attempt > 1 ? <span className={styles.muted}> (attempt {s.attempt})</span> : null}</h3>
-                    <Status tone={STAGE_STATE[s.status].tone}>{STAGE_STATE[s.status].label}</Status>
+      <Panel>
+        <h3 className={styles.subheading}>What it is to build or improve</h3>
+        <p className={styles.muted}>{engagement.goals}</p>
+      </Panel>
+      <Section title="Steps" description={`It works through these in order, and cannot skip one. Each ends only when its checks are met, then ${ownerName} signs it off. The first step's checks pass on their own as Silo checks your systems.`}>
+        <ol className={styles.steps} aria-label="Steps, in order">
+          {STEPS.map((step, i) => {
+            const state = stepState(step, stages, engagement.currentStage);
+            const last = stages.get(step.stages[step.stages.length - 1]!);
+            const current = step.stages.includes(engagement.currentStage) ? stages.get(engagement.currentStage) : undefined;
+            const met = new Map(step.stages.flatMap((n) => stages.get(n)?.exitCriteria ?? []).map((c) => [c.criterion, c.met]));
+            const live = engagement.status === 'active';
+            return (
+              <li key={step.title}>
+                <Panel>
+                  <div className={styles.next}>
+                    <div>
+                      <h3 className={styles.subheading}>{i + 1}. {step.title}{step.optional === true ? <span className={styles.muted}> (optional)</span> : null}</h3>
+                      <p className={styles.muted}>{step.does}</p>
+                      <Status tone={STEP_STATE[state].tone}>{STEP_STATE[state].label}</Status>
+                      {current !== undefined && current.attempt > 1 ? <span className={styles.muted}> Attempt {current.attempt}</span> : null}
+                    </div>
+                    {live && state === 'waiting' && current !== undefined ? (
+                      <span className={styles.row}>
+                        {step.optional === true ? <Button variant="ghost" blocked={confirm.blocked ?? notOwner} onClick={() => void signOff(current.stageNumber, true)}>Skip it</Button> : null}
+                        <Button variant="primary" pending={confirm.pending} blocked={confirm.blocked ?? notOwner} onClick={() => void signOff(current.stageNumber, false)}>Sign it off</Button>
+                      </span>
+                    ) : live && step.optional === true && state === 'working' && current !== undefined ? (
+                      <Button variant="ghost" blocked={confirm.blocked ?? notOwner} onClick={() => void signOff(current.stageNumber, true)}>Skip it</Button>
+                    ) : null}
                   </div>
-                  {s.status === 'awaiting_confirmation' ? (
-                    <span className={styles.row}>
-                      {s.stageNumber === 8 ? <Button variant="ghost" blocked={confirm.blocked ?? (owner ? undefined : 'Only the engagement owner confirms a stage')}
-                        onClick={async () => {
-                          const r = await confirm.run({ params: { engagementId: engagement.id, stageNumber: 8 }, body: { skip: true } });
-                          if (r.ok) say('Stage 8 skipped');
-                        }}>Skip it</Button> : null}
-                      <Button variant="primary" pending={confirm.pending} blocked={confirm.blocked ?? (owner ? undefined : 'Only the engagement owner confirms a stage')}
-                        onClick={async () => {
-                          const r = await confirm.run({ params: { engagementId: engagement.id, stageNumber: s.stageNumber }, body: {} });
-                          if (r.ok) say(`Stage ${s.stageNumber} confirmed`);
-                        }}>Confirm its exit</Button>
-                    </span>
-                  ) : null}
-                </div>
-                {s.exitCriteria.length > 0 ? (
                   <ul className={styles.plainList}>
-                    {s.exitCriteria.map((c, i) => <li key={i}><Status tone={c.met === true ? 'ok' : c.met === false ? 'danger' : 'neutral'}>{c.criterion}</Status></li>)}
+                    {step.checks.map((c) => {
+                      const m = met.get(c);
+                      // Met, not yet, being checked (its step has begun), or not reached.
+                      return <li key={c}><Status tone={m === true ? 'ok' : m === false ? 'warn' : 'neutral'}>{CHECK[c] ?? c}{m === true ? '' : m === false ? ': not yet' : m === null ? ': being checked' : ''}</Status></li>;
+                    })}
                   </ul>
-                ) : null}
-              </Panel>
-            </li>
-          ))}
+                  {state === 'done' && last?.exitConfirmedBy != null ? <p className={styles.muted}>Signed off by {people.nameOf(last.exitConfirmedBy)}, <Time value={last.exitedAt} /></p> : null}
+                  {state === 'failed' && current?.failureDetail != null ? <p className={styles.muted}>It stopped here; Silo support is told when a step keeps failing. Try it again from Systems and tasks once the cause is fixed.</p> : null}
+                </Panel>
+              </li>
+            );
+          })}
         </ol>
         {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
-        {waiting.length > 0 && !owner ? <p className={styles.muted}>{people.nameOf(engagement.ownerMembershipId)} confirms it.</p> : null}
       </Section>
       <Section title="Its AI workers" description="One per role, each with only the tools that role needs. They do the work; only your people approve it.">
         <DataTable label="AI workers" rows={engagement.principals} rowKey={(p) => p.id} dense columns={[
@@ -376,7 +473,7 @@ function Systems({ engagement }: { engagement: Engagement }) {
         <QueryView query={tasks} what="Tasks" isEmpty={(d) => d.tasks.length === 0} empty={<EmptyNote>No task yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="Tasks" rows={d.tasks} rowKey={(t) => t.id} dense columns={[
-              { id: 'kind', header: 'Task', primary: true, cell: (t) => <span className={styles.stackTight}>{t.kind.replaceAll('_', ' ')}<span className={styles.muted}>Stage {t.stageNumber}, {t.role}</span></span> },
+              { id: 'kind', header: 'Task', primary: true, cell: (t) => <span className={styles.stackTight}>{t.kind.replaceAll('_', ' ')}<span className={styles.muted}>{STEPS[stepOf(t.stageNumber)]?.title}, {t.role}</span></span> },
               { id: 'state', header: 'State', width: 'md', cell: (t) => <Status tone={t.status === 'succeeded' ? 'ok' : t.status === 'failed' ? 'danger' : t.status === 'running' ? 'info' : 'neutral'}>
                 {t.status}{t.errorSemantic !== null ? `: ${t.errorSemantic.replaceAll('_', ' ')}` : ''}</Status> },
               { id: 'tries', header: 'Attempts', width: 'xs', align: 'end', cell: (t) => `${t.attempts}/${t.maxAttempts}` },
@@ -423,7 +520,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
     return r;
   };
   return (
-    <Dialog open onClose={onClose} drawer title={`${KIND[p.kind]}, stage ${p.stageNumber}`} busy={decide.pending}
+    <Dialog open onClose={onClose} drawer title={`${KIND[p.kind]}, ${STEPS[stepOf(p.stageNumber)]?.title ?? ''}`} busy={decide.pending}
       description={<span className={styles.row}><Badge tone={BAND[p.confidenceBand]}>{p.confidenceBand} confidence ({Math.round(Number(p.confidence) * 100)}%)</Badge><span>{PROPOSAL_STATE[p.status]}</span></span>}>
       <div className={styles.stack} data-grow-host="">
         <Properties columns={1} items={[
@@ -522,10 +619,10 @@ function Proposals({ engagement }: { engagement: Engagement }) {
       <QueryView query={list} what="Proposals" isEmpty={(d) => d.proposals.length === 0} empty={<EmptyState icon="success" title="Nothing here">No proposal matches.</EmptyState>}>
         {(d) => (
           <DataTable label="Proposals" rows={d.proposals} rowKey={(p) => p.id} selection={status === 'pending' ? { selected, onChange: setSelected } : undefined}
-            rowHref={(p) => hrefWith('/connect/fde/', { engagement: engagement.id, tab: 'proposals', proposal: p.id, status: params.get('status'), kind: kind || undefined })} columns={[
+            rowHref={(p) => hrefWith('/studio/engineer/', { engagement: engagement.id, tab: 'proposals', proposal: p.id, status: params.get('status'), kind: kind || undefined })} columns={[
               { id: 'kind', header: 'Proposal', primary: true, cell: (p: Proposal) => <span className={styles.stackTight}>{KIND[p.kind]}<span className={styles.muted}>
                 {String(p.payload['apiName'] ?? p.payload['name'] ?? p.payload['displayName'] ?? '')}</span></span> },
-              { id: 'stage', header: 'Stage', width: 'xs', align: 'end', cell: (p) => String(p.stageNumber) },
+              { id: 'stage', header: 'Step', width: 'sm', cell: (p) => STEPS[stepOf(p.stageNumber)]?.title ?? '' },
               { id: 'band', header: 'Confidence', width: 'sm', sortValue: (p) => Number(p.confidence), cell: (p) => <Badge tone={BAND[p.confidenceBand]}>{p.confidenceBand}</Badge> },
               { id: 'needs', header: 'Needs', width: 'md', cell: (p) => <span className={styles.mono}>{p.requiredPermission}</span> },
               { id: 'assigned', header: 'Assigned', width: 'md', cell: (p) => (p.assignedMembershipId === null ? '—' : people.nameOf(p.assignedMembershipId)) },
@@ -548,14 +645,14 @@ function Sessions({ engagement }: { engagement: Engagement }) {
   const [mode, setMode] = useState<'queue' | 'workshop'>('workshop');
   const [participants, setParticipants] = useState<Set<string>>(new Set());
   return (
-    <Section title="Confirmation sessions" description="Work through a stage's waiting proposals in order: object types before links, links before resolution, each group by confidence."
+    <Section title="Confirmation sessions" description="Work through the current step's waiting proposals in order: object types before links, links before resolution, each group by confidence."
       actions={<Button icon="play" blocked={start.blocked} onClick={() => setStarting(true)}>Start a session</Button>}>
       <QueryView query={list} what="Sessions" isEmpty={(d) => d.sessions.length === 0} empty={<EmptyNote>No session yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Sessions" rows={d.sessions} rowKey={(s) => s.id} columns={[
             { id: 'started', header: 'Started', primary: true, cell: (s) => (s.startedAt === null ? 'Scheduled' : <Time value={s.startedAt} exact />) },
             { id: 'mode', header: 'Kind', width: 'sm', cell: (s) => (s.mode === 'workshop' ? `Workshop, led by ${people.nameOf(s.facilitatorMembershipId)}` : 'Queue') },
-            { id: 'stage', header: 'Stage', width: 'xs', align: 'end', cell: (s) => String(s.stageNumber) },
+            { id: 'stage', header: 'Step', width: 'sm', cell: (s) => STEPS[stepOf(s.stageNumber)]?.title ?? '' },
             { id: 'agenda', header: 'Agenda', cell: (s) => <span className={styles.muted}>{plural(s.agenda.length, 'group')}, {plural(s.counts.presented, 'proposal')}</span> },
             { id: 'done', header: 'Decided', cell: (s) => `${s.counts.accepted} accepted, ${s.counts.edited} edited, ${s.counts.rejected} rejected, ${s.counts.deferred} deferred` },
             { id: 'end', header: <span className="visually-hidden">End</span>, width: 'sm', align: 'end', cell: (s) => (s.endedAt !== null ? <Badge>Ended</Badge>
@@ -618,11 +715,16 @@ function Escalations({ engagement }: { engagement: Engagement }) {
       <QueryView query={list} what="Escalations" isEmpty={(d) => d.escalations.length === 0} empty={<EmptyNote>None.</EmptyNote>}>
         {(d) => (
           <DataTable label="Escalations" rows={d.escalations} rowKey={(x) => x.id} columns={[
-            { id: 'cause', header: 'Cause', primary: true, cell: (x) => CAUSE[x.cause] },
+            { id: 'cause', header: 'Cause', primary: true, cell: (x) => (x.useCaseId !== null
+              ? <span className={styles.stackTight}>{CAUSE[x.cause]}<Link href={hrefWith('/studio/engineer/', { engagement: engagement.id, tab: 'usecases', useCase: x.useCaseId }) as never} className={styles.muted}>Open its use case</Link></span>
+              : CAUSE[x.cause]) },
             { id: 'path', header: 'To', width: 'md', cell: (x) => `${PATH[x.path]}${x.ticketRef !== null ? ` (${x.ticketRef})` : ''}` },
             { id: 'by', header: 'Raised', width: 'md', cell: (x) => <span>{x.raisedByMembershipId === null ? 'By the engagement' : people.nameOf(x.raisedByMembershipId)}, <Time value={x.createdAt} /></span> },
             { id: 'state', header: 'State', width: 'md', cell: (x) => (x.status === 'open' ? <Badge tone="warn">Open</Badge> : <span className={styles.stackTight}><Badge>Resolved</Badge><span className={styles.muted}>{x.resolutionNote}</span></span>) },
-            { id: 'act', header: <span className="visually-hidden">Resolve</span>, width: 'sm', align: 'end', cell: (x) => (x.status === 'open' ? <Button size="sm" blocked={resolve.blocked} onClick={() => setResolving(x)}>Resolve</Button> : null) },
+            { id: 'act', header: <span className="visually-hidden">Resolve</span>, width: 'sm', align: 'end', cell: (x) => (x.status !== 'open' ? null
+              // ENG-763: closed by the compliance officer's decision on the requirement.
+              : x.cause === 'regulated_requirement' ? <span className={styles.muted}>The compliance officer decides it</span>
+                : <Button size="sm" blocked={resolve.blocked} onClick={() => setResolving(x)}>Resolve</Button>) },
           ]} />
         )}
       </QueryView>
@@ -635,7 +737,7 @@ function Escalations({ engagement }: { engagement: Engagement }) {
             say('Escalated');
           }
         }}>
-          <SelectField label="Cause" value={cause} onChange={(e) => setCause(e.target.value as Escalation['cause'])} options={(Object.keys(CAUSE) as Escalation['cause'][]).map((c) => ({ value: c, label: CAUSE[c] }))} />
+          <SelectField label="Cause" value={cause} onChange={(e) => setCause(e.target.value as Escalation['cause'])} options={(Object.keys(CAUSE) as Escalation['cause'][]).filter((c) => c !== 'regulated_requirement').map((c) => ({ value: c, label: CAUSE[c] }))} />
           <SelectField label="To" value={path} onChange={(e) => setPath(e.target.value as Escalation['path'])} options={(Object.keys(PATH) as Escalation['path'][]).map((p) => ({ value: p, label: PATH[p] }))} />
           {path === 'support_ticket' ? <TextField label="Support reference" value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="SUP-…" /> : null}
           {raise.error !== undefined ? <ErrorMessage error={raise.error} /> : null}
@@ -712,8 +814,6 @@ function Handover({ engagement }: { engagement: Engagement }) {
   const read = useQuery('getHandover', { params: { engagementId: engagement.id } });
   const accept = useMutation('acceptHandover', { invalidates: ['listEngagements'] });
   const [keep, setKeep] = useState(true);
-  const [tokens, setTokens] = useState('200000');
-  const [cost, setCost] = useState('50.00');
   return (
     <Section title="Hand-over" description="Every artefact with the person who confirmed it, what was deferred and rejected, open escalations, and systems left out.">
       <QueryView query={read} what="The hand-over">
@@ -722,7 +822,7 @@ function Handover({ engagement }: { engagement: Engagement }) {
             <Properties columns={3} items={[
               ['Made', plural(h.artefacts.length, 'artefact')], ['Deferred', String(h.deferred.length)], ['Rejected', String(h.rejected.length)],
               ['Open escalations', String(h.openEscalations.length)], ['Systems left out', h.excludedSystems.length === 0 ? 'None' : h.excludedSystems.join(', ')],
-              ['Spent', `${formatNumber(Number(h.tokensConsumed))} tokens, £${h.providerCostConsumed}`],
+              ['Charged', `${plural(Number(h.tokensConsumed), 'token')}`],
             ]} />
             <DataTable label="Artefacts" rows={h.artefacts} rowKey={(a) => a.proposalId} dense columns={[
               { id: 'kind', header: 'Artefact', primary: true, cell: (a) => KIND[a.kind] },
@@ -734,17 +834,11 @@ function Handover({ engagement }: { engagement: Engagement }) {
               <Panel>
                 <form className={styles.form} onSubmit={async (event) => {
                   event.preventDefault();
-                  const r = await accept.run({ params: { engagementId: engagement.id }, body: keep ? { keepReliability: true, reliabilityTokenBudget: Number(tokens), reliabilityProviderCostBudget: cost.trim() } : { keepReliability: false } });
-                  if (r.ok) say(r.data.successorEngagementId !== null ? 'Handed over: Reliability carries on under its own budget' : 'Handed over');
+                  const r = await accept.run({ params: { engagementId: engagement.id }, body: { keepReliability: keep } });
+                  if (r.ok) say(r.data.successorEngagementId !== null ? 'Handed over: it keeps watching your systems' : 'Handed over');
                 }}>
-                  <Checkbox label="Keep Reliability watching the systems" checked={keep} onChange={() => setKeep(!keep)}
-                    hint="Every other AI worker stops; the Reliability worker carries on in a new engagement with its own budget." />
-                  {keep ? (
-                    <div className={styles.split}>
-                      <TextField label="Its token budget" type="number" min={1} value={tokens} onChange={(e) => setTokens(e.target.value)} />
-                      <TextField label="Its model cost budget (£)" value={cost} onChange={(e) => setCost(e.target.value)} />
-                    </div>
-                  ) : null}
+                  <Checkbox label="Keep watching the systems" checked={keep} onChange={() => setKeep(!keep)}
+                    hint="Every other AI worker stops. One keeps watching your systems and proposes repairs when they change, within the organisation's monthly limit." />
                   {accept.error !== undefined ? <ErrorMessage error={accept.error} /> : null}
                   <FormActions><Button type="submit" variant="primary" pending={accept.pending} blocked={accept.blocked}>Accept the hand-over</Button></FormActions>
                 </form>
@@ -774,7 +868,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
   const [limits, setLimits] = useState(false);
   const [people, setPeople] = useState(false);
   const e = read.data;
-  usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: e?.name ?? 'An AI FDE engagement' });
+  usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: e?.name ?? 'Work for the AI engineer' });
   const tabs: readonly TabDef<TabId>[] = [
     { id: 'overview', label: 'Overview' }, { id: 'usecases', label: 'Use cases' }, { id: 'systems', label: 'Systems and tasks' },
     { id: 'proposals', label: 'Proposals', count: e?.proposals.pending !== undefined && e.proposals.pending > 0 ? e.proposals.pending : undefined },
@@ -783,15 +877,16 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
   ];
   const [tab, setTab] = useTab(tabs);
   if (e === undefined) {
-    return <Page title="AI FDE engagement" crumbs={[{ label: 'Connections' }, { label: 'AI FDE', href: '/connect/fde/' }]}>
-      {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading the engagement" />}
+    return <Page title="AI engineer" crumbs={CRUMBS}>
+      {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : <Loading label="Reading its work" />}
     </Page>;
   }
   const live = e.status === 'active' || e.status === 'paused';
   const error = pause.error ?? resume.error;
   return (
-    <Page title={e.name} crumbs={[{ label: 'Connections' }, { label: 'AI FDE', href: '/connect/fde/' }]}
-      meta={<span className={styles.row}><Badge tone={STATUS[e.status].tone}>{STATUS[e.status].label}</Badge><span>Stage {e.currentStage}</span></span>}
+    <Page title={e.name} crumbs={CRUMBS}
+      meta={<span className={styles.row}><Badge tone={STATUS[e.status].tone}>{STATUS[e.status].label}</Badge>
+        <span>{e.status === 'handed_over' ? 'Handed over' : whereItIs(e.currentStage)}</span></span>}
       actions={live ? (
         <>
           {e.status === 'active'
@@ -804,18 +899,18 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
               if (r.ok) say('Resumed');
             }}>Resume</Button>}
           <Button variant="danger" icon="stop" blocked={stop.blocked} onClick={() => setStopping(true)}>Stop</Button>
-          <Menu label="More for this engagement" items={[
-            { label: 'Budget and limits', icon: 'filter', onSelect: () => setLimits(true), blocked: permits('setEngagementLimits') },
+          <Menu label="More for this work" items={[
             { label: 'Owner and engineer', icon: 'people', onSelect: () => setPeople(true), blocked: permits('nameFdeEngagementOwner') },
+            { label: 'How fast it works', icon: 'filter', onSelect: () => setLimits(true), blocked: permits('setEngagementLimits') },
             { separator: true },
             { label: 'Close it…', icon: 'close', onSelect: () => setClosing(true), blocked: permits('closeEngagement') },
-          ]} renderTrigger={(p) => <IconButton {...p} label="More for this engagement" icon="more" />} />
+          ]} renderTrigger={(p) => <IconButton {...p} label="More for this work" icon="more" />} />
         </>
       ) : undefined}>
       {error !== undefined ? <ErrorMessage error={error} /> : null}
       <Tabs label="Engagement" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
-        {tab === 'overview' ? <Overview engagement={e} /> : null}
+        {tab === 'overview' ? <Overview engagement={e} onPeople={() => setPeople(true)} /> : null}
         {tab === 'usecases' ? <UseCases engagementId={e.id} onProposals={() => setTab('proposals')} /> : null}
         {tab === 'systems' ? <Systems engagement={e} /> : null}
         {tab === 'proposals' ? <Proposals engagement={e} /> : null}
@@ -824,7 +919,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
         {tab === 'results' ? <Results engagement={e} /> : null}
         {tab === 'handover' ? <Handover engagement={e} /> : null}
       </TabPanel>
-      {limits ? <LimitsDialog engagement={e} open onClose={() => setLimits(false)} /> : null}
+      {limits ? <PaceDialog engagement={e} open onClose={() => setLimits(false)} /> : null}
       {people ? <PeopleDialog engagement={e} open onClose={() => setPeople(false)} /> : null}
       <ConfirmDialog open={stopping} onClose={() => setStopping(false)} title={`Stop ${e.name}?`} confirmLabel="Stop it now" tone="danger" typeToConfirm="stop"
         onConfirm={async () => {
@@ -840,9 +935,27 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
           if (r.ok) say('Closed');
           return r;
         }}>
-        <p>It ends without a hand-over: its AI workers stop and nothing further is proposed. To keep Reliability watching, accept the hand-over instead.</p>
+        <p>It ends without a hand-over: its AI workers stop and nothing further is proposed. To keep it watching your systems, accept the hand-over instead.</p>
       </ConfirmDialog>
     </Page>
+  );
+}
+
+/** ENG-763: the regulatory requirements waiting on the reader as compliance officer; nothing for anyone else. */
+function MyReviews() {
+  const mine = useQuery('listMyComplianceReviews', {});
+  const reviews = mine.data?.reviews ?? [];
+  if (reviews.length === 0) return null;
+  return (
+    <Section title={`Waiting for you as compliance officer (${reviews.length})`}
+      description="Regulatory requirements of what the AI engineer builds. Nothing is built for one until you confirm, change or withdraw it.">
+      <DataTable label="Regulatory requirements waiting for you" rows={reviews} rowKey={(x) => x.escalationId}
+        rowHref={(x) => hrefWith('/studio/engineer/', { engagement: x.engagementId, tab: 'usecases', useCase: x.useCaseId })} columns={[
+          { id: 'req', header: 'Requirement', primary: true, cell: (x) => <span className={styles.stackTight}><span>{x.ref}: {x.statement}</span><span className={styles.muted}>{x.useCase}</span></span> },
+          { id: 'work', header: 'For', width: 'md', cell: (x) => x.engagementName },
+          { id: 'at', header: 'Sent', width: 'sm', cell: (x) => <Time value={x.createdAt} /> },
+        ]} />
+    </Section>
   );
 }
 
@@ -850,24 +963,26 @@ function EngagementList() {
   const [params, set] = useParams();
   const people = useDirectory();
   const list = useQuery('listEngagements', {});
+  const settings = useQuery('readAiEngineerSettings', {});
   const blocked = useBlocked('startEngagement');
-  usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'AI FDE' });
+  usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'AI engineer' });
   return (
-    <Page title="AI FDE" description="The AI forward-deployed engineer: from connected systems to a confirmed organisation model, governed Actions and working apps. It proposes; your people confirm."
-      crumbs={[{ label: 'Connections' }]}
-      actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Start an engagement</Button>}>
+    <Page title="AI engineer" crumbs={[{ label: 'Apps and tools' }]}
+      description="Say what to build or improve. It works through fixed steps, from checking your systems to working apps, and proposes each piece for your people to accept; its owner signs off each step."
+      meta={settings.data !== undefined ? <span>This month: <MonthLine month={settings.data.month} settings={settings.data} /></span> : undefined}
+      actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Give it work</Button>}>
+      <MyReviews />
       <MyQuestions />
-      <QueryView query={list} what="Engagements" isEmpty={(d) => d.engagements.length === 0}
-        empty={<Tutorial of="connect.fde" icon="sparkle" title="No engagement yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Start one</Button>}>
-          Give it your goals and a budget, list the systems, and confirm what it proposes stage by stage.
+      <QueryView query={list} what="Its work" isEmpty={(d) => d.engagements.length === 0}
+        empty={<Tutorial of="studio.engineer" icon="sparkle" title="Nothing given to it yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Give it work</Button>}>
+          Say what to build or improve; it checks your systems, asks what it cannot settle, and proposes each piece, step by step.
         </Tutorial>}>
         {(d) => (
-          <DataTable label="Engagements" rows={d.engagements} rowKey={(x) => x.id} rowHref={(x) => hrefWith('/connect/fde/', { engagement: x.id })} columns={[
-            { id: 'name', header: 'Engagement', primary: true, sortValue: (x) => x.name, cell: (x) => x.name },
+          <DataTable label="Work for the AI engineer" rows={d.engagements} rowKey={(x) => x.id} rowHref={(x) => hrefWith('/studio/engineer/', { engagement: x.id })} columns={[
+            { id: 'name', header: 'Work', primary: true, sortValue: (x) => x.name, cell: (x) => x.name },
             { id: 'state', header: 'State', width: 'md', cell: (x) => <Badge tone={STATUS[x.status].tone}>{STATUS[x.status].label}</Badge> },
-            { id: 'stage', header: 'Stage', width: 'xs', align: 'end', cell: (x) => `${x.currentStage}/9` },
+            { id: 'step', header: 'Where it is', width: 'lg', cell: (x) => (x.status === 'handed_over' ? 'Handed over' : whereItIs(x.currentStage)) },
             { id: 'owner', header: 'Owner', width: 'md', cell: (x) => people.nameOf(x.ownerMembershipId) },
-            { id: 'tokens', header: 'Budget used', width: 'md', cell: (x) => `${used(x.tokensConsumed, x.tokenBudget)}% of tokens, £${x.providerCostConsumed}` },
             { id: 'at', header: 'Started', width: 'sm', sortValue: (x) => x.startedAt, cell: (x) => <Time value={x.startedAt} /> },
           ]} />
         )}

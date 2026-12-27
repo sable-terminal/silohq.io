@@ -68,7 +68,7 @@ export const ANSWER_KINDS = ['text', 'number', 'choice', 'yes_no'] as const;
 export const REQUIREMENT_KINDS = ['objective', 'functional', 'constraint', 'non_functional', 'success_criterion'] as const;
 export const REQUIREMENT_SOURCES = ['quoted', 'data', 'assumed'] as const;
 export const REQUIREMENT_PRIORITIES = ['mandatory', 'optional'] as const;
-export const REQUIREMENT_CONCERNS = ['business', 'security', 'administration', 'platform_control'] as const;
+export const REQUIREMENT_CONCERNS = ['business', 'security', 'administration', 'regulatory', 'platform_control'] as const;
 export const REQUIREMENT_STATUSES = ['proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived'] as const;
 /** How an acceptance criterion is decided: Silo's own checks of what is built, a figure a person confirms, or a person. */
 export const CRITERION_CHECKS = ['build', 'figure', 'person'] as const;

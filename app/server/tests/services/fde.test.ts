@@ -15,6 +15,7 @@ import { getConnection, setConnectionSecrets } from '../../src/contracts/connect
 import { draftConnector, probeBuild } from '../../src/contracts/connector-builder/build.contract.ts';
 import * as f from '../../src/contracts/fde-orchestrator/engagement.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
+import { charge } from '../../src/contracts/metering/charge.contract.ts';
 import { authorise } from '../../src/contracts/policy/decision.contract.ts';
 import { applyMarking, createMarking, grantClearance } from '../../src/contracts/policy/governance.contract.ts';
 import { listConfigurations } from '../../src/contracts/recognition/detector.contract.ts';
@@ -37,6 +38,7 @@ import { createWorkspaceService } from '../../src/routes/workspace/index.route.t
 import { service as recognitionService } from '../../src/routes/recognition/index.route.ts';
 import { service as simulationService } from '../../src/routes/simulation/index.route.ts';
 import { createAuditWriter, type AuditWriter } from '../../src/services/audit/writer.service.ts';
+import { kindOf } from '../../src/services/fde-orchestrator/aiEngineer.service.ts';
 import { createOrchestrator } from '../../src/services/fde-orchestrator/orchestrator.service.ts';
 import { recordSubscription } from '../../src/services/state-plane/deps.service.ts';
 import { CELL_ID } from '../db/fixtures.helper.ts';
@@ -143,11 +145,13 @@ after(async () => {
 describe('the AI FDE (spec 49 to 54)', () => {
   test('an engagement starts with one principal per role, which executes inside its ceiling and never authorises', async () => {
     engagement = await gateway.call(f.startEngagement, {
-      body: { name: 'Acme deployment', goals: 'See supplier risk and act on late orders', engagementClass: 'enterprise', tokenBudget: 500,
+      body: { name: 'Acme deployment', goals: 'See supplier risk and act on late orders', tokenBudget: 500,
         providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
     }, r.keyed(r.root)) as typeof engagement;
     // ENG-627: an eighth, assurance, which may only test and record verdicts.
     assert.equal(engagement.principals.length, 8);
+    // ENG-763: its kind is never chosen: an organisation on a contract, on a shared cell, with no regulatory review.
+    assert.equal(engagement.engagementClass, 'enterprise');
     assert.deepEqual(engagement.stages.map((s) => [s.stageNumber, s.status]), [[0, 'running']]);
     assert.equal((await events('fde_principal_created')).length, 8);
 
@@ -176,9 +180,12 @@ describe('the AI FDE (spec 49 to 54)', () => {
   test('stages 0 to 2: the first connection starts the clock; the scope list is the administrator\'s, markings and all', async () => {
     await step();
     let e = await get();
-    assert.equal(e.stages[0]!.status, 'awaiting_confirmation');
+    // ENG-763: stages 0 to 3 are "Systems ready": each passes on its own once its criteria are met.
+    assert.deepEqual([e.stages[0]!.status, e.stages[0]!.automatic, e.stages[0]!.exitConfirmedBy, e.currentStage], ['passed', true, null, 1],
+      'a system connected: it passes on its own');
     assert.ok(e.agentInstalledAt !== null);
-    await exit(0);
+    await assert.rejects(exit(0), { code: 'fde.not_current_stage' });
+    assert.ok((await events('fde_stage_passed')).some((x) => x.detail['stage'] === 0 && x.detail['automatic'] === true), 'recorded as passing on its own');
 
     // A marking on one system: its estate entry needs a decider cleared for it.
     const marking = (await gateway.call(createMarking, { body: { name: 'ERP restricted', kind: 'compartment' } }, asRoot())).id;
@@ -197,11 +204,13 @@ describe('the AI FDE (spec 49 to 54)', () => {
     assert.equal((await events('fde_proposals_group_accepted')).length, 1);
 
     await step();
-    await exit(1);
+    e = await get();
+    assert.deepEqual([e.stages.find((s) => s.stageNumber === 1)!.status, e.currentStage], ['passed', 2], 'every survey proposal decided: it passes on its own');
+    await assert.rejects(exit(2), { code: 'fde.stage_passes_itself' }, 'nobody confirms a stage that passes on its own');
     await step();
     e = await get();
-    assert.equal(e.stages.find((s) => s.stageNumber === 2)!.status, 'awaiting_confirmation', 'both systems in scope are live');
-    await exit(2);
+    assert.equal(e.stages.find((s) => s.stageNumber === 2)!.status, 'passed', 'both systems in scope are live');
+    assert.equal(e.currentStage, 3);
   });
 
   test('stage 3: derived types are proposed with their evidence, and applied through the ontology as the person who decided', async () => {
@@ -250,7 +259,8 @@ describe('the AI FDE (spec 49 to 54)', () => {
     assert.equal((await decide(events_.id, { decision: 'reject', reason: 'not_needed' })).status, 'rejected');
     for (const p of [...await pending('object_type'), ...await pending('link_type')]) await decide(p.id, { decision: 'defer' });
     await step();
-    await exit(3);
+    const e = await get();
+    assert.deepEqual([e.stages.find((s) => s.stageNumber === 3)!.automatic, e.currentStage], [true, 4], 'every type and link decided: it passes on its own');
   });
 
   test('stages 4 to 6: resolution as the ontology proposes it; empty stages wait on the platform and a person', async () => {
@@ -463,9 +473,9 @@ describe('the AI FDE (spec 49 to 54)', () => {
       { code: 'fde.not_engagement_owner' });
     await assert.rejects(gateway.call(f.assignEngineer, { params: { engagementId: started.id }, body: { membershipId: owner.membershipId } }, asRoot()),
       { code: 'fde.engineer_is_owner' });
-    // The owner passes the owner check; the stage's own criteria still decide.
+    // The owner passes the owner check; stage 0 passes on its own, its criteria met (ENG-763).
     await assert.rejects(gateway.call(f.confirmStageExit, { params: { engagementId: started.id, stageNumber: 0 }, body: { skip: false } }, r.cell.as(owner)),
-      (error: { code?: string }) => error.code !== 'fde.not_engagement_owner');
+      { code: 'fde.stage_passes_itself' });
     await gateway.call(f.stopEngagement, { params: { engagementId: started.id }, body: { reason: 'test over' } }, asRoot()).catch(() => undefined);
   });
 
@@ -475,7 +485,6 @@ describe('the AI FDE (spec 49 to 54)', () => {
     }, r.keyed(r.root));
     engagement = second as typeof engagement;
     await step();
-    await exit(0);
     await step();
     assert.ok((await pending('estate_entry')).length > 0);
     const stopped = await gateway.call(f.stopEngagement, { params: { engagementId: second.id }, body: { reason: 'wrong scope' } }, asRoot());
@@ -525,7 +534,6 @@ describe('the AI FDE (spec 49 to 54)', () => {
       r.keyed(r.root));
     engagement = third as typeof engagement;
     await step();
-    await exit(0);
     await step();
     const entries = await pending('estate_entry');
     const building = entries.find((p) => p.payload['connectionId'] === build.connectionId)!;
@@ -533,7 +541,6 @@ describe('the AI FDE (spec 49 to 54)', () => {
     await decide(building.id, { decision: 'accept' });
     for (const p of entries.filter((x) => x.id !== building.id)) await decide(p.id, { decision: 'reject', reason: 'out_of_scope' });
     await step();
-    await exit(1);
 
     for (let i = 0; i < 60 && (await pending('connector_mapping')).length === 0; i += 1) {
       await step();
@@ -545,7 +552,8 @@ describe('the AI FDE (spec 49 to 54)', () => {
     assert.notEqual(manifest!.payload['manifestId'], build.manifest.id, 'the reconciled version, the probe being the source of truth');
     assert.ok(manifest!.payload['conformanceRunId'], 'with its conformance run');
     assert.deepEqual(mappings.map((p) => [p.payload['object'], p.payload['identifier']]), [['events', ['id']]], 'validated, probed, with its identifier');
-    await assert.rejects(exit(2), { code: 'fde.criteria_unmet' }, 'not offered to stage 3 until verified');
+    await step();
+    assert.equal((await get()).stages.find((s) => s.stageNumber === 2)?.status, 'running', 'not offered to stage 3 until verified');
 
     await decide(mappings[0]!.id, { decision: 'accept', edits: { objectType: 'Ops event' } });
     const connection = await gateway.call(getConnection, { params: { connectionId: build.connectionId } }, asRoot());
@@ -562,7 +570,7 @@ describe('the AI FDE (spec 49 to 54)', () => {
     assert.ok(confirmed.some((x) => x.detail['object_type'] === 'Ops event' && x.detail['corrected'] === true));
     await decide(manifest!.id, { decision: 'accept' });
     await step();
-    await exit(2);
+    assert.equal((await get()).stages.find((s) => s.stageNumber === 2)?.status, 'passed', 'verified: it passes on its own');
   });
 
   test('stage 2: a system listed with its documentation is drafted by the Integration principal, probed once its owner gives the credential, and goes to a person', async () => {
@@ -584,12 +592,10 @@ describe('the AI FDE (spec 49 to 54)', () => {
     const systems = async () => (await gateway.call(f.listEngagementSystems, { params: { engagementId: fourth.id } }, asRoot())).systems;
 
     await step();
-    await exit(0);
     await step();
     // Listing a system put it in scope; the survey's entries are another matter.
     for (const p of await pending('estate_entry')) await decide(p.id, { decision: 'reject', reason: 'out_of_scope' });
     await step();
-    await exit(1);
 
     for (let i = 0; i < 10 && (await systems())[0]!.status === 'listed'; i += 1) await step();
     const [drafted] = await systems();
@@ -618,12 +624,49 @@ describe('the AI FDE (spec 49 to 54)', () => {
     const mappings = await pending('connector_mapping');
     assert.ok(manifest !== undefined && manifest.payload['connectionId'] === connectionId && manifest.payload['conformanceRunId'], 'with its conformance run');
     assert.deepEqual(mappings.map((p) => [p.payload['object'], p.payload['identifier']]), [['events', ['id']]]);
-    await assert.rejects(exit(2), { code: 'fde.criteria_unmet' }, 'not offered to stage 3 until verified');
+    await step();
+    assert.equal((await get()).stages.find((s) => s.stageNumber === 2)?.status, 'running', 'not offered to stage 3 until verified');
     await decide(mappings[0]!.id, { decision: 'accept' });
     assert.equal((await gateway.call(getConnection, { params: { connectionId } }, asRoot())).status, 'verified', 'confirmed by the person');
     await decide(manifest!.id, { decision: 'accept' });
     await step();
-    await exit(2);
+    assert.equal((await get()).stages.find((s) => s.stageNumber === 2)?.status, 'passed', 'verified: it passes on its own');
     assert.equal((await systems())[0]!.awaitingCredential, false);
+  });
+  test('ENG-763: the kind follows the deployment and the settings, never chosen; the limit and the review are changed only by those who may', async () => {
+    const read = await gateway.call(f.readAiEngineerSettings, {}, asRoot());
+    assert.deepEqual([read.kind, read.sovereignCell, read.contract, read.monthlyLimit, read.regulatoryReview, read.mayChangeLimit, read.mayChangeReview],
+      ['enterprise', false, true, '500.00', false, true, true], 'a shared cell is never sovereign');
+    assert.ok(Number(read.month.spent) > 0 && !read.month.reached, 'what the AI engineer was charged this month, in pounds');
+    assert.equal((await inTx(r.cell.app, { orgId: r.cell.org }, () => kindOf({ sovereignCell: true }, r.cell.app, r.cell.org))).kind, 'sovereign',
+      'on a sovereign cell, every engagement is sovereign');
+    await assert.rejects(gateway.call(f.setAiEngineerSettings, { body: { monthlyLimit: '100' } }, r.cell.as(r.viewer)), { code: 'fde.not_permitted' });
+    await assert.rejects(gateway.call(f.setAiEngineerSettings, { body: { regulatoryReview: true } }, r.cell.as(r.viewer)), { code: 'fde.review_super_admin' });
+    await assert.rejects(gateway.call(f.setAiEngineerSettings, { body: { regulatoryReview: true } }, asRoot()), { code: 'fde.officer_needed' });
+    const officer = await r.cell.member('compliance@acme.example', 'Security reviewer');
+    const on = await gateway.call(f.setAiEngineerSettings, { body: { regulatoryReview: true, complianceOfficerMembershipId: officer.membershipId } }, asRoot());
+    assert.deepEqual([on.kind, on.regulatoryReview, on.complianceOfficerMembershipId], ['regulated', true, officer.membershipId]);
+    assert.ok((await events('ai_engineer_settings_changed')).some((x) => x.detail['regulatory_review'] === true), 'in the audit log');
+    const off = await gateway.call(f.setAiEngineerSettings, { body: { regulatoryReview: false } }, asRoot());
+    assert.equal(off.kind, 'enterprise');
+  });
+
+  test('ENG-763: the organisation\'s monthly limit: a charge past it is refused, the engagement pauses and says so, and nothing starts or resumes until it is raised', async () => {
+    const started = await gateway.call(f.startEngagement, { body: { name: 'Within the month', goals: 'Bring the systems in' } }, r.keyed(r.root));
+    engagement = started as typeof engagement;
+    assert.deepEqual([started.tokenBudget, started.providerCostBudget, started.engagementClass], [null, null, 'enterprise'], 'no budget of its own, and no kind chosen');
+    const e = await get();
+    assert.equal(e.status, 'active');
+    await gateway.call(f.setAiEngineerSettings, { body: { monthlyLimit: '0.20' } }, asRoot());
+    await assert.rejects(services.call(charge, { body: { operation: 'advanced_compile', correlationId: uuidv7(), engagementId: e.id } },
+      { request: { organisationId: r.cell.org, membershipId: r.root.membershipId }, idempotencyKey: `test.${uuidv7()}` }), { code: 'metering.ai_engineer_monthly_limit' });
+    await step();
+    const paused = await get();
+    assert.deepEqual([paused.status, paused.month.reached, paused.month.limit], ['paused', true, '0.20']);
+    assert.ok((await events('fde_limit_reached')).some((x) => x.detail['engagement_id'] === e.id && x.detail['limit'] === 'monthly_limit'));
+    await assert.rejects(gateway.call(f.resumeEngagement, { params: { engagementId: e.id } }, asRoot()), { code: 'fde.monthly_limit_reached' });
+    await assert.rejects(gateway.call(f.startEngagement, { body: { name: 'Over', goals: 'Past the limit' } }, r.keyed(r.root)), { code: 'fde.monthly_limit_reached' });
+    await gateway.call(f.setAiEngineerSettings, { body: { monthlyLimit: '500' } }, asRoot());
+    assert.equal((await gateway.call(f.resumeEngagement, { params: { engagementId: e.id } }, asRoot())).status, 'active');
   });
 });

@@ -22,6 +22,7 @@ export interface FdeStage {
   exitedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  exitAutomatic: boolean;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -39,6 +40,7 @@ export interface NewFdeStage {
   exitedAt?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  exitAutomatic?: boolean;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -48,7 +50,8 @@ export type FdeStageChanges = Partial<Pick<FdeStage,
   | 'failureDetail'
   | 'exitConfirmedBy'
   | 'enteredAt'
-  | 'exitedAt'>>;
+  | 'exitedAt'
+  | 'exitAutomatic'>>;
 
 export type FdeStagePrimaryKey = Pick<FdeStage, 'id'>;
 
@@ -69,6 +72,7 @@ export const fdeStageTable: TableSpec<FdeStage> = {
     exitedAt: '"exited_at"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
+    exitAutomatic: '"exit_automatic"',
   },
   json: ['exitCriteria', 'failureDetail'],
   select: [
@@ -85,5 +89,6 @@ export const fdeStageTable: TableSpec<FdeStage> = {
     '"exited_at" as "exitedAt"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
+    '"exit_automatic" as "exitAutomatic"',
   ].join(', '),
 };

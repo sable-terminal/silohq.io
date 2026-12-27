@@ -74,8 +74,8 @@ export function scanQuestion(f: ScanFinding): string {
 }
 
 /**
- * What to ask the AI FDE to build from a finding (D416), in a person's words: the pattern and the types it is about,
- * never a record's values (the AI FDE reads names, not data); for every record this can happen to, not this one alone.
+ * What to ask the AI engineer to build from a finding (D416), in a person's words: the pattern and the types it is about,
+ * never a record's values (the AI engineer reads names, not data); for every record this can happen to, not this one alone.
  */
 export function scanFixDescription(f: ScanFinding): string {
   const records = f.objectTypePlural.toLowerCase();

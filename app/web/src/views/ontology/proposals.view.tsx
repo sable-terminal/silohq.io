@@ -279,7 +279,7 @@ export function Proposals() {
       crumbs={[{ label: 'Organisation model' }]} actions={<LinkButton href="/ontology/branches/?new=1" icon="branch">Open a branch</LinkButton>}>
       <Toolbar><Checkbox label="Show closed proposals" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Proposals" isEmpty={(d) => d.proposals.length === 0}
-        empty={<EmptyState icon="check" title="Nothing to review">Proposals appear here when someone changes the model on a branch, drafts object types from a system, or the AI FDE suggests them.</EmptyState>}>
+        empty={<EmptyState icon="check" title="Nothing to review">Proposals appear here when someone changes the model on a branch, drafts object types from a system, or the AI engineer suggests them.</EmptyState>}>
         {(d) => (
           <DataTable label="Proposals" rows={d.proposals} rowKey={(p) => p.id} rowHref={(p) => hrefWith('/ontology/proposals/', { proposal: p.id })} columns={[
             { id: 'title', header: 'Proposal', primary: true, sortValue: (p) => p.title, cell: (p) => p.title },

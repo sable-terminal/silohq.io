@@ -12,12 +12,13 @@
 import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
 import type { FdeConfirmationSession, FdeEscalation, FdeProposal } from '../../models/fde/index.model.ts';
 import {
-  fdeConfirmationParticipantRepo, fdeConfirmationSessionRepo, fdeEscalationRepo, fdeProposalRepo, fdeStageRepo,
+  fdeConfirmationParticipantRepo, fdeConfirmationSessionRepo, fdeEscalationRepo, fdeProposalRepo, fdeRequirementRepo, fdeStageRepo, fdeUseCaseRepo,
 } from '../../repos/fde/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { nowOf, recordEvent, STAGES, type Context, type FdeDeps } from './deps.service.ts';
 import { holds, loadEngagement } from './engagements.service.ts';
+import { regulatoryReviewer } from './aiEngineer.service.ts';
 
 const KIND_ORDER = ['estate_entry', 'discovery_finding', 'connector_manifest', 'connector_mapping', 'object_type', 'interface', 'link_type',
   'field_alias', 'time_field', 'resolution_pair', 'field_authority', 'action_type', 'write_enablement', 'studio_app', 'object_view_layout',
@@ -62,10 +63,15 @@ export function createSessions(deps: FdeDeps) {
     };
   }
 
-  const escalationView = (x: FdeEscalation) => ({
-    id: x.id, cause: x.cause, path: x.path, status: x.status, proposalId: x.proposalId, taskId: x.taskId, stageId: x.stageId, ticketRef: x.ticketRef,
-    raisedByMembershipId: x.raisedByMembershipId, resolvedBy: x.resolvedBy, resolutionNote: x.resolutionNote, createdAt: x.createdAt,
-  });
+  /** ENG-763: an escalation about a requirement names its use case, so the officer is taken to it. */
+  async function escalationView(db: Queryable, x: FdeEscalation) {
+    const useCaseId = x.requirementId === null ? null : (await fdeRequirementRepo.findById(db, x.requirementId))?.useCaseId ?? null;
+    return {
+      id: x.id, cause: x.cause, path: x.path, status: x.status, proposalId: x.proposalId, taskId: x.taskId, stageId: x.stageId,
+      requirementId: x.requirementId, useCaseId, ticketRef: x.ticketRef,
+      raisedByMembershipId: x.raisedByMembershipId, resolvedBy: x.resolvedBy, resolutionNote: x.resolutionNote, createdAt: x.createdAt,
+    };
+  }
 
   async function engageOrSupervise(ctx: Context): Promise<void> {
     if (!await holds(deps, ctx, 'fde.engage') && !await holds(deps, ctx, 'fde.supervise')) {
@@ -116,7 +122,8 @@ export function createSessions(deps: FdeDeps) {
     },
 
     async raise(ctx: Context, engagementId: string, input: {
-      cause: FdeEscalation['cause']; path: FdeEscalation['path']; proposalId?: string | undefined; taskId?: string | undefined; ticketRef?: string | undefined;
+      cause: FdeEscalation['cause']; path: FdeEscalation['path']; proposalId?: string | undefined; taskId?: string | undefined;
+      requirementId?: string | undefined; ticketRef?: string | undefined;
     }) {
       await engageOrSupervise(ctx);
       return inTransaction(pool, ctx.request, async (db) => {
@@ -125,18 +132,35 @@ export function createSessions(deps: FdeDeps) {
           const p = await fdeProposalRepo.findById(db, input.proposalId);
           if (p === undefined || p.engagementId !== e.id) throw new AppError('not_found', 'no such proposal in this engagement', { code: 'fde.proposal_not_found' });
         }
+        if (input.requirementId !== undefined) {
+          const r = await fdeRequirementRepo.findById(db, input.requirementId);
+          const u = r === undefined ? undefined : await fdeUseCaseRepo.findById(db, r.useCaseId);
+          if (u?.engagementId !== e.id) throw new AppError('not_found', 'no such requirement in this engagement', { code: 'fde.requirement_not_found' });
+        }
         const escalation = await fdeEscalationRepo.insert(db, {
           id: uuidv7(), organisationId: e.organisationId, engagementId: e.id, proposalId: input.proposalId ?? null, taskId: input.taskId ?? null,
-          cause: input.cause, path: input.path, raisedByMembershipId: ctx.request.membershipId!, ticketRef: input.ticketRef ?? null,
+          requirementId: input.requirementId ?? null, cause: input.cause, path: input.path, raisedByMembershipId: ctx.request.membershipId!,
+          ticketRef: input.ticketRef ?? null,
         });
         await recordEvent(db, { organisationId: e.organisationId, correlationId: ctx.correlationId, event: 'fde_escalation_raised', engagementId: e.id,
           actor: { membershipId: ctx.request.membershipId! }, resource: { type: 'fde_escalation', id: escalation.id }, detail: { cause: input.cause, path: input.path } });
-        return escalationView(escalation);
+        return escalationView(db, escalation);
       });
     },
 
     async resolve(ctx: Context, escalationId: string, note: string) {
-      await engageOrSupervise(ctx);
+      const read = await inTransaction(pool, ctx.request, async (db) => {
+        const found = await fdeEscalationRepo.findById(db, escalationId);
+        return { found, reviewer: found === undefined ? null : await regulatoryReviewer(db, found.organisationId) };
+      }, { readOnly: true });
+      // ENG-763: with regulatory review on, a regulatory requirement's review is the compliance officer's alone to close.
+      if (read.found?.cause === 'regulated_requirement' && read.reviewer !== null) {
+        if (ctx.request.membershipId !== read.reviewer) {
+          throw new AppError('forbidden', 'a regulatory requirement\'s review is closed by the compliance officer', { code: 'fde.compliance_officer_only' });
+        }
+      } else {
+        await engageOrSupervise(ctx);
+      }
       return inTransaction(pool, ctx.request, async (db) => {
         const x = await fdeEscalationRepo.findById(db, escalationId);
         if (x === undefined) throw new AppError('not_found', 'no such escalation', { code: 'fde.escalation_not_found' });
@@ -146,7 +170,7 @@ export function createSessions(deps: FdeDeps) {
         }))!;
         await recordEvent(db, { organisationId: x.organisationId, correlationId: ctx.correlationId, event: 'fde_escalation_resolved', engagementId: x.engagementId,
           actor: { membershipId: ctx.request.membershipId! }, resource: { type: 'fde_escalation', id: x.id }, detail: { cause: x.cause } });
-        return escalationView(resolved);
+        return escalationView(db, resolved);
       });
     },
 
@@ -164,7 +188,9 @@ export function createSessions(deps: FdeDeps) {
     async list(ctx: Context, engagementId: string) {
       return inTransaction(pool, ctx.request, async (db) => {
         await loadEngagement(db, engagementId);
-        return { escalations: (await fdeEscalationRepo.listForEngagement(db, engagementId)).map(escalationView) };
+        const escalations = [];
+        for (const x of await fdeEscalationRepo.listForEngagement(db, engagementId)) escalations.push(await escalationView(db, x));
+        return { escalations };
       }, { readOnly: true });
     },
   };

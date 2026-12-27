@@ -27,6 +27,8 @@ const columns = {
   ticketRef: column.text().nullable(),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),
+  requirementId: column.uuid().nullable(),
+  notifiedAt: column.timestamptz().nullable(),
 };
 
 /** A row as the database returns it. */
@@ -50,6 +52,8 @@ export const newFdeEscalationSchema = z.strictObject({
   ticketRef: columns.ticketRef.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
   updatedAt: columns.updatedAt.exactOptional(),
+  requirementId: columns.requirementId.exactOptional(),
+  notifiedAt: columns.notifiedAt.exactOptional(),
 }) satisfies z.ZodType<NewFdeEscalation>;
 
 /** What a service may change. Unknown properties are refused. */
@@ -61,4 +65,5 @@ export const fdeEscalationChangesSchema = z.strictObject({
   resolutionNote: columns.resolutionNote.exactOptional(),
   resolvedAt: columns.resolvedAt.exactOptional(),
   ticketRef: columns.ticketRef.exactOptional(),
+  notifiedAt: columns.notifiedAt.exactOptional(),
 }) satisfies z.ZodType<FdeEscalationChanges>;

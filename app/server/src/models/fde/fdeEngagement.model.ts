@@ -22,11 +22,11 @@ export interface FdeEngagement {
   cellId: string;
   status: 'active' | 'paused' | 'stopped' | 'handed_over' | 'closed';
   currentStage: number;
-  tokenBudget: string;
+  tokenBudget: string | null;
   /** Running total, incremented by metering with each engagement row in billing.token_transactions. */
   tokensConsumed: string;
-  /** Pounds sterling. */
-  providerCostBudget: string;
+  /** Pounds sterling; null is none of its own. */
+  providerCostBudget: string | null;
   providerCostConsumed: string;
   /** The six limits of 52.5 as positive integers, checked by fde.rate_limits_valid. */
   rateLimits: JsonValue;
@@ -64,9 +64,9 @@ export interface NewFdeEngagement {
   cellId: string;
   status?: 'active' | 'paused' | 'stopped' | 'handed_over' | 'closed';
   currentStage?: number;
-  tokenBudget: string;
+  tokenBudget?: string | null;
   tokensConsumed?: string;
-  providerCostBudget: string;
+  providerCostBudget?: string | null;
   providerCostConsumed?: string;
   rateLimits: JsonValue;
   modelRoute: string;

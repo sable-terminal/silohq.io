@@ -1,5 +1,5 @@
 // A finding's next step (ENG-561), in words: what is left to do about it and who does it. A finding with no fix yet is
-// fixed by asking the AI FDE ("Fix it"); one with a fix shows where the fix stands: questions the AI FDE is waiting on,
+// fixed by asking the AI engineer ("Fix it"); one with a fix shows where the fix stands: questions the AI engineer is waiting on,
 // the build, the figures to check, its proposals to decide, done, or stopped. Pure: the page says it, the person acts.
 
 import type { Output } from '../../api/client.api.ts';
@@ -22,7 +22,7 @@ export interface NextStep {
 
 export interface Reader {
   membershipId: string | undefined;
-  /** May ask the AI FDE for a fix: it sees the AI FDE and the organisation has an engagement running. */
+  /** May ask the AI engineer for a fix: it sees the AI engineer and the organisation has an engagement running. */
   canFix: boolean;
   nameOf: (membershipId: string | null) => string;
 }
@@ -41,8 +41,8 @@ const names = (ids: readonly string[], reader: Reader): string => {
 function noFix(reader: Reader, again: boolean): NextStep {
   return reader.canFix
     ? { kind: 'fix', yours: true, label: again ? 'Have it fixed again' : 'Have it fixed',
-      detail: `${again ? 'Nothing the last fix proposed was accepted. ' : ''}The AI FDE works out a fix for every record this can happen to: it asks what it cannot know, then proposes an app that tracks it and the Actions that fix it, for you to accept.` }
-    : { kind: 'ask', yours: true, label: 'Ask about it', detail: 'Ask Silo what is behind it. Someone who can use the AI FDE can have it fixed.' };
+      detail: `${again ? 'Nothing the last fix proposed was accepted. ' : ''}The AI engineer works out a fix for every record this can happen to: it asks what it cannot know, then proposes an app that tracks it and the Actions that fix it, for you to accept.` }
+    : { kind: 'ask', yours: true, label: 'Ask about it', detail: 'Ask Silo what is behind it. Someone who can use the AI engineer can have it fixed.' };
 }
 
 /** The finding's next step, from its fix (if one was asked for) and who is reading. */
@@ -53,16 +53,16 @@ export function nextStepOf(fix: FindingFix | undefined, reader: Reader): NextSte
   const forMe = (qs: FindingFix['questions']) => qs.filter((q) => q.askedOf === reader.membershipId || mine);
   switch (fix.status) {
     case 'compiling':
-      return { kind: 'wait', yours: false, label: 'Being worked out', detail: 'The AI FDE is reading it against your systems. Its questions come here.' };
+      return { kind: 'wait', yours: false, label: 'Being worked out', detail: 'The AI engineer is reading it against your systems. Its questions come here.' };
     case 'asking': {
       const asked = open('before_build');
       const theirs = forMe(asked);
       // ENG-626: what the fix must do, confirmed by the person who asked for it before anything is built.
       const toConfirm = fix.requirements.filter((r) => r.status === 'proposed').length;
-      if (theirs.length > 0) return { kind: 'answer', yours: true, label: `Answer ${plural(theirs.length, 'question')}`, detail: 'The AI FDE needs these answered to build the fix.' };
+      if (theirs.length > 0) return { kind: 'answer', yours: true, label: `Answer ${plural(theirs.length, 'question')}`, detail: 'The AI engineer needs these answered to build the fix.' };
       if (toConfirm > 0 && mine) return { kind: 'answer', yours: true, label: `Confirm what it must do (${toConfirm})`, detail: 'Read what the fix must do, change or withdraw any that is not right, then confirm. Nothing is built before.' };
       return asked.length > 0
-        ? { kind: 'wait', yours: false, label: `Waiting for ${names(asked.map((q) => q.askedOf), reader)}`, detail: 'They are asked what the AI FDE cannot work out for itself.' }
+        ? { kind: 'wait', yours: false, label: `Waiting for ${names(asked.map((q) => q.askedOf), reader)}`, detail: 'They are asked what the AI engineer cannot work out for itself.' }
         : { kind: 'wait', yours: false, label: `Waiting for ${reader.nameOf(fix.requestedBy)}`, detail: 'They confirm what the fix must do before it is built.' };
     }
     case 'ready':
@@ -74,7 +74,7 @@ export function nextStepOf(fix: FindingFix | undefined, reader: Reader): NextSte
     case 'verifying':
     case 'repairing':
     case 'presenting':
-      return { kind: 'wait', yours: false, label: 'Being built', detail: 'The AI FDE is drafting and trying each piece. Nothing changes in your systems until someone accepts it.' };
+      return { kind: 'wait', yours: false, label: 'Being built', detail: 'The AI engineer is drafting and trying each piece. Nothing changes in your systems until someone accepts it.' };
     case 'confirming': {
       const checks = open('figure', 'acceptance');
       const theirs = forMe(checks);

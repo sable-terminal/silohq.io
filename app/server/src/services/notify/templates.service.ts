@@ -76,7 +76,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   element_deprecated: 'Something you own uses a deprecated part of the ontology',
   element_retiring: 'Something you own uses a part of the ontology that retires in seven days',
   pipeline_run_failed: 'A scheduled run of a pipeline you own failed',
-  use_case_question: 'The AI FDE has a question for you about a use case',
+  use_case_question: 'The AI engineer has a question for you about a use case',
   support_replied: 'Silo support replied to your ticket',
   job_finished: 'Something you asked Silo to work on has finished',
   relationship_devalidated: 'A link something you own relies on no longer holds against the data',
@@ -91,6 +91,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   developer_budget_reached: 'Work done from code is nearing or has used a Developer Mode budget',
   developer_budget_yours: 'Work you do from code is nearing or has used a Developer Mode budget',
   standing_answer_used: 'Silo answered questions about links in a system connected later, under an answer you let stand',
+  compliance_review: 'A regulatory requirement of what the AI engineer builds waits for you, as compliance officer',
 };
 
 /** A notification by email: what it is about and a link to it in the product, nothing more. */

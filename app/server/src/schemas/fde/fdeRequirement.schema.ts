@@ -14,7 +14,7 @@ const columns = {
   version: column.int4({ gte: 0 }),
   kind: z.enum(['objective', 'functional', 'constraint', 'non_functional', 'success_criterion']),
   priority: z.enum(['mandatory', 'optional']),
-  concern: z.enum(['business', 'security', 'administration', 'platform_control']),
+  concern: z.enum(['business', 'security', 'administration', 'regulatory', 'platform_control']),
   status: z.enum(['proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived']),
   createdAt: column.timestamptz(),
   updatedAt: column.timestamptz(),

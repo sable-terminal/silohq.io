@@ -14405,6 +14405,9 @@ create table workspace.notifications (
   developer_budget_warning_id uuid,
   -- C.H.A.O.S D-53: Silo decided links under an answer the recipient let stand (each use, a notice).
   standing_name_answer_id  uuid,
+  -- ENG-763: a regulatory requirement of what the AI engineer builds waits on the compliance officer. Its foreign key is
+  -- added after fde.fde_escalations exists.
+  fde_escalation_id        uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -14416,7 +14419,7 @@ create table workspace.notifications (
                                                          'pipeline_join_devalidated', 'storage_allowance_reached',
                                                          'compute_allowance_reached', 'data_silo_view_removed',
                                                          'data_silo_stream_paused', 'developer_budget_reached',
-                                                         'developer_budget_yours', 'standing_answer_used')),
+                                                         'developer_budget_yours', 'standing_answer_used', 'compliance_review')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -14437,7 +14440,8 @@ create table workspace.notifications (
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
                       pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
-                      data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id, standing_name_answer_id) = 1),
+                      data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id, standing_name_answer_id,
+                      fde_escalation_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -14470,6 +14474,7 @@ create table workspace.notifications (
            when 'developer_budget_reached' then developer_budget_warning_id is not null
            when 'developer_budget_yours' then developer_budget_warning_id is not null
            when 'standing_answer_used' then standing_name_answer_id is not null
+           when 'compliance_review' then fde_escalation_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -14506,6 +14511,9 @@ create index notifications_background_job on workspace.notifications (organisati
 create unique index notifications_once_use_case_question
   on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, use_case_question_id)
   where use_case_question_id is not null;
+create unique index notifications_once_fde_escalation
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, fde_escalation_id)
+  where fde_escalation_id is not null;
 create index notifications_support_message on workspace.notifications (organisation_id, support_ticket_message_id)
   where support_ticket_message_id is not null;
 create index notifications_support_ticket on workspace.notifications (organisation_id, support_ticket_id) where support_ticket_id is not null;
@@ -17226,9 +17234,10 @@ create table fde.fde_engagements (
   status                             text not null default 'active'
                                        check (status in ('active', 'paused', 'stopped', 'handed_over', 'closed')),
   current_stage                      integer not null default 0 check (current_stage between 0 and 9),
-  token_budget                       bigint not null check (token_budget >= 0),
+  -- ENG-763: null is no budget of the engagement's own; the organisation's monthly limit (fde.ai_engineer_settings) holds.
+  token_budget                       bigint check (token_budget is null or token_budget >= 0),
   tokens_consumed                    bigint not null default 0 check (tokens_consumed >= 0),
-  provider_cost_budget               numeric(14,4) not null check (provider_cost_budget >= 0),
+  provider_cost_budget               numeric(14,4) check (provider_cost_budget is null or provider_cost_budget >= 0),
   provider_cost_consumed             numeric(14,4) not null default 0 check (provider_cost_consumed >= 0),
   rate_limits                        jsonb not null check (fde.rate_limits_valid(rate_limits)),
   model_route                        text not null check (length(btrim(model_route)) > 0),
@@ -17276,7 +17285,7 @@ comment on column fde.fde_engagements.scope_id is
   'Set when fde.engage was delegated to a scope admin: the engagement is confined to that scope (49.8).';
 comment on column fde.fde_engagements.tokens_consumed is
   'Running total, incremented by metering with each engagement row in billing.token_transactions.';
-comment on column fde.fde_engagements.provider_cost_budget is 'Pounds sterling.';
+comment on column fde.fde_engagements.provider_cost_budget is 'Pounds sterling; null is none of its own.';
 comment on column fde.fde_engagements.predecessor_engagement_id is
   'Set on the Reliability successor of a handed-over engagement (50.12): it watches the systems its predecessor had in scope.';
 comment on column fde.fde_engagements.rate_limits is
@@ -17344,7 +17353,11 @@ create table fde.fde_stages (
   constraint fde_stages_exit_confirmed_by_fkey
     foreign key (organisation_id, exit_confirmed_by) references iam.memberships (organisation_id, id),
   check (status <> 'failed' or failure_detail is not null),
-  check (status <> 'passed' or exit_confirmed_by is not null),
+  -- ENG-763: stages 0 to 3 (a system connected, which systems, each live, each modelled) pass on their own once their
+  -- criteria are met; the engagement owner signs off the whole of "Systems ready" at stage 4, and every stage after.
+  exit_automatic    boolean not null default false,
+  check (status <> 'passed' or exit_confirmed_by is not null or exit_automatic),
+  check (not exit_automatic or (stage_number between 0 and 3 and exit_confirmed_by is null)),
   check (status not in ('passed', 'failed', 'stopped') or exited_at is not null),
   check (exited_at is null or entered_at is null or exited_at >= entered_at)
 );
@@ -17948,7 +17961,13 @@ create table fde.fde_escalations (
     foreign key (organisation_id, raised_by_membership_id) references iam.memberships (organisation_id, id),
   constraint fde_escalations_resolved_by_fkey
     foreign key (organisation_id, resolved_by) references iam.memberships (organisation_id, id),
-  check (num_nonnulls(proposal_id, task_id, stage_id) >= 1),
+  -- ENG-763: a regulatory requirement sent to the compliance officer. Its foreign key is added after
+  -- fde.fde_requirements exists.
+  requirement_id          uuid,
+  -- When the person it goes to was told (ENG-763: the compliance officer, by the orchestrator's next step).
+  notified_at             timestamptz,
+  check (num_nonnulls(proposal_id, task_id, stage_id, requirement_id) >= 1),
+  check (cause <> 'regulated_requirement' or (requirement_id is not null and path = 'compliance_officer')),
   check (num_nonnulls(resolved_by, resolution_note, resolved_at) = case when status = 'resolved' then 3 else 0 end)
 );
 comment on table fde.fde_escalations is
@@ -17961,12 +17980,18 @@ create index fde_escalations_task on fde.fde_escalations (organisation_id, task_
 create index fde_escalations_stage on fde.fde_escalations (organisation_id, stage_id) where stage_id is not null;
 create trigger fde_escalations_frozen before update on fde.fde_escalations
   for each row execute function platform.freeze_columns(
-    'id', 'organisation_id', 'engagement_id', 'proposal_id', 'task_id', 'stage_id', 'cause', 'created_at');
+    'id', 'organisation_id', 'engagement_id', 'proposal_id', 'task_id', 'stage_id', 'requirement_id', 'cause', 'created_at');
 select platform.add_updated_at_trigger('fde.fde_escalations');
 select platform.enable_tenant_rls('fde.fde_escalations');
 
 grant select, insert, update on fde.fde_escalations to silo_app;
 grant select on fde.fde_escalations to silo_report;
+
+-- ENG-763: a notification to the compliance officer: workspace.notifications was made before this table.
+alter table workspace.notifications add constraint notifications_fde_escalation_fkey
+  foreign key (organisation_id, fde_escalation_id) references fde.fde_escalations (organisation_id, id);
+comment on constraint notifications_fde_escalation_fkey on workspace.notifications is
+  'lint:no-index served by notifications_once_fde_escalation';
 
 -- ---------------------------------------------------------------------------
 -- Use cases (D325): a person's own words compiled by the AI FDE into building blocks; the
@@ -18128,7 +18153,7 @@ create table fde.fde_requirements (
   version         integer not null default 0 check (version >= 0),
   kind            text not null check (kind in ('objective', 'functional', 'constraint', 'non_functional', 'success_criterion')),
   priority        text not null check (priority in ('mandatory', 'optional')),
-  concern         text not null check (concern in ('business', 'security', 'administration', 'platform_control')),
+  concern         text not null check (concern in ('business', 'security', 'administration', 'regulatory', 'platform_control')),
   status          text not null check (status in ('proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived')),
   created_at      timestamptz not null default now(),
   updated_at      timestamptz not null default now(),
@@ -18140,7 +18165,7 @@ create table fde.fde_requirements (
 comment on table fde.fde_requirements is
   'A use case''s requirement (ENG-626): its identity and number, and its latest version''s kind, priority, concern and status. Never deleted.';
 comment on column fde.fde_requirements.concern is
-  'Whose responsibility it touches (decision 5): business (the use case''s owner), security (a designated security owner), administration (an administrator), or a platform security control (never withdrawn or waived).';
+  'Whose responsibility it touches (decision 5): business (the use case''s owner), security (a designated security owner), administration (an administrator), regulatory (a law, regulation, licence or standard: the compliance officer, where the organisation sends them there, ENG-763), or a platform security control (never withdrawn or waived).';
 comment on constraint fde_requirements_organisation_id_use_case_id_fkey on fde.fde_requirements is
   'lint:no-index served by unique (organisation_id, use_case_id, ref)';
 create trigger fde_requirements_frozen before update on fde.fde_requirements
@@ -18158,7 +18183,7 @@ create table fde.fde_requirement_versions (
   version              integer not null check (version >= 1),
   kind                 text not null check (kind in ('objective', 'functional', 'constraint', 'non_functional', 'success_criterion')),
   priority             text not null check (priority in ('mandatory', 'optional')),
-  concern              text not null check (concern in ('business', 'security', 'administration', 'platform_control')),
+  concern              text not null check (concern in ('business', 'security', 'administration', 'regulatory', 'platform_control')),
   status               text not null check (status in ('proposed', 'confirmed', 'implemented', 'verified', 'blocked', 'failed', 'withdrawn', 'waived')),
   statement            text not null check (length(btrim(statement)) between 1 and 2000),
   -- Quoted from the person, found in the data or its documentation, or assumed.
@@ -18540,6 +18565,48 @@ alter table fde.fde_use_case_questions add constraint fde_use_case_questions_req
   foreign key (organisation_id, requirement_id) references fde.fde_requirements (organisation_id, id);
 create index fde_use_case_questions_requirement on fde.fde_use_case_questions (organisation_id, requirement_id)
   where requirement_id is not null;
+
+alter table fde.fde_escalations add constraint fde_escalations_requirement_fkey
+  foreign key (organisation_id, requirement_id) references fde.fde_requirements (organisation_id, id);
+create index fde_escalations_requirement on fde.fde_escalations (organisation_id, requirement_id) where requirement_id is not null;
+create index fde_escalations_to_notify on fde.fde_escalations (organisation_id, engagement_id)
+  where status = 'open' and notified_at is null and cause = 'regulated_requirement';
+
+-- ---------------------------------------------------------------------------
+
+-- ENG-763: the organisation's settings for the AI engineer, one row, made the first time it is needed (a missing row is
+-- the defaults). Its work is paid as before (73.5: the contract allocation, else the engaging member's bought tokens),
+-- within a monthly limit in pounds at the top-up price (£20 per 100 tokens), which metering applies to every charge
+-- to an engagement. Regulatory review sends every regulatory requirement of what it builds to the compliance officer,
+-- who alone confirms, changes, withdraws or waives one.
+create table fde.ai_engineer_settings (
+  organisation_id                  uuid primary key references iam.organisations (id),
+  monthly_limit                    numeric(12,2) not null default 500 check (monthly_limit between 0 and 10000000),
+  regulatory_review                boolean not null default false,
+  compliance_officer_membership_id uuid,
+  updated_by                       uuid,
+  created_at                       timestamptz not null default now(),
+  updated_at                       timestamptz not null default now(),
+  constraint ai_engineer_settings_compliance_officer_fkey
+    foreign key (organisation_id, compliance_officer_membership_id) references iam.memberships (organisation_id, id),
+  constraint ai_engineer_settings_updated_by_fkey
+    foreign key (organisation_id, updated_by) references iam.memberships (organisation_id, id),
+  check (not regulatory_review or compliance_officer_membership_id is not null)
+);
+comment on table fde.ai_engineer_settings is
+  'The AI engineer''s monthly limit (pounds) and regulatory review, per organisation (ENG-763). No row is the defaults.';
+comment on constraint ai_engineer_settings_compliance_officer_fkey on fde.ai_engineer_settings is
+  'lint:no-index the compliance officer is read with the settings, never searched';
+comment on constraint ai_engineer_settings_updated_by_fkey on fde.ai_engineer_settings is
+  'lint:no-index who last changed the settings is read with them, never searched';
+create trigger ai_engineer_settings_frozen before update on fde.ai_engineer_settings
+  for each row execute function platform.freeze_columns('organisation_id', 'created_at');
+select platform.add_updated_at_trigger('fde.ai_engineer_settings');
+select platform.enable_tenant_rls('fde.ai_engineer_settings');
+
+grant select, insert on fde.ai_engineer_settings to silo_app;
+grant update (monthly_limit, regulatory_review, compliance_officer_membership_id, updated_by) on fde.ai_engineer_settings to silo_app;
+grant select on fde.ai_engineer_settings to silo_report;
 
 -- ---------------------------------------------------------------------------
 

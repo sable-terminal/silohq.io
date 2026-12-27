@@ -138,7 +138,7 @@ function OpenApp({ opened, version }: { opened: Opened; version: number | undefi
       <Page title={opened.app.name} documentTitle={opened.app.name} width="full"
         description={opened.app.description ?? undefined}
         crumbs={[{ label: 'Apps and tools' }, { label: 'Apps', href: '/studio/apps/' }]}
-        meta={version !== undefined ? <Badge tone="warn">Preview of draft {version}</Badge> : opened.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI FDE</Badge> : undefined}
+        meta={version !== undefined ? <Badge tone="warn">Preview of draft {version}</Badge> : opened.app.generatedBy === 'ai_fde' ? <Badge tone="info">Proposed by the AI engineer</Badge> : undefined}
         actions={
           <div className={styles.row}>
             {version !== undefined ? <LinkButton href={appHref(appId)}>Open the published version</LinkButton> : null}

@@ -201,8 +201,11 @@ export const SETTINGS: readonly SettingsGroup[] = [
       },
       {
         id: 'tokens', label: 'Tokens and allowances', href: '/settings/tokens/', icon: 'chart', purpose: 'Model usage and daily limits.',
-        does: ['Read the token ledger', 'Read a member\'s allowance', 'Automatic top-up'], keywords: ['ai usage', 'credits', 'limits'],
-        routes: ['listTokenLedger', 'readMemberAllowance', 'setAutoTopup'],
+        does: ['Read the token ledger', 'Read a member\'s allowance', 'Automatic top-up', 'Set the AI engineer\'s monthly limit',
+          'Send regulatory requirements to a compliance officer'],
+        keywords: ['ai usage', 'credits', 'limits', 'ai engineer', 'monthly limit', 'compliance officer', 'regulated'],
+        // ENG-763: the AI engineer's monthly limit and regulatory review.
+        routes: ['listTokenLedger', 'readMemberAllowance', 'setAutoTopup', 'readAiEngineerSettings', 'setAiEngineerSettings'],
       },
       {
         id: 'contracts', label: 'Contracts', href: '/settings/contracts/', icon: 'document', purpose: 'Enterprise contracts and their use.',

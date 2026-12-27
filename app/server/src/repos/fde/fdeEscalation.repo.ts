@@ -42,6 +42,31 @@ export const fdeEscalationRepo = {
     return (rows[0] as { found: boolean }).found;
   },
 
+  /** ENG-763: the open escalation sending this requirement to the compliance officer, if any. */
+  async openForRequirement(db: Queryable, requirementId: string): Promise<FdeEscalation | undefined> {
+    const { rows } = await db.query(
+      `select ${fdeEscalationTable.select} from fde.fde_escalations
+       where requirement_id = $1 and cause = 'regulated_requirement' and status = 'open' limit 1`, [requirementId]);
+    return rows[0] as FdeEscalation | undefined;
+  },
+
+  /** ENG-763: every open review of a regulatory requirement in the organisation, oldest first. */
+  async openReviews(db: Queryable, limit: number): Promise<FdeEscalation[]> {
+    const { rows } = await db.query(
+      `select ${fdeEscalationTable.select} from fde.fde_escalations
+       where status = 'open' and cause = 'regulated_requirement' order by created_at limit $1`, [limit]);
+    return rows as FdeEscalation[];
+  },
+
+  /** ENG-763: the engagement's open escalations to the compliance officer that nobody has been told of yet. */
+  async toNotify(db: Queryable, engagementId: string): Promise<FdeEscalation[]> {
+    const { rows } = await db.query(
+      `select ${fdeEscalationTable.select} from fde.fde_escalations
+       where engagement_id = $1 and status = 'open' and notified_at is null and cause = 'regulated_requirement'
+       order by created_at limit 20`, [engagementId]);
+    return rows as FdeEscalation[];
+  },
+
   async countOpen(db: Queryable, engagementId: string): Promise<number> {
     const { rows } = await db.query(
       `select count(*)::int as n from fde.fde_escalations where engagement_id = $1 and status = 'open'`, [engagementId]);

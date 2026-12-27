@@ -17,10 +17,11 @@ export interface FdeRequirement {
   priority: 'mandatory' | 'optional';
   /**
    * Whose responsibility it touches (decision 5): business (the use case's owner), security (a
-   * designated security owner), administration (an administrator), or a platform security control
-   * (never withdrawn or waived).
+   * designated security owner), administration (an administrator), regulatory (a law, regulation,
+   * licence or standard: the compliance officer, where the organisation sends them there, ENG-763),
+   * or a platform security control (never withdrawn or waived).
    */
-  concern: 'business' | 'security' | 'administration' | 'platform_control';
+  concern: 'business' | 'security' | 'administration' | 'regulatory' | 'platform_control';
   status:
     | 'proposed'
     | 'confirmed'
@@ -43,7 +44,7 @@ export interface NewFdeRequirement {
   version?: number;
   kind: 'objective' | 'functional' | 'constraint' | 'non_functional' | 'success_criterion';
   priority: 'mandatory' | 'optional';
-  concern: 'business' | 'security' | 'administration' | 'platform_control';
+  concern: 'business' | 'security' | 'administration' | 'regulatory' | 'platform_control';
   status:
     | 'proposed'
     | 'confirmed'

@@ -245,7 +245,7 @@ const COMPILE_INSTRUCTIONS = [
   'person will know it worked), a statement, a source (quoted: in the person\'s own words, with quote their exact words from the question; data: found',
   'in the vocabulary; assumed: your assumption, said as one), mandatory or optional (mandatory only for what the use case fails without), a concern',
   '(business; security where it is about who may see or do something, or protecting information; administration where it is about settings, systems',
-  'or roles), and one to five acceptance criteria, each decided by build (Silo\'s own checks of what is built: it runs over the records, validates,',
+  'or roles; regulatory where a law, regulation, licence or industry standard the organisation must meet requires it), and one to five acceptance criteria, each decided by build (Silo\'s own checks of what is built: it runs over the records, validates,',
   'replays), figure (a person confirms a figure it computes: prefer this where a number shows it) or person (a person says what was built does it).',
   'Write each criterion so it can be decided. In decidedBy, the numbers (from 1) of your questions whose answers decide it. Always at least one objective.',
 ].join('\n');
@@ -261,7 +261,7 @@ const PLAN_OUTPUT = z.object({
   // ENG-626: optional, as the gateway checks the reply against the schema itself; with none, the person's words are the objective.
   requirements: z.array(z.object({
     kind: z.enum(REQUIREMENT_KINDS), statement: z.string().min(1).max(2000), source: z.enum(['quoted', 'data', 'assumed']), quote: z.string().max(2000).optional(),
-    priority: z.enum(REQUIREMENT_PRIORITIES), concern: z.enum(['business', 'security', 'administration']),
+    priority: z.enum(REQUIREMENT_PRIORITIES), concern: z.enum(['business', 'security', 'administration', 'regulatory']),
     acceptance: z.array(acceptanceCriterion).max(5), decidedBy: z.array(z.int().min(1).max(20)).max(20).optional(),
   })).max(30).optional(),
 });
@@ -740,7 +740,7 @@ const labelOf = (role: string): string => `${/^[a-z]/.test(role.toLowerCase()) ?
 
 const MISSING = z.object({
   kind: z.enum(REQUIREMENT_KINDS), statement: z.string().min(1).max(2000), priority: z.enum(REQUIREMENT_PRIORITIES),
-  concern: z.enum(['business', 'security', 'administration']), acceptance: z.array(acceptanceCriterion).max(5),
+  concern: z.enum(['business', 'security', 'administration', 'regulatory']), acceptance: z.array(acceptanceCriterion).max(5),
 });
 const TEST = z.object({
   requirement: z.string().min(1).max(20), criterion: z.int().min(1).max(10), statement: z.string().min(1).max(1000),

@@ -397,7 +397,7 @@ export function ActionTypes() {
           options={(Object.keys(STATUS) as Status[]).map((s) => ({ value: s, label: STATUS[s].label }))} />
       </Toolbar>
       <QueryView query={list} what="Action types" isEmpty={() => rows.length === 0}
-        empty={<Tutorial of="ontology.actions" icon="play" title="No Action type yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Propose one</Button>}>The AI FDE proposes them too.</Tutorial>}>
+        empty={<Tutorial of="ontology.actions" icon="play" title="No Action type yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Propose one</Button>}>The AI engineer proposes them too.</Tutorial>}>
         {() => (
           <DataTable label="Action types" rows={rows} rowKey={(a) => a.id} rowHref={(a) => hrefWith('/ontology/actions/', { action: a.id, status: status || undefined })} columns={[
             { id: 'name', header: 'Action type', primary: true, sortValue: (a) => a.displayName, cell: (a) => a.displayName },

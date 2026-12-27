@@ -31,12 +31,13 @@ export const fdeEngagementRepo = {
   // Adds charged tokens to the engagement's running total, in the transaction of the ledger
   // row, only within its token budget (metering; design: tokens_consumed). Undefined when the
   // charge would pass the budget or the engagement is not running.
-  async addTokensConsumed(db: Queryable, id: string, tokens: number): Promise<{ tokensConsumed: string; tokenBudget: string } | undefined> {
+  /** Adds tokens; refused (undefined) past the engagement's own budget, where it has one (ENG-763: null is none). */
+  async addTokensConsumed(db: Queryable, id: string, tokens: number): Promise<{ tokensConsumed: string; tokenBudget: string | null } | undefined> {
     const { rows } = await db.query(
       `update fde.fde_engagements set tokens_consumed = tokens_consumed + $2
-        where id = $1 and status = 'active' and tokens_consumed + $2 <= token_budget
+        where id = $1 and status = 'active' and (token_budget is null or tokens_consumed + $2 <= token_budget)
        returning tokens_consumed::text as "tokensConsumed", token_budget::text as "tokenBudget"`, [id, tokens]);
-    return rows[0] as { tokensConsumed: string; tokenBudget: string } | undefined;
+    return rows[0] as { tokensConsumed: string; tokenBudget: string | null } | undefined;
   },
 
   async listForOrganisation(db: Queryable, organisationId: string): Promise<FdeEngagement[]> {
@@ -52,11 +53,11 @@ export const fdeEngagementRepo = {
   },
 
   /** Adds provider cost; refused (undefined) past the budget, as the token total is. */
-  async addProviderCost(db: Queryable, id: string, pounds: string): Promise<{ consumed: string; budget: string } | undefined> {
+  async addProviderCost(db: Queryable, id: string, pounds: string): Promise<{ consumed: string; budget: string | null } | undefined> {
     const { rows } = await db.query(
       `update fde.fde_engagements set provider_cost_consumed = provider_cost_consumed + $2::numeric
-        where id = $1 and provider_cost_consumed + $2::numeric <= provider_cost_budget
+        where id = $1 and (provider_cost_budget is null or provider_cost_consumed + $2::numeric <= provider_cost_budget)
        returning provider_cost_consumed::text as consumed, provider_cost_budget::text as budget`, [id, pounds]);
-    return rows[0] as { consumed: string; budget: string } | undefined;
+    return rows[0] as { consumed: string; budget: string | null } | undefined;
   },
 };

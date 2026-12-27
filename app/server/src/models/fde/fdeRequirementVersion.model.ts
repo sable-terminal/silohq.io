@@ -13,7 +13,7 @@ export interface FdeRequirementVersion {
   version: number;
   kind: 'objective' | 'functional' | 'constraint' | 'non_functional' | 'success_criterion';
   priority: 'mandatory' | 'optional';
-  concern: 'business' | 'security' | 'administration' | 'platform_control';
+  concern: 'business' | 'security' | 'administration' | 'regulatory' | 'platform_control';
   status:
     | 'proposed'
     | 'confirmed'
@@ -54,7 +54,7 @@ export interface NewFdeRequirementVersion {
   version: number;
   kind: 'objective' | 'functional' | 'constraint' | 'non_functional' | 'success_criterion';
   priority: 'mandatory' | 'optional';
-  concern: 'business' | 'security' | 'administration' | 'platform_control';
+  concern: 'business' | 'security' | 'administration' | 'regulatory' | 'platform_control';
   status:
     | 'proposed'
     | 'confirmed'

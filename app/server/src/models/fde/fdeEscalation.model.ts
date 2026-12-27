@@ -34,6 +34,8 @@ export interface FdeEscalation {
   ticketRef: string | null;
   createdAt: string;
   updatedAt: string;
+  requirementId: string | null;
+  notifiedAt: string | null;
 }
 
 /** What a service sets on insert. Optional columns have a default or allow null. */
@@ -66,6 +68,8 @@ export interface NewFdeEscalation {
   ticketRef?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  requirementId?: string | null;
+  notifiedAt?: string | null;
 }
 
 /** What a service may change. Keys, frozen columns and timestamps never change. */
@@ -76,7 +80,8 @@ export type FdeEscalationChanges = Partial<Pick<FdeEscalation,
   | 'resolvedBy'
   | 'resolutionNote'
   | 'resolvedAt'
-  | 'ticketRef'>>;
+  | 'ticketRef'
+  | 'notifiedAt'>>;
 
 export type FdeEscalationPrimaryKey = Pick<FdeEscalation, 'id'>;
 
@@ -100,6 +105,8 @@ export const fdeEscalationTable: TableSpec<FdeEscalation> = {
     ticketRef: '"ticket_ref"',
     createdAt: '"created_at"',
     updatedAt: '"updated_at"',
+    requirementId: '"requirement_id"',
+    notifiedAt: '"notified_at"',
   },
   json: [],
   select: [
@@ -119,5 +126,7 @@ export const fdeEscalationTable: TableSpec<FdeEscalation> = {
     '"ticket_ref" as "ticketRef"',
     '"created_at" as "createdAt"',
     '"updated_at" as "updatedAt"',
+    '"requirement_id" as "requirementId"',
+    '"notified_at" as "notifiedAt"',
   ].join(', '),
 };

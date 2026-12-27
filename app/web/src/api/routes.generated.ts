@@ -507,6 +507,7 @@ export const ROUTES = {
   listMutations: { method: 'GET', path: '/api/v1/actions/mutations', keyed: false, session: 'complete', access: { permission: 'mutation.propose' }, writes: false },
   listMyApprovalRequests: { method: 'GET', path: '/api/v1/actions/approvals/asked', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyBackgroundJobs: { method: 'GET', path: '/api/v1/background-jobs', keyed: false, session: 'complete', access: 'own', writes: false },
+  listMyComplianceReviews: { method: 'GET', path: '/api/v1/fde/compliance-reviews', keyed: false, session: 'complete', access: 'service', writes: false },
   listMyMemberships: { method: 'GET', path: '/api/v1/session/memberships', keyed: false, session: 'mfa_pending', access: 'open', writes: false },
   listMyOwnableConnections: { method: 'GET', path: '/api/v1/my-model/ownable-connections', keyed: false, session: 'complete', access: 'own', writes: false },
   listMyPermittedScopes: { method: 'GET', path: '/api/v1/session/permitted-scopes', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -698,6 +699,7 @@ export const ROUTES = {
   raiseSupportTicket: { method: 'POST', path: '/api/v1/support/tickets', keyed: false, session: 'complete', access: 'service', writes: true },
   raiseWritablePointRisk: { method: 'POST', path: '/api/v1/connect/writable-points/:pointId/risk', keyed: false, session: 'complete', access: 'service', writes: true },
   rankRecognitionFindings: { method: 'POST', path: '/api/v1/recognition/rankings', keyed: false, session: 'complete', access: { permission: 'recognition.run' }, writes: false },
+  readAiEngineerSettings: { method: 'GET', path: '/api/v1/fde/settings', keyed: false, session: 'complete', access: 'service', writes: false },
   readAskArtifact: { method: 'GET', path: '/api/v1/ask/artifacts/:artifactId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskProgress: { method: 'GET', path: '/api/v1/ask/progress/:progressId', keyed: false, session: 'complete', access: 'own', writes: false },
   readAskReplayMarkings: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replay-markings', keyed: false, session: 'complete', access: 'own', writes: false },
@@ -995,6 +997,7 @@ export const ROUTES = {
   setActionEventSubscriptionStatus: { method: 'POST', path: '/api/v1/actions/event-subscriptions/:subscriptionId/status', keyed: false, session: 'complete', access: { permission: 'action.define' }, writes: true },
   setActionLedger: { method: 'POST', path: '/api/v1/warehouses/:warehouseId/action-ledger', keyed: false, session: 'complete', access: { permission: 'silo.enable' }, writes: true },
   setAgentPoolUpdatePolicy: { method: 'PUT', path: '/api/v1/connect/agent-pools/:poolId/update-policy', keyed: false, session: 'complete', access: { permission: 'agent.manage' }, writes: true },
+  setAiEngineerSettings: { method: 'PATCH', path: '/api/v1/fde/settings', keyed: false, session: 'complete', access: 'service', writes: true },
   setAskWebPolicy: { method: 'PUT', path: '/api/v1/ask/web-policy', keyed: false, session: 'complete', access: { permission: 'ask.web.manage' }, writes: true },
   setAskWebScopePolicy: { method: 'PUT', path: '/api/v1/ask/web-policy/scopes/:scopeId', keyed: false, session: 'complete', access: { permission: 'ask.web.manage' }, writes: true },
   setAutoTopup: { method: 'PUT', path: '/api/v1/billing/balances/:membershipId/auto-topup', keyed: false, session: 'complete', access: { permission: 'tokens.purchase' }, writes: true },
@@ -1628,6 +1631,7 @@ export interface Routes {
   listMutations: typeof m2.listMutations;
   listMyApprovalRequests: typeof m2.listMyApprovalRequests;
   listMyBackgroundJobs: typeof m17.listMyBackgroundJobs;
+  listMyComplianceReviews: typeof m14.listMyComplianceReviews;
   listMyMemberships: typeof m0.listMyMemberships;
   listMyOwnableConnections: typeof m42.listMyOwnableConnections;
   listMyPermittedScopes: typeof m0.listMyPermittedScopes;
@@ -1819,6 +1823,7 @@ export interface Routes {
   raiseSupportTicket: typeof m37.raiseSupportTicket;
   raiseWritablePointRisk: typeof m10.raiseWritablePointRisk;
   rankRecognitionFindings: typeof m25.rankRecognitionFindings;
+  readAiEngineerSettings: typeof m14.readAiEngineerSettings;
   readAskArtifact: typeof m4.readAskArtifact;
   readAskProgress: typeof m4.readAskProgress;
   readAskReplayMarkings: typeof m4.readAskReplayMarkings;
@@ -2116,6 +2121,7 @@ export interface Routes {
   setActionEventSubscriptionStatus: typeof m2.setActionEventSubscriptionStatus;
   setActionLedger: typeof m39.setActionLedgerRoute;
   setAgentPoolUpdatePolicy: typeof m10.setAgentPoolUpdatePolicy;
+  setAiEngineerSettings: typeof m14.setAiEngineerSettings;
   setAskWebPolicy: typeof m4.setAskWebPolicy;
   setAskWebScopePolicy: typeof m4.setAskWebScopePolicy;
   setAutoTopup: typeof m6.setAutoTopup;

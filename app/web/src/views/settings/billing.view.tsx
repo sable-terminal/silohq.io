@@ -8,7 +8,7 @@
 // how much of their allocation is used.
 
 import { useState, type ReactNode } from 'react';
-import type { Output } from '../../api/client.api.ts';
+import type { Input, Output } from '../../api/client.api.ts';
 import { Badge, type Tone } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
 import { Button } from '../../components/button.component.tsx';
@@ -486,6 +486,7 @@ export function Tokens() {
   return (
     <Page title="Tokens and allowances" description="What each person may use this period, what they have used, and every charge, by whom and on what." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
+        <AiEngineer />
         <Toolbar>
           <SelectField label="Person" value={member} placeholder="Everyone" onChange={(e) => set({ member: e.target.value === '' ? undefined : e.target.value })}
             options={people.members.map((m) => ({ value: m.membershipId, label: m.displayName }))} />
@@ -506,6 +507,65 @@ export function Tokens() {
         </Section>
       </div>
     </Page>
+  );
+}
+
+/**
+ * ENG-763: the AI engineer's monthly limit, in pounds at the top-up price, and regulatory review: every regulatory
+ * requirement of what it builds goes to the compliance officer, who alone decides it. The limit is changed by those who
+ * manage billing or a super admin; the review by a super admin. Shown to whoever may read it; nothing to anyone else.
+ */
+function AiEngineer() {
+  const say = useToast();
+  const people = useDirectory();
+  const read = useQuery('readAiEngineerSettings', {});
+  const set = useMutation('setAiEngineerSettings', { invalidates: ['readAiEngineerSettings', 'getEngagement', 'listEngagements'] });
+  const [limit, setLimit] = useState<string | undefined>(undefined);
+  const [officer, setOfficer] = useState<string | undefined>(undefined);
+  if (read.data === undefined) return null;
+  const s = read.data;
+  const shown = limit ?? s.monthlyLimit;
+  const chosen = officer ?? s.complianceOfficerMembershipId ?? '';
+  const valid = /^\d{1,8}(\.\d{1,2})?$/.test(shown.trim());
+  const members = people.members.filter((m) => m.status === 'active').map((m) => ({ value: m.membershipId, label: m.displayName }));
+  const save = async (body: NonNullable<Input<'setAiEngineerSettings'>['body']>, said: string) => {
+    const r = await set.run({ body });
+    if (r.ok) { setLimit(undefined); setOfficer(undefined); say(said); }
+  };
+  return (
+    <Section title="AI engineer" description="Its work is paid from your plan, as other AI work is. This holds what it may spend each calendar month; it pauses when the limit is used, and starts again on the 1st.">
+      <Panel>
+        <div className={styles.stack} data-grow-host="">
+          <Properties columns={3} items={[
+            ['This month', `£${s.month.spent} of £${s.month.limit}${s.month.reached ? ', used up' : ''}`],
+            ['Kind of work', s.kind === 'sovereign' ? 'Sovereign: this Silo runs where your data must stay' : s.kind === 'regulated' ? 'Regulated' : s.kind === 'enterprise' ? 'Enterprise, on your contract' : 'Standard'],
+            ['Regulatory requirements', s.regulatoryReview && s.complianceOfficerMembershipId !== null ? `Sent to ${people.nameOf(s.complianceOfficerMembershipId)}` : 'Decided by each use case\'s owner'],
+          ]} />
+          <form className={styles.row} onSubmit={(event) => { event.preventDefault(); void save({ monthlyLimit: shown.trim() }, `Monthly limit set to £${Number(shown).toFixed(2)}`); }}>
+            <TextField label="Monthly limit (£)" inputMode="decimal" value={shown} onChange={(e) => setLimit(e.target.value)} disabled={!s.mayChangeLimit}
+              hint={s.mayChangeLimit ? 'At the top-up price of £20 per 100 tokens.' : 'Changed by someone who manages billing, or a super admin.'} />
+            {s.mayChangeLimit ? <Button type="submit" pending={set.pending} blocked={set.blocked} disabled={!valid || shown.trim() === s.monthlyLimit}>Save the limit</Button> : null}
+          </form>
+          <Switch label="Send every regulatory requirement to a compliance officer" checked={s.regulatoryReview} disabled={!s.mayChangeReview || set.pending}
+            hint={s.mayChangeReview
+              ? 'A requirement that comes from a law, regulation, licence or standard goes to them, and only they confirm, change or withdraw it. Nothing is built for it until they have.'
+              : 'Changed by a super admin.'}
+            onChange={(on) => {
+              if (on && chosen === '') { say('Choose the compliance officer first'); return; }
+              void save(on ? { regulatoryReview: true, complianceOfficerMembershipId: chosen } : { regulatoryReview: false },
+                on ? `Regulatory requirements go to ${people.nameOf(chosen)}` : 'Regulatory requirements are decided by each use case\'s owner');
+            }} />
+          <span className={styles.row}>
+            <SelectField label="Compliance officer" value={chosen} placeholder="Choose someone" options={members} disabled={!s.mayChangeReview}
+              onChange={(e) => setOfficer(e.target.value)} hint="They need to see the AI engineer's work, for example as Security reviewer." />
+            {s.mayChangeReview && chosen !== '' && chosen !== (s.complianceOfficerMembershipId ?? '') ? (
+              <Button pending={set.pending} onClick={() => void save({ complianceOfficerMembershipId: chosen }, `${people.nameOf(chosen)} is the compliance officer`)}>Make them the officer</Button>
+            ) : null}
+          </span>
+          {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
+        </div>
+      </Panel>
+    </Section>
   );
 }
 

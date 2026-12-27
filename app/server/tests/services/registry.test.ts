@@ -91,7 +91,7 @@ before(async () => {
   orchestrator = createOrchestrator({ databases, services, logger: quiet, cellId: CELL_ID, providerPrice: { inputPerMillion: 3, outputPerMillion: 15 } });
   await r.cell.migrate.query('update billing.token_balances set purchased_remaining = 1000 where membership_id = $1', [r.root.membershipId]);
   const engagement = await r.gateway.call(f.startEngagement, {
-    body: { name: 'Restocking', goals: 'Plan restocking from orders', engagementClass: 'enterprise', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
+    body: { name: 'Restocking', goals: 'Plan restocking from orders', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
   }, r.keyed(r.root));
   engagementId = engagement.id;
 });

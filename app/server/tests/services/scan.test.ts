@@ -184,7 +184,7 @@ describe('a finding\'s fix follows it from scan to scan (ENG-561)', () => {
 
   before(async () => {
     engagementId = (await r.gateway.call(startEngagement, {
-      body: { name: 'Fixes', goals: 'Fix what the scan finds', engagementClass: 'enterprise', tokenBudget: 100, providerCostBudget: '5.00', rateLimits: { attemptsPerTask: 1 } },
+      body: { name: 'Fixes', goals: 'Fix what the scan finds', tokenBudget: 100, providerCostBudget: '5.00', rateLimits: { attemptsPerTask: 1 } },
     }, r.keyed(r.root))).id;
   });
 

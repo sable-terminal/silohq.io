@@ -1,7 +1,7 @@
 'use client';
 
 // Which team a new connection belongs to, wherever one is made (a connection from the catalogue, connecting by name or from
-// documentation, the connector builder, the AI FDE). ENG-762 (Tommy, 26 Dec 2026): not asked. It is the maker's own team,
+// documentation, the connector builder, the AI engineer). ENG-762 (Tommy, 26 Dec 2026): not asked. It is the maker's own team,
 // whose admins manage it; a super admin may give it to any team, or keep it organisation-wide (the organisation-wide team,
 // which is where theirs goes when they are in no team); someone in several teams may pick another of theirs. Where the
 // person may add no connection, the field says why, by the organisation's rule (anyone, team admins, or super admins only,

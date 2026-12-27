@@ -765,7 +765,9 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     for (const kind of ['App', 'Workbook', 'Report', 'Pipeline', 'Notebook', 'ML model', 'AI agent']) {
       await library.getByRole('cell', { name: kind, exact: true }).first().waitFor();
     }
-    assert.equal(await page.getByRole('navigation', { name: 'Apps and tools sections' }).count(), 0, 'one list: no tabs of kinds');
+    // One list, no tab per kind; ENG-763: the AI engineer is the area's other section, beside it.
+    assert.deepEqual((await page.getByRole('navigation', { name: 'Apps and tools sections' }).getByRole('link').allInnerTexts()).map((t) => t.trim()),
+      ['Library', 'AI engineer'], 'one list: no tabs of kinds');
     await page.getByLabel('Kind').selectOption('model');
     await page.waitForURL(/kind=model/);
     await library.getByRole('row').filter({ hasText: 'Region from rating' }).waitFor();

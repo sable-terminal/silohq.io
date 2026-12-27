@@ -189,7 +189,7 @@ before(async () => {
     browser: standInBrowser, appTests: standInAppTests });
   await r.cell.migrate.query('update billing.token_balances set purchased_remaining = 1000 where membership_id = $1', [r.root.membershipId]);
   const engagement = await gateway.call(f.startEngagement, {
-    body: { name: 'Restocking', goals: 'Plan restocking from orders', engagementClass: 'enterprise', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
+    body: { name: 'Restocking', goals: 'Plan restocking from orders', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
   }, r.keyed(r.root));
   engagementId = engagement.id;
 });
@@ -785,5 +785,61 @@ describe('the assurance FDE operates what is built in the cell\'s browser (ENG-6
     assert.deepEqual([test.kind, test.result, test.run?.outcome, test.run?.role, test.run?.piece], ['app', 'passed', 'passed', 'Member', 'Supplier ratings']);
     assert.deepEqual(test.run!.steps.map((x) => [x.did, x.outcome]), [['Opened the app', 'done'], ['Looked for "Supplier 1"', 'done']]);
     assert.equal(test.run!.evidence, false, 'no object storage here: the words are kept, and said so');
+  });
+});
+
+describe('ENG-763: regulatory review sends a regulatory requirement to the compliance officer', () => {
+  test('proposed, it goes to the compliance officer, who is told; only they confirm it, and their decision closes its review', async () => {
+    const officer = await r.cell.member('compliance@acme.example', 'Security reviewer');
+    await gateway.call(f.setAiEngineerSettings, { body: { regulatoryReview: true, complianceOfficerMembershipId: officer.membershipId } }, asRoot());
+    const described = await gateway.call(uc.describeUseCase, { params: { engagementId },
+      body: { description: 'Keep a record of every supplier\'s rating, as the regulator requires.' } }, r.keyed(r.root));
+    r.modelReplies.push({ summary: 'A record of supplier ratings.', gaps: [], questions: [],
+      blocks: [{ block: 'app', purpose: 'keep the record', uses: ['supplier', 'supplier.rating'] }],
+      requirements: [
+        { kind: 'objective', statement: 'Every supplier\'s rating recorded', source: 'quoted', quote: 'Keep a record of every supplier\'s rating', priority: 'mandatory',
+          concern: 'business', acceptance: [{ criterion: 'An app shows each supplier with its rating.', check: 'person' }] },
+        { kind: 'constraint', statement: 'Kept as the regulator requires', source: 'quoted', quote: 'as the regulator requires', priority: 'mandatory',
+          concern: 'regulatory', acceptance: [{ criterion: 'The compliance officer confirms the record meets the rule', check: 'person' }] },
+      ] });
+    await step();
+    const id = described.id;
+    const readIt = () => gateway.call(uc.getUseCase, { params: { useCaseId: id } }, asRoot());
+    const u = await readIt();
+    const [business, regulatory] = u.requirements;
+    assert.deepEqual([business!.concern, regulatory!.concern], ['business', 'regulatory']);
+    const reviews = async () => (await gateway.call(f.listEscalations, { params: { engagementId } }, asRoot())).escalations.filter((x) => x.cause === 'regulated_requirement');
+    const [review] = await reviews();
+    assert.deepEqual([review!.path, review!.status, review!.requirementId, review!.useCaseId], ['compliance_officer', 'open', regulatory!.id, id]);
+
+    const waiting = await gateway.call(f.listMyComplianceReviews, {}, r.cell.as(officer));
+    assert.deepEqual(waiting.reviews.map((x) => [x.escalationId, x.requirementId, x.ref, x.statement, x.useCaseId]),
+      [[review!.id, regulatory!.id, 'REQ-002', 'Kept as the regulator requires', id]], 'what waits on them, in its words');
+    assert.deepEqual((await gateway.call(f.listMyComplianceReviews, {}, asRoot())).reviews, [], 'nothing for anyone else');
+
+    await step();
+    const told = await gateway.call(listNotifications, { query: {} }, r.cell.as(officer));
+    assert.ok(told.notifications.some((n) => n.kind === 'compliance_review' && n.fdeEscalationId === review!.id), 'the officer is told');
+    await step();
+    const notices = (await gateway.call(listNotifications, { query: {} }, r.cell.as(officer))).notifications.filter((n) => n.kind === 'compliance_review');
+    assert.deepEqual(notices.map((n) => n.channel).sort(), ['email', 'in_app'], 'once, in the product and by email');
+
+    await assert.rejects(confirmAll(id), { code: 'fde.compliance_officer_only' }, 'the use case\'s owner cannot confirm a regulatory requirement');
+    await assert.rejects(gateway.call(f.resolveEscalation, { params: { escalationId: review!.id }, body: { note: 'fine' } }, asRoot()), { code: 'fde.compliance_officer_only' });
+    await assert.rejects(gateway.call(uc.withdrawUseCaseRequirement, { params: { requirementId: regulatory!.id }, body: { version: regulatory!.version, reason: 'not needed' } },
+      asRoot()), { code: 'fde.compliance_officer_only' });
+    await gateway.call(uc.confirmUseCaseRequirements, { params: { useCaseId: id }, body: { requirements: [{ id: business!.id, version: business!.version }] } }, asRoot());
+    assert.equal((await readIt()).status, 'asking', 'nothing is built while the officer has not decided');
+    await assert.rejects(gateway.call(uc.confirmUseCaseRequirements, { params: { useCaseId: id }, body: { requirements: [{ id: business!.id, version: business!.version + 1 }] } },
+      r.cell.as(officer)), { code: 'fde.not_permitted' }, 'the officer decides regulatory requirements only');
+    const decided = await gateway.call(uc.confirmUseCaseRequirements, { params: { useCaseId: id }, body: { requirements: [{ id: regulatory!.id, version: regulatory!.version }] } },
+      r.cell.as(officer));
+    assert.deepEqual(decided.requirements.map((x) => x.status), ['confirmed', 'confirmed']);
+    assert.equal(decided.status, 'ready');
+    const [closed] = await reviews();
+    assert.deepEqual([closed!.status, closed!.resolvedBy], ['resolved', officer.membershipId], 'their decision closes the review');
+    assert.deepEqual((await gateway.call(f.listMyComplianceReviews, {}, r.cell.as(officer))).reviews, [], 'nothing waits on them now');
+    await gateway.call(uc.abandonUseCase, { params: { useCaseId: id } }, asRoot());
+    await gateway.call(f.setAiEngineerSettings, { body: { regulatoryReview: false } }, asRoot());
   });
 });

@@ -2,6 +2,12 @@
 // a confirmed ontology, governed action types and working applications, through ten stages.
 // It proposes; people confirm; its service principals execute and never authorise.
 //
+// ENG-763 (26 Dec 2026): called the AI engineer, in Apps and tools. Starting one asks only a name and what to build or
+// improve: its kind follows the deployment and the organisation's settings, never chosen (sovereign on a sovereign cell;
+// regulated where the organisation sends regulatory requirements to its compliance officer; enterprise on a contract);
+// it is paid as before within the organisation's monthly limit, so it asks for no budget. Stages 0 to 3 pass on their own
+// once their criteria are met ("Systems ready"); the owner signs off stage 4 and every stage after.
+//
 // Who may do what (49.8): fde.engage starts, pauses, resumes, closes, confirms stage exits,
 // sets limits and accepts handover; fde.stop stops; fde.view reads; fde.supervise (a
 // deployment engineer) facilitates sessions, raises and resolves escalations and lowers limits;
@@ -44,6 +50,8 @@ export const stageView = z.object({
   exitCriteria: z.array(z.object({ criterion: z.string(), check: z.string(), met: z.boolean().nullable() })),
   failureDetail: z.record(z.string(), z.json()).nullable(),
   exitConfirmedBy: z.uuid().nullable(),
+  /** ENG-763: passed on its own, its criteria met (stages 0 to 3 only). */
+  automatic: z.boolean(),
   enteredAt: z.string().nullable(),
   exitedAt: z.string().nullable(),
 });
@@ -60,9 +68,10 @@ export const engagementView = z.object({
   ownerMembershipId: z.uuid(),
   supervisingEngineerMembershipId: z.uuid().nullable(),
   scopeId: z.uuid().nullable(),
-  tokenBudget: z.string(),
+  /** Null: no budget of its own (ENG-763); the organisation's monthly limit holds. */
+  tokenBudget: z.string().nullable(),
   tokensConsumed: z.string(),
-  providerCostBudget: z.string(),
+  providerCostBudget: z.string().nullable(),
   providerCostConsumed: z.string(),
   rateLimits,
   modelRoute: z.string(),
@@ -82,6 +91,13 @@ export const principalView = z.object({
 
 // ----------------------------------------------------------------------------- engagements
 
+/** ENG-763: the month's AI engineer charges against the organisation's limit, in pounds at the top-up price. */
+export const monthUse = z.object({
+  limit: z.string(), spent: z.string(), reached: z.boolean(),
+  /** The first instant of the month (UTC); the limit starts again on the 1st. */
+  from: z.string(),
+});
+
 export const startEngagement = defineContract({
   service: 'fde-orchestrator', name: 'startEngagement', method: 'POST', path: '/v1/fde/engagements', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed',
@@ -89,9 +105,9 @@ export const startEngagement = defineContract({
     name: z.string().trim().min(1).max(200),
     /** The organisation's own description of what the engagement is for; the model reads it as vocabulary. */
     goals: z.string().trim().min(1).max(4_000),
-    engagementClass: z.enum(ENGAGEMENT_CLASSES).default('standard'),
-    tokenBudget: z.int().min(0).max(100_000_000),
-    providerCostBudget: pounds,
+    /** Optional caps of the engagement's own, under the organisation's monthly limit; none by default (ENG-763). */
+    tokenBudget: z.int().min(0).max(100_000_000).optional(),
+    providerCostBudget: pounds.optional(),
     rateLimits: rateLimits.partial().optional(),
     /** When fde.engage is held at a scope only: the engagement is confined to it (49.8). */
     scopeId: z.uuid().optional(),
@@ -115,6 +131,8 @@ export const getEngagement = defineContract({
     /** Proposals by status; a status with none is absent. */
     proposals: z.partialRecord(z.enum(PROPOSAL_STATUSES), z.int()),
     openEscalations: z.int(),
+    /** ENG-763: the organisation's monthly limit for its AI engineer, and this month's use of it. */
+    month: monthUse,
   }),
 });
 
@@ -134,8 +152,9 @@ export const setEngagementLimits = defineContract({
   service: 'fde-orchestrator', name: 'setEngagementLimits', method: 'PATCH', path: '/v1/fde/engagements/:engagementId/limits', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: engagementParam,
   body: z.strictObject({
-    tokenBudget: z.int().min(0).max(100_000_000).optional(),
-    providerCostBudget: pounds.optional(),
+    /** Null removes the engagement's own budget, leaving the organisation's monthly limit. */
+    tokenBudget: z.int().min(0).max(100_000_000).nullable().optional(),
+    providerCostBudget: pounds.nullable().optional(),
     rateLimits: rateLimits.partial().optional(),
   }),
   response: engagementView,
@@ -210,7 +229,7 @@ export const getHandover = defineContract({
   response: handoverView,
 });
 
-/** Every FDE principal is revoked, but Reliability when kept, under a successor engagement with its own budget. */
+/** Every FDE principal is revoked, but Reliability when kept, under a successor engagement (a budget of its own, optional). */
 export const acceptHandover = defineContract({
   service: 'fde-orchestrator', name: 'acceptHandover', method: 'POST', path: '/v1/fde/engagements/:engagementId/handover', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: engagementParam,
@@ -218,8 +237,7 @@ export const acceptHandover = defineContract({
     keepReliability: z.boolean().default(false),
     reliabilityTokenBudget: z.int().min(0).max(100_000_000).optional(),
     reliabilityProviderCostBudget: pounds.optional(),
-  }).refine((b) => !b.keepReliability || (b.reliabilityTokenBudget !== undefined && b.reliabilityProviderCostBudget !== undefined),
-    'Reliability kept runs under its own budget'),
+  }),
   response: engagementView.extend({ successorEngagementId: z.uuid().nullable() }),
 });
 
@@ -424,7 +442,9 @@ export const ESCALATION_PATHS = ['support_ticket', 'ontology_owner', 'engaging_a
 
 export const escalationView = z.object({
   id: z.uuid(), cause: z.enum(ESCALATION_CAUSES), path: z.enum(ESCALATION_PATHS), status: z.enum(['open', 'resolved']),
-  proposalId: z.uuid().nullable(), taskId: z.uuid().nullable(), stageId: z.uuid().nullable(), ticketRef: z.string().nullable(),
+  proposalId: z.uuid().nullable(), taskId: z.uuid().nullable(), stageId: z.uuid().nullable(),
+  /** ENG-763: the regulatory requirement sent to the compliance officer, with its use case. */
+  requirementId: z.uuid().nullable(), useCaseId: z.uuid().nullable(), ticketRef: z.string().nullable(),
   raisedByMembershipId: z.uuid().nullable(), resolvedBy: z.uuid().nullable(), resolutionNote: z.string().nullable(), createdAt: z.string(),
 });
 
@@ -433,8 +453,10 @@ export const raiseEscalation = defineContract({
   context: 'organisation', idempotency: 'none', params: engagementParam,
   body: z.strictObject({
     cause: z.enum(ESCALATION_CAUSES), path: z.enum(ESCALATION_PATHS), proposalId: z.uuid().optional(), taskId: z.uuid().optional(),
-    ticketRef: z.string().trim().min(1).max(200).optional(),
-  }).refine((b) => b.proposalId !== undefined || b.taskId !== undefined, 'an escalation names a proposal or a task'),
+    requirementId: z.uuid().optional(), ticketRef: z.string().trim().min(1).max(200).optional(),
+  }).refine((b) => b.proposalId !== undefined || b.taskId !== undefined || b.requirementId !== undefined, 'an escalation names a proposal, a task or a requirement')
+    .refine((b) => b.cause !== 'regulated_requirement' || (b.requirementId !== undefined && b.path === 'compliance_officer'),
+      'a regulated requirement goes to the compliance officer, with the requirement it is about'),
   response: escalationView,
   status: 201,
 });
@@ -450,4 +472,51 @@ export const listEscalations = defineContract({
   service: 'fde-orchestrator', name: 'listEscalations', method: 'GET', path: '/v1/fde/engagements/:engagementId/escalations', callers: CALLERS,
   context: 'organisation', idempotency: 'none', params: engagementParam,
   response: z.object({ escalations: z.array(escalationView) }),
+});
+
+// ----------------------------------------------------------------------------- the organisation's settings (ENG-763)
+
+export const aiEngineerSettingsView = z.object({
+  /** Pounds a calendar month (UTC), at the top-up price of £20 per 100 tokens. */
+  monthlyLimit: z.string(),
+  month: monthUse,
+  /** Every regulatory requirement of what it builds goes to the compliance officer, who alone confirms or changes one. */
+  regulatoryReview: z.boolean(),
+  complianceOfficerMembershipId: z.uuid().nullable(),
+  /** What a new engagement's kind would be, and why: it follows the deployment and these settings, never chosen. */
+  kind: z.enum(ENGAGEMENT_CLASSES),
+  sovereignCell: z.boolean(),
+  contract: z.boolean(),
+  /** Whether the reader may change the limit (billing.manage, or a super admin) and the review (a super admin). */
+  mayChangeLimit: z.boolean(),
+  mayChangeReview: z.boolean(),
+});
+
+export const readAiEngineerSettings = defineContract({
+  service: 'fde-orchestrator', name: 'readAiEngineerSettings', method: 'GET', path: '/v1/fde/settings', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  response: aiEngineerSettingsView,
+});
+
+export const setAiEngineerSettings = defineContract({
+  service: 'fde-orchestrator', name: 'setAiEngineerSettings', method: 'PATCH', path: '/v1/fde/settings', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({
+    monthlyLimit: z.string().regex(/^\d{1,8}(\.\d{1,2})?$/, 'pounds, to the penny').optional(),
+    regulatoryReview: z.boolean().optional(),
+    complianceOfficerMembershipId: z.uuid().nullable().optional(),
+  }).refine((b) => Object.keys(b).length > 0, 'nothing to change'),
+  response: aiEngineerSettingsView,
+});
+
+/** ENG-763: the regulatory requirements waiting on the caller as compliance officer; none for anyone else. */
+export const listMyComplianceReviews = defineContract({
+  service: 'fde-orchestrator', name: 'listMyComplianceReviews', method: 'GET', path: '/v1/fde/compliance-reviews', callers: CALLERS,
+  context: 'organisation', idempotency: 'none',
+  response: z.object({
+    reviews: z.array(z.object({
+      escalationId: z.uuid(), engagementId: z.uuid(), engagementName: z.string(), useCaseId: z.uuid(), useCase: z.string(),
+      requirementId: z.uuid(), ref: z.string(), version: z.int(), statement: z.string(), createdAt: z.string(),
+    })),
+  }),
 });

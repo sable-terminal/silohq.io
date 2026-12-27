@@ -50,6 +50,14 @@ export const tokenTransactionRepo = {
     return rows as EngagementTotal[];
   },
 
+  /** Tokens charged to the organisation's AI engineer engagements since `from` (ENG-763: the monthly limit). */
+  async engagementTokensSince(db: Queryable, organisationId: string, from: string): Promise<number> {
+    const { rows } = await db.query(
+      `select coalesce(sum(weight), 0)::text as used from billing.token_transactions
+       where organisation_id = $1 and engagement_id is not null and pool = 'tokens' and occurred_at >= $2`, [organisationId, from]);
+    return Number((rows[0] as { used: string }).used);
+  },
+
   /** Tokens the organisation consumed from its allowances and its contract since `from` (74.3 overage). */
   async contractedTokensUsedSince(db: Queryable, from: string): Promise<number> {
     const { rows } = await db.query(

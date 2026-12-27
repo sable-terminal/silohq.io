@@ -194,10 +194,10 @@ export const TUTORIALS = {
     { icon: 'play', title: 'Changes are sent', copy: 'Governed changes go to it as signed events.' },
     { icon: 'pause', title: 'Pause and resume', copy: 'At any time.' },
   ] },
-  'connect.fde': { steps: [
-    { icon: 'sparkle', title: 'Start an engagement', copy: 'The AI FDE onboards your systems, from connection to working apps.' },
-    { icon: 'ask', title: 'Answer its questions', copy: 'Describe a use case; it asks what it needs to know.' },
-    { icon: 'check', title: 'Decide its proposals', copy: 'Follow its stages, accept or decide what it proposes, and accept the hand-over.' },
+  'studio.engineer': { steps: [
+    { icon: 'sparkle', title: 'Say what to build or improve', copy: 'In your own words. You own the work and sign off each step.' },
+    { icon: 'ask', title: 'Answer its questions', copy: 'It asks what it cannot work out from your systems.' },
+    { icon: 'check', title: 'Accept what it proposes', copy: 'Actions, apps, checks and dashboards, each step in order. Nothing changes until someone accepts it.' },
   ] },
   'connect.discovery': { need: ['agent'], steps: [
     { icon: 'search', title: 'Authorise a scan', copy: 'Each scan is authorised and approved on its own.' },

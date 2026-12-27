@@ -24,6 +24,7 @@ import {
 } from '../../repos/fde/index.repo.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import type { Piece } from './useCaseTasks.service.ts';
+import { sendForReview } from './aiEngineer.service.ts';
 
 export interface Criterion { criterion: string; check: 'build' | 'figure' | 'person' }
 type Version = FdeRequirementVersion;
@@ -102,6 +103,8 @@ export async function proposeRequirements(db: Queryable, u: FdeUseCase, principa
     }
     made.push(r);
   }
+  // ENG-763: a regulatory requirement goes to the compliance officer, where the organisation sends them there.
+  await sendForReview(db, u, made, u.id);
   return made;
 }
 

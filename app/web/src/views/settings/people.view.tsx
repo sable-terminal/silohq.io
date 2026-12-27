@@ -42,7 +42,7 @@ const ROLE_HINT: Record<string, string> = {
   'Super admin': 'Everything, everywhere: sign-in, security, markings, billing and every setting. Keep it to two or three people.',
   Admin: 'Runs their part of the organisation: invites and suspends people, manages connections, agents, apps and Siloes, and reads the audit log. Choose the scope they run in In.',
   Member: 'Uses Silo: searches, asks, opens apps, builds their own and proposes changes, within what they are granted.',
-  'Security reviewer': 'Reads and exports the audit log and lineage, and sees the AI FDE\'s work. Changes nothing; give Member as well for everyday use.',
+  'Security reviewer': 'Reads and exports the audit log and lineage, and sees the AI engineer\'s work. Changes nothing; give Member as well for everyday use.',
   Billing: 'Manages the plan, invoices, tokens and seats, and nothing else.',
   'Physical operations': 'Approves Actions that move physical equipment. Give Member as well for everyday use.',
   Developer: 'Uses Silo from code as themselves, with credentials that do only what they can (the Developer area). Give Member as well for everyday use.',

@@ -44,7 +44,7 @@ export const PROPOSAL_STATUS: Record<Proposal['status'], { label: string; tone: 
   withdrawn: { label: 'Withdrawn', tone: 'neutral' },
 };
 
-export const ORIGIN: Record<Proposal['origin'], string> = { person: 'A person', derivation: 'Drafted from a system', ai_fde: 'The AI FDE', rollback: 'A rollback' };
+export const ORIGIN: Record<Proposal['origin'], string> = { person: 'A person', derivation: 'Drafted from a system', ai_fde: 'The AI engineer', rollback: 'A rollback' };
 
 /** Who a proposal waits on, in words, by the permission it needs. */
 export const NEEDS: Record<'ontology.confirm' | 'ontology.manage', string> = { 'ontology.confirm': 'someone who may confirm model changes', 'ontology.manage': 'someone who may manage the model' };

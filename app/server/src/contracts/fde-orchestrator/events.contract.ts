@@ -25,6 +25,8 @@ export const FDE_EVENTS = [
   'fde_requirement_withdrawn', 'fde_requirement_waived', 'fde_release_gate_evaluated', 'fde_requirement_delivered',
   // ENG-627: independent assurance: the contract reviewed for depth, tests written, verdicts recorded, a repair asked for.
   'fde_depth_reviewed', 'fde_assurance_tests_written', 'fde_assurance_verified', 'fde_repair_requested',
+  // ENG-763: the organisation's AI engineer settings changed: its monthly limit, regulatory review or compliance officer.
+  'ai_engineer_settings_changed',
 ] as const;
 export type FdeEvent = (typeof FDE_EVENTS)[number];
 

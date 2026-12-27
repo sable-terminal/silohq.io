@@ -114,7 +114,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/connect/migration/': MigrationChecks,
   '/connect/loads/': BulkLoads,
   '/connect/builder/': Builder,
-  '/connect/fde/': Fde,
+  '/studio/engineer/': Fde,
   '/ontology/model/': Model,
   '/ontology/understanding/': OrganisationUnderstanding,
   '/ontology/metrics/': Metrics,

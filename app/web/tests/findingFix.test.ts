@@ -130,7 +130,7 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
       serviceUrls: Object.fromEntries(Object.entries(r.cell.ports).map(([n, p]) => [n, `http://127.0.0.1:${p}`])) } });
     orchestrator = createOrchestrator({ databases, services, logger: quiet, cellId: CELL_ID, providerPrice: { inputPerMillion: 3, outputPerMillion: 15 } });
     engagementId = (await r.gateway.call(startEngagement, {
-      body: { name: 'Fixes', goals: 'Fix what the scan finds', engagementClass: 'enterprise', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
+      body: { name: 'Fixes', goals: 'Fix what the scan finds', tokenBudget: 500, providerCostBudget: '25.00', rateLimits: { attemptsPerTask: 1 } },
     }, r.keyed(r.root))).id;
 
     browser = await launch();
@@ -170,7 +170,7 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
       questions: [{ question: 'Which deliveries count as late?', purpose: 'Decides which goods are counted.', answerKind: 'choice', options: ['Any day late', 'More than a week late'], required: true }],
     });
     await nextStep().getByRole('button', { name: 'Have it fixed' }).click();
-    await page.getByText(/Asked: the AI FDE is reading it/).waitFor();
+    await page.getByText(/Asked: the AI engineer is reading it/).waitFor();
     await stepIs('Being worked out');
     await step();
     await stepIs('Answer 1 question');
@@ -271,6 +271,46 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
     } finally {
       for (const g of GOODS) g.received_on = was.get(g.id)!;
     }
+    assert.deepEqual(problems, []);
+  });
+  test('ENG-763: the AI engineer, in Apps and tools: started with a name and what to build; its kind and the month\'s limit said, never asked; its steps in order; its limit on Tokens and allowances', async () => {
+    await page.goto(`${origin}/connect/fde/`);
+    await page.waitForURL(`${origin}/studio/engineer/`);
+    await page.getByRole('heading', { level: 1, name: 'AI engineer' }).waitFor();
+    await page.getByRole('button', { name: 'Give it work' }).first().click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByText(/Enterprise: paid from your contract/).waitFor();
+    await dialog.getByText(/within the AI engineer's monthly limit/).waitFor();
+    assert.equal(await dialog.getByRole('textbox').count(), 2, 'two things asked: a name, and what to build or improve');
+    assert.equal(await dialog.getByText(/Kind of engagement|Token budget|Model cost budget/).count(), 0, 'no kind and no budget to choose');
+    await shot(page, 'ai-engineer-start');
+    await dialog.getByLabel('Name').fill('Late orders');
+    await dialog.getByLabel('What should it build or improve?').fill('See which suppliers deliver late, and tell the buyers.');
+    await dialog.getByRole('button', { name: 'Start', exact: true }).click();
+    await page.getByRole('heading', { level: 1, name: 'Late orders' }).waitFor();
+    const titles = await page.getByRole('heading', { level: 3, name: /^\d\. / }).allInnerTexts();
+    assert.deepEqual(titles.map((t) => t.replace(/\s*\(optional\)/, '')), ['1. Systems ready', '2. Actions', '3. Apps', '4. Checks and detectors', '5. Scenarios', '6. Hand-over']);
+    await page.getByText('Step 1 of 6, Systems ready').first().waitFor();
+
+    // The orchestrator's next look: a system is connected, so that check passes on its own.
+    const id = new URL(page.url()).searchParams.get('engagement')!;
+    await orchestrator.step(r.cell.org, id);
+    await page.reload();
+    await page.getByText('A system is connected', { exact: true }).waitFor();
+    await page.getByText('Every system Silo found is in or out of scope: being checked').waitFor();
+    // The next: Silo lists the systems it found, each waiting for someone to put it in or out of scope.
+    await orchestrator.step(r.cell.org, id);
+    await page.reload();
+    await page.getByText('Every system Silo found is in or out of scope: not yet').waitFor();
+    await shot(page, 'ai-engineer-steps');
+
+    await page.goto(`${origin}/settings/tokens/`);
+    await page.getByRole('heading', { name: 'AI engineer' }).waitFor();
+    await page.getByLabel('Monthly limit (£)').fill('250');
+    await page.getByRole('button', { name: 'Save the limit' }).click();
+    await page.getByText('Monthly limit set to £250.00').waitFor();
+    await page.getByText(/of £250\.00/).first().waitFor();
+    await shot(page, 'ai-engineer-settings');
     assert.deepEqual(problems, []);
   });
 });

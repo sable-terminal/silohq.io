@@ -135,7 +135,7 @@ export function splitReferences(text: string): (string | { ref: string })[] {
   return out;
 }
 
-/** A plan's shape, as the AI FDE may be told it: its types and properties by id, never a filter's value. */
+/** A plan's shape, as the AI engineer may be told it: its types and properties by id, never a filter's value. */
 export interface PlanShape {
   nodes: readonly { objectTypeId?: string | undefined }[];
   aggregate?: { groupBy: readonly { property: string }[]; measures: readonly { fn: string; property?: string | undefined }[] } | undefined;
@@ -143,7 +143,7 @@ export interface PlanShape {
 const MEASURE_WORDS: Readonly<Record<string, string>> = { sum: 'the total', avg: 'the average', min: 'the lowest', max: 'the highest', count_distinct: 'the distinct count of' };
 
 /**
- * D421: what Ask made, described to the AI FDE as a use case for an app that keeps an eye on it: what each answer is
+ * D421: what Ask made, described to the AI engineer as a use case for an app that keeps an eye on it: what each answer is
  * about in the vocabulary's names (types, measures, what they are grouped by), never a value it holds or a filter's
  * value, so nothing of the organisation's records goes to the model. Pure.
  */
