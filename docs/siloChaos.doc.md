@@ -1230,6 +1230,23 @@ Each fix below is a rule of evidence for any system; the estates only measure.
   never the key itself and never by a key transform; bare numbers fall in any run of record numbers and are not. It is
   judged, validated and given meaning as any link.
 
+**Measured after the general fixes, 27 December 2026** (b75ed234; not independent: every estate below had been seen):
+
+| | Proven with no person | Discovered | Wrong links used as fact |
+|---|---|---|---|
+| The realistic estate (42 joins) | 39 (92.9%) | 42 of 42 (the two links within one kind of record now found) | 0 |
+| The second held-out estate (35) | 26 (74.3%) | 35 of 35 (the meter it replaced now found) | 0 (5 before) |
+| The third held-out estate (29) | 23 (79.3%) | 29 of 29 | 2 (4 before) |
+| The stage 11 group (185) | 115 (62.2%) | 185 of 185 | 0 |
+
+- The records now overrule two of the third estate's four names (route_no, contract_no); the two left (stop_ref, budget_code)
+  are names into masters that keep no dates, which nothing in the data can check. They stand, listed under "Settled by
+  Silo" first, as names nothing could check, for a person to look at. Making such names wait instead would cost every
+  named link into a master that keeps no dates: in the stage 11 group, whose masters keep none, most of its 115.
+- The AI settles nothing where its records could not check it: the stage 11 group falls back from 159 to 115 on its own,
+  the second estate from 32 to 26 (its five wrong links gone).
+- The next measure is a fourth estate written by someone other than the one who wrote the rules.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
