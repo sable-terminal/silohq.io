@@ -347,6 +347,8 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
         const checkout = await deps.payments.createPaymentCheckout({
           customerId, description: descriptionOf(pilot), amountMinor: Number(pilot.feeMinor), currency: pilot.currency, taxRateId, metadata: metadataOf(deps, pilot),
           successUrl: `${billingPage}?pilot=paid`, cancelUrl: `${billingPage}?pilot=cancelled`,
+          // ENG-784: so tokens can be bought, and topped up, while the pilot runs.
+          keepCard: true,
         }, `pilot-checkout:${pilot.id}:${ctx.idempotencyKey ?? pilot.version}`);
         const saved = await inTransaction(control, ctx.request, async (db) => {
           const locked = (await pilotRepo.lockById(db, pilot.id))!;

@@ -11,8 +11,8 @@ import type { HandlerOutput, ParsedInput } from '../../contracts/endpoint.contra
 import type { purchase } from '../../contracts/billing/purchase.contract.ts';
 import { creditPurchase } from '../../contracts/metering/purchase.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
-import { inTransaction } from '../../infra/postgres.infra.ts';
-import { purchaseRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
+import { inTransaction, type Queryable } from '../../infra/postgres.infra.ts';
+import { pilotRepo, purchaseRepo, subscriptionRepo } from '../../repos/billing/index.repo.ts';
 import { membershipRepo } from '../../repos/iam/index.repo.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -46,6 +46,17 @@ function priceOf(deps: BillingDeps, body: Body): number {
   return body.quantity * each;
 }
 
+/**
+ * ENG-784: whom a one-off charge (tokens bought, an auto top-up) is made to: the live subscription's customer, else the
+ * customer of a pilot running now that was paid by card (its card kept at its checkout). A pilot paid by invoice has none.
+ */
+export async function chargeableCustomer(db: Queryable, organisationId: string): Promise<string | undefined> {
+  const live = (await subscriptionRepo.findLive(db, organisationId))?.stripeCustomerId;
+  if (live !== undefined) return live;
+  const pilot = await pilotRepo.findByOrganisationId(db, organisationId);
+  return pilot !== undefined && pilot.status === 'active' && pilot.payment === 'card' && pilot.stripeCustomerId !== null ? pilot.stripeCustomerId : undefined;
+}
+
 export async function buy(deps: BillingDeps, ctx: HandlerContext, body: Body): Promise<Output> {
   await requirePermission(deps, ctx, 'tokens.purchase');
   const organisationId = ctx.request.organisationId!;
@@ -59,10 +70,10 @@ export async function buy(deps: BillingDeps, ctx: HandlerContext, body: Body): P
     if (member === undefined || member.status !== 'active') {
       throw new AppError('not_found', 'the beneficiary is not an active member of this organisation', { code: 'billing.beneficiary_unknown' });
     }
-    return (await subscriptionRepo.findLive(db, organisationId))?.stripeCustomerId;
+    return chargeableCustomer(db, organisationId);
   }, { readOnly: true });
   if (customerId === undefined) {
-    throw new AppError('conflict', 'the organisation has no payment method on file; start a subscription first', {
+    throw new AppError('conflict', 'the organisation has no card on file to charge: choose a plan, or a pilot paid by card, on this page first', {
       code: 'billing.no_payment_method',
     });
   }

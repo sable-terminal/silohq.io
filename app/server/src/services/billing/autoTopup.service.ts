@@ -16,7 +16,7 @@ import { membershipRepo } from '../../repos/iam/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import type { BillingDeps } from './deps.service.ts';
 import { majorAmount, TOKEN_TOPUP_PENCE_PER_HUNDRED } from './plans.service.ts';
-import { purchaseIdFor } from './purchases.service.ts';
+import { chargeableCustomer, purchaseIdFor } from './purchases.service.ts';
 
 export async function autoTopUp(deps: BillingDeps & { autoTopupsPerDay: number }, ctx: HandlerContext,
   body: { membershipId: string; tokens: number; requestKey: string }) {
@@ -34,13 +34,13 @@ export async function autoTopUp(deps: BillingDeps & { autoTopupsPerDay: number }
         code: 'billing.auto_topup_limit', retryable: false, details: { bound: 'auto_topups_per_day', limit: deps.autoTopupsPerDay },
       });
     }
-    return { customerId: (await subscriptionRepo.findLive(db, organisationId))?.stripeCustomerId, already: found };
+    return { customerId: await chargeableCustomer(db, organisationId), already: found };
   }, { readOnly: true });
   const amountMinor = (body.tokens / 100) * TOKEN_TOPUP_PENCE_PER_HUNDRED;
   const amount = majorAmount(amountMinor);
   if (already !== undefined) return { purchaseId, tokens: already.quantity, amount: already.amount, currency: already.currency };
   if (customerId === undefined) {
-    throw new AppError('conflict', 'auto top-up needs a payment method on file: start a subscription, or buy tokens', { code: 'billing.no_payment_method' });
+    throw new AppError('conflict', 'auto top-up needs a card on file: a plan, or a pilot paid by card', { code: 'billing.no_payment_method' });
   }
   const currency = 'GBP';
   const payment = await deps.payments.chargeOnce({

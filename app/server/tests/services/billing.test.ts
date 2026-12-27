@@ -108,6 +108,11 @@ async function startFakeProvider(): Promise<FakeProvider> {
         const found = objects.get(m[2]!);
         return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });
       }
+      // ENG-784: a customer's card, attached at its checkout (a subscription's is not the customer's default for invoices).
+      if (req.method === 'GET' && path === '/v1/payment_methods') {
+        const known = objects.has(url.searchParams.get('customer') ?? '');
+        return send(200, { object: 'list', data: known ? [{ id: 'pm_card_visa', object: 'payment_method', type: 'card' }] : [] });
+      }
       if (req.method === 'GET' && (m = /^\/v1\/products\/(\w+)$/.exec(path))) {
         const found = products.get(m[1]!);
         return found ? send(200, found) : send(404, { error: { type: 'invalid_request_error', code: 'resource_missing' } });

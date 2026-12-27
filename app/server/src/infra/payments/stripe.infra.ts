@@ -281,7 +281,7 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
         }],
         // The paid invoice is the record, and its webhook names the tenant and the pilot.
         invoice_creation: { enabled: true, invoice_data: { metadata: input.metadata } },
-        payment_intent_data: { metadata: input.metadata },
+        payment_intent_data: { metadata: input.metadata, ...(input.keepCard === true ? { setup_future_usage: 'off_session' } : {}) },
         success_url: input.successUrl, cancel_url: input.cancelUrl, metadata: input.metadata,
       }, idempotencyKey);
       const id = asString(session['id']);
@@ -339,6 +339,15 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
 
     async chargeOnce(input, idempotencyKey): Promise<ChargeOutcome> {
       const currency = input.currency.toLowerCase();
+      // ENG-784: the customer's default for invoices, else a card kept on them at a checkout (a pilot paid by card).
+      const customer = await request('GET', `/v1/customers/${segment(input.customerId)}`);
+      const settings = customer['invoice_settings'] as Json | undefined;
+      const fallback = asString(settings?.['default_payment_method']) ?? asString(customer['default_source']);
+      const card = fallback !== undefined ? undefined
+        : asString(((await request('GET', '/v1/payment_methods', { customer: input.customerId, type: 'card', limit: 1 }))['data'] as Json[] | undefined)?.[0]?.['id']);
+      if (fallback === undefined && card === undefined) {
+        throw new AppError('conflict', 'there is no card on file to charge', { code: 'billing.no_payment_method' });
+      }
       const invoice = await request('POST', '/v1/invoices', {
         customer: input.customerId, collection_method: 'charge_automatically', auto_advance: false,
         pending_invoice_items_behavior: 'exclude', currency, description: input.description, metadata: input.metadata,
@@ -351,7 +360,7 @@ export function createStripePayments(config: PaymentsConfig): PaymentProvider {
       }, `${idempotencyKey}:item`);
       await request('POST', `/v1/invoices/${segment(invoiceId)}/finalize`, { auto_advance: false }, `${idempotencyKey}:finalize`);
       try {
-        const paid = await request('POST', `/v1/invoices/${segment(invoiceId)}/pay`, { off_session: true }, `${idempotencyKey}:pay`);
+        const paid = await request('POST', `/v1/invoices/${segment(invoiceId)}/pay`, { off_session: true, ...(card === undefined ? {} : { payment_method: card }) }, `${idempotencyKey}:pay`);
         return { invoiceId, outcome: paid['status'] === 'paid' ? 'paid' : 'declined' };
       } catch (error) {
         if (!(error instanceof AppError) || error.code !== 'payments.card_declined') throw error;

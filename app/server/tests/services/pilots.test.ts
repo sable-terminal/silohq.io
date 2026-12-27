@@ -18,6 +18,8 @@ import { completeSignup, confirmSignupRequest, declineSignup, readSignup, startS
 import * as bc from '../../src/contracts/billing/contract.contract.ts';
 import { receivePaymentEvent } from '../../src/contracts/billing/paymentEvent.contract.ts';
 import { startPilot } from '../../src/contracts/billing/pilot.contract.ts';
+import { createStripePayments } from '../../src/infra/payments/stripe.infra.ts';
+import { chargeableCustomer } from '../../src/services/billing/purchases.service.ts';
 import { readBilling, readPaymentStanding, startCheckout } from '../../src/contracts/billing/subscription.contract.ts';
 import { resolveSession } from '../../src/contracts/auth/session.contract.ts';
 import { provisionOrganisation } from '../../src/db/scripts/provision.script.ts';
@@ -118,6 +120,7 @@ describe('a self-serve pilot by card (decision 2026-11-27; ENG-772)', () => {
     assert.equal(checkout.form['line_items[0][price_data][currency]'], 'gbp');
     assert.equal(checkout.form['line_items[0][tax_rates][0]'], VAT, 'the fee is quoted plus VAT');
     assert.equal(checkout.form['invoice_creation[invoice_data][metadata][pilot_id]'], pilotId);
+    assert.equal(checkout.form['payment_intent_data[setup_future_usage]'], 'off_session', 'the card is kept for tokens bought later (ENG-784)');
     assert.notEqual((await openEntitlement(cell.org))?.source, 'pilot', 'nothing starts before the fee is paid');
 
     const now = Math.floor(Date.now() / 1000);
@@ -156,6 +159,21 @@ describe('a self-serve pilot by card (decision 2026-11-27; ENG-772)', () => {
       { code: 'billing.pilot_taken' });
     await assert.rejects(rowsIn(cell.org, 'update billing.pilots set seats = 4 where id = $1', [pilotId]), /seats cannot be changed/,
       'once it has started, its users and fee are fixed');
+  });
+
+  test('while it runs, a one-off charge (tokens bought, an auto top-up) goes to its customer, on the card its checkout kept (ENG-784)', async () => {
+    assert.equal(await inTx(cell.app, { orgId: cell.org }, () => chargeableCustomer(cell.app, cell.org)), customer, 'no subscription: the card pilot\'s customer');
+    const payments = createStripePayments({ apiUrl: fake.url, apiKey: FAKE_API_KEY, webhookSecret: FAKE_WEBHOOK_SECRET, webhookToleranceSeconds: 300, timeoutMs: 5_000,
+      simulationTopupPence: undefined, vatTaxRateId: VAT } as never);
+    const charge = (key: string) => payments.chargeOnce({ customerId: customer, amountMinor: 10_000, currency: 'GBP', description: '500 Silo tokens', metadata: { kind: 'purchase' } }, key);
+    const invoicesBefore = fake.requests.filter((r) => r.path === '/v1/invoices').length;
+    await assert.rejects(charge(uuidv7()), { code: 'billing.no_payment_method' }, 'no card kept: refused');
+    assert.equal(fake.requests.filter((r) => r.path === '/v1/invoices').length, invoicesBefore, 'and no invoice made to collect later');
+    fake.keepCard(customer);
+    assert.equal((await charge(uuidv7())).outcome, 'paid');
+    const paid = fake.requests.findLast((r) => /^\/v1\/invoices\/\w+\/pay$/.test(r.path))!;
+    assert.match(paid.form['payment_method'] ?? '', /^pm_/, 'on the kept card');
+    assert.equal(await inTx(cell.app, { orgId: orgs.beta }, () => chargeableCustomer(cell.app, orgs.beta)), undefined, 'neither a plan nor a card pilot: no one to charge');
   });
 
   test('converting to a subscription credits the fee before the checkout and moves the members on', async () => {

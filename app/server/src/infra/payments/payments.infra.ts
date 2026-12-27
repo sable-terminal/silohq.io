@@ -92,6 +92,8 @@ export interface PaymentProvider {
   createPaymentCheckout(input: {
     customerId: string; description: string; amountMinor: number; currency: string; taxRateId: string;
     metadata: Record<string, string>; successUrl: string; cancelUrl: string;
+    /** ENG-784: the card is kept on the customer for later charges made without them (tokens bought, an auto top-up). */
+    keepCard?: boolean;
   }, idempotencyKey: string): Promise<{ id: string; url: string }>;
   /**
    * Moves the customer's balance, which the provider takes from their next invoices: a
@@ -115,7 +117,10 @@ export interface PaymentProvider {
     items: readonly { id?: string | undefined; productId: string; quantity: number; unitAmountMinor?: number | undefined }[];
     prorate: boolean;
   }, idempotencyKey: string): Promise<PaymentSubscription>;
-  /** One immediate payment with the customer's default payment method, as a paid invoice. */
+  /**
+   * One immediate payment, as a paid invoice: with the customer's default payment method, else (ENG-784) the card kept on
+   * them at a checkout. A customer with neither is refused (billing.no_payment_method) before any invoice is made.
+   */
   chargeOnce(input: {
     customerId: string; amountMinor: number; currency: string; description: string; metadata: Record<string, string>;
   }, idempotencyKey: string): Promise<ChargeOutcome>;

@@ -24,6 +24,8 @@ export interface FakePayments {
   invoices: Map<string, Json>;
   /** A signed webhook body for an event about the object, as the provider would send it. */
   signed(type: string, object: Json): { payload: string; signature: string };
+  /** ENG-784: the card a checkout kept on the customer, as paying a hosted one does. */
+  keepCard(customerId: string): void;
   close(): Promise<void>;
 }
 
@@ -55,6 +57,8 @@ export async function startFakePayments(options: FakePaymentsOptions = {}): Prom
   const customers = new Map<string, Json>();
   const subscriptions = new Map<string, Json>();
   const invoices = new Map<string, Json>();
+  /** ENG-784: a card kept on a customer at a checkout (a subscription's, or a payment's kept for later), by customer. */
+  const cards = new Map<string, string>();
   const sessions = new Map<string, Json>();
   const products = new Map<string, Json>();
   const replies = new Map<string, { status: number; body: Json }>();
@@ -64,17 +68,18 @@ export async function startFakePayments(options: FakePaymentsOptions = {}): Prom
   // Kept between runs where asked (npm run try): what billing may read back later.
   const keep = (): void => {
     if (options.state === undefined) return;
-    writeFileSync(options.state, JSON.stringify({ n, events, customers: [...customers], subscriptions: [...subscriptions], invoices: [...invoices], products: [...products] }));
+    writeFileSync(options.state, JSON.stringify({ n, events, customers: [...customers], subscriptions: [...subscriptions], invoices: [...invoices], products: [...products], cards: [...cards] }));
   };
   if (options.state !== undefined && existsSync(options.state)) {
     const kept = JSON.parse(readFileSync(options.state, 'utf8')) as { n: number; events: number; customers: [string, Json][]; subscriptions: [string, Json][];
-      invoices: [string, Json][]; products: [string, Json][] };
+      invoices: [string, Json][]; products: [string, Json][]; cards?: [string, string][] };
     n = kept.n;
     events = kept.events;
     for (const [k, v] of kept.customers) customers.set(k, v);
     for (const [k, v] of kept.subscriptions) subscriptions.set(k, v);
     for (const [k, v] of kept.invoices) invoices.set(k, v);
     for (const [k, v] of kept.products) products.set(k, v);
+    for (const [k, v] of kept.cards ?? []) cards.set(k, v);
   }
   let base = '';
   const signedEvent = (type: string, object: Json) => {
@@ -95,6 +100,10 @@ export async function startFakePayments(options: FakePaymentsOptions = {}): Prom
       });
     }
     const start = now();
+    // The card paid with stays on the customer where the checkout keeps it (a subscription always does).
+    if (typeof session['customer'] === 'string' && (session['mode'] === 'subscription' || form['payment_intent_data[setup_future_usage]'] === 'off_session')) {
+      cards.set(session['customer'], `pm_${++n}`);
+    }
     if (session['mode'] === 'subscription') {
       const interval = (lines[0]?.['interval'] as string | null) ?? 'month';
       const end = start + (interval === 'year' ? 365 : 30) * 86_400;
@@ -252,6 +261,27 @@ export async function startFakePayments(options: FakePaymentsOptions = {}): Prom
         });
         return send(200, { id: id('ii'), object: 'invoiceitem', amount: Number(form['amount']) });
       }
+      if (req.method === 'GET' && path === '/v1/payment_methods') {
+        const card = cards.get(url.searchParams.get('customer') ?? '');
+        return send(200, { object: 'list', data: card === undefined ? [] : [{ id: card, object: 'payment_method', type: 'card' }] });
+      }
+      if (req.method === 'POST' && (m = /^\/v1\/invoices\/(\w+)\/pay$/.exec(path))) {
+        // ENG-784: paid off-session with the card named, or the customer's kept card; with none, declined as the provider does.
+        const invoice = invoices.get(m[1]!);
+        if (!invoice) return missing();
+        const card = form['payment_method'] ?? cards.get(invoice['customer'] as string);
+        if (card === undefined || ![...cards.values()].includes(card)) {
+          return send(402, { error: { type: 'card_error', code: 'card_declined', message: 'Your card was declined.' } });
+        }
+        invoice['status'] = 'paid';
+        invoice['status_transitions'] = { paid_at: now() };
+        keep();
+        if (options.hosted !== undefined) {
+          const event = signedEvent('invoice.paid', invoice);
+          void options.hosted.deliver(event.payload, event.signature).catch(() => undefined);
+        }
+        return send(200, invoice);
+      }
       if (req.method === 'POST' && (m = /^\/v1\/invoices\/(\w+)\/(finalize|send)$/.exec(path))) {
         const invoice = invoices.get(m[1]!);
         if (!invoice) return missing();
@@ -274,6 +304,7 @@ export async function startFakePayments(options: FakePaymentsOptions = {}): Prom
   return {
     url: base, requests, customers, subscriptions, invoices,
     signed: signedEvent,
+    keepCard: (customerId: string) => { cards.set(customerId, `pm_${++n}`); keep(); },
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
