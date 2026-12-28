@@ -1921,3 +1921,12 @@ Tommy, 27 December: "basically human FDEs cant build pipelines we dont have the 
 - **Dates that say nothing.** A date at least half the named records share (a load or migration day) is a stamp and is never read as a life. A test from a start alone, where under 5% of records fall in any life by chance, contradicts nothing.
 - **Names.** A record's name followed by a detail word (`rental_duration`, `customer_name`, `order_date`) does not say the field names that record.
 - **Reading dates.** A date field written with its midnight (`2009-01-01 00:00:00`), and a date-time field holding a day alone, are read as written, not as type mismatches failing the connection's tests. A database time with no zone is read as UTC.
+
+## C.H.A.O.S finds whole-number fields named for a role (ENG-802), 2026-12-28
+
+Found by ENG-801's public sample databases: `SupportRepId`, `ReportsTo` and `ShipVia` were never proposed. Discovery (D408) counts whole numbers only where a field's name says what they refer to, because they fall within any run of record numbers.
+
+- **Collected.** A whole-number field named as a reference (two words or more, the last a key's word: id, no, ref, code; or a relation's: to, by, via, from, for, of), matching no kind of record by name, is collected with every kind whose whole-number key (identifier or declared unique) holds all its values, its own kind included.
+- **Chosen by name.** Silo's AI reads which of those kinds, if any, the name refers to. It sees names only, never a value, in one call for a derivation. Only that one is proposed, as a candidate (confidence 0.5, never applied untested), its evidence saying it was chosen so and among how many.
+- **Tested and given meaning as any link.** For the coincidence test, the AI's choice stands for the name (`meaning.chosen`), so its values are tested. Its meaning still rests on the AI's reading, so it waits for a person unless its records check it (ENG-794).
+- **No model, nothing proposed,** as before.

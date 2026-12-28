@@ -21,13 +21,20 @@
 //   - C.H.A.O.S (CH-78, ENG-641): where the values are not the keys as written, the keys written differently: a prefix
 //     or suffix added or dropped, zero padding, a check digit, case (utils/keyFormat.util.ts), learned from both sides'
 //     values and judged by the same rule from ten or more values. The transform goes on the route.
+//   - ENG-802: a column of whole numbers named as a reference but for no kind of record it matches (SupportRepId, ReportsTo,
+//     ShipVia, owner_id, created_by) is collected with every kind of record whose whole-number keys hold all its values,
+//     and Silo's AI reads which of them, if any, its name refers to (`chooseRoleTargets`: names only, never a value, one
+//     call for a derivation). Only that one is proposed, as a candidate, validated and given meaning as any link: read by
+//     the AI alone, it waits for a person unless its records check it. No model, nothing is proposed.
 // Affinity also raises confidence; without it a small set is left for a person. Values live only in this process's
 // memory for the derivation, as for overlap and inferred links; only counts reach the proposal.
 
+import { z } from 'zod';
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
+import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
 import { probabilityAbove } from '../../utils/bayes.util.ts';
 import { bareNumber, candidateTransforms, toTarget, tupleKey, type KeyTransform } from '../../utils/keyFormat.util.ts';
-import { affinity, snake, stem } from '../../utils/linkMeaning.util.ts';
+import { affinity, noun, snake, stem } from '../../utils/linkMeaning.util.ts';
 import { disjoint, EFFECTIVE_FROM, EFFECTIVE_TO, periodsOf, usualDateOf } from '../../utils/effective.util.ts';
 import type { AsOf } from '../../contracts/ontology/manifest.contract.ts';
 import { isAppError } from '../../utils/errors.util.ts';
@@ -53,6 +60,33 @@ export const SMALL_SET_CONFIDENCE = 0.75;
 export const AFFINITY_CONFIDENCE = 0.9;
 
 export type KeyKind = 'identifier' | 'unique' | 'distinct' | 'dated';
+
+/** ENG-802: a key's own words and a relation's, ending a field named as a reference (SupportRepId, ReportsTo, ShipVia). */
+const KEY_WORDS: ReadonlySet<string> = new Set(['id', 'no', 'nr', 'num', 'number', 'ref', 'key', 'code']);
+const RELATION_WORDS: ReadonlySet<string> = new Set(['to', 'by', 'via', 'from', 'for', 'of']);
+/** A name written run together, as many databases keep them (supportrepid, reportsto, shipvia), ending in such a word. */
+const RUN_TOGETHER = new RegExp(`^[a-z]{3,}(${[...KEY_WORDS, ...RELATION_WORDS].join('|')})$`);
+/**
+ * ENG-802: whether a field is named as a reference to something (pure): two words or more, the last a key's word (id, no,
+ * ref, code) or a relation's (to, by, via, from, for, of); or one word, written run together, ending in one of them. A
+ * measure or detail (Quantity, Milliseconds, rental_duration) is not. Silo's AI reads what each refers to, if anything.
+ */
+export function namedAsReference(field: string): boolean {
+  const words = snake(field).split('_').filter((w) => w !== '');
+  if (words.length >= 2) return KEY_WORDS.has(words.at(-1)!) || RELATION_WORDS.has(words.at(-1)!);
+  return words.length === 1 && RUN_TOGETHER.test(words[0]!);
+}
+
+/**
+ * ENG-802: a column of whole numbers named as a reference but for no kind of record it matches, and the kinds of record
+ * whose whole-number keys (identifier or declared unique) hold every one of its values. Its values stay in this process.
+ */
+export interface RoleNumberField {
+  holder: Place & { system: string };
+  values: string[];
+  oneToOne: boolean;
+  candidates: (Place & { system: string; kind: KeyKind })[];
+}
 export interface Place { connectionId: string; object: string; field: string }
 export interface AcrossFinding {
   holder: Place & { system: string };
@@ -74,6 +108,8 @@ export interface AcrossFinding {
   extra?: { holderField: string; targetField: string }[] | undefined;
   /** Stage 6 (ENG-642): the target holds the key once per period; followed at the holder's usual date. */
   asOf?: AsOf | undefined;
+  /** ENG-802: whole numbers fitting several kinds of record, this one chosen by Silo's AI from the field's name: why, and among how many. */
+  chosen?: { reasons: string; among: number } | undefined;
   /**
    * C.H.A.O.S (D441): each distinct value read, and whether the other's keys held it, for the map to fingerprint and
    * drop. In this process's memory only, like every value here.
@@ -237,7 +273,8 @@ const RANK: Record<KeyKind, number> = { identifier: 0, unique: 1, distinct: 2, d
  * Best effort: an object that cannot be read gives nothing.
  */
 export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: SourceSchema, others: readonly SourceSchema[],
-  profiles: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, ProfileView>>>, only?: readonly string[]): Promise<AcrossFinding[]> {
+  profiles: ReadonlyMap<string, ReadonlyMap<string, ReadonlyMap<string, ProfileView>>>, only?: readonly string[],
+  roleNumbers?: RoleNumberField[]): Promise<AcrossFinding[]> {
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const values = new Map<string, Map<string, string[]> | undefined>();
   /** D-54: how many of the records read hold each value, by object and field (in this process's memory only). */
@@ -426,6 +463,34 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
         // A key's home before a copy of it: an identifier or declared key, where there is one, over fields merely seen unique.
         const best = Math.min(...matches.map((m) => RANK[m.target.kind]));
         found.push(...matches.filter((m) => RANK[m.target.kind] === best || m.target.kind !== 'distinct'));
+        // ENG-802: whole numbers named as a reference, matching no kind of record by name: every kind whose whole-number
+        // key (its identifier or a declared one) holds them all, its own included (a manager among the same people), for
+        // Silo's AI to read which, if any, the name refers to.
+        if (roleNumbers !== undefined && matches.length === 0 && vs.length > 0 && vs.every((v) => /^-?\d+$/.test(v)) && namedAsReference(field)) {
+          const candidates: RoleNumberField['candidates'] = [];
+          for (const t of targetKeys) {
+            if ((t.kind !== 'identifier' && t.kind !== 'unique') || typeOf(h, field) !== typeOf(t.o, t.field)) continue;
+            if (t.s.connectionId === holders.connectionId && t.o.name === h.name && t.field === field) continue;
+            const keys = (await read(t.s, t.o, [t.field]))?.get(t.field);
+            if (keys === undefined || keys.length === 0) continue;
+            const keySet = new Set(keys);
+            if (vs.every((v) => keySet.has(v))) candidates.push({ connectionId: t.s.connectionId, object: t.o.name, field: t.field, system: t.s.connectionName, kind: t.kind });
+          }
+          if (candidates.length > 0) {
+            const holderProfile = profiles.get(holders.connectionId)?.get(h.name)?.get(field);
+            const place = { connectionId: holders.connectionId, object: h.name, field };
+            const known = roleNumbers.find((x) => x.holder.connectionId === place.connectionId && x.holder.object === place.object && x.holder.field === place.field);
+            if (known === undefined) {
+              roleNumbers.push({
+                holder: { ...place, system: holders.connectionName }, values: vs,
+                oneToOne: holderProfile !== undefined && holderProfile.distinctCount !== null && holderProfile.distinctCount === holderProfile.rowCount - holderProfile.nullCount,
+                candidates,
+              });
+            } else {
+              for (const c of candidates) if (!known.candidates.some((k) => k.connectionId === c.connectionId && k.object === c.object && k.field === c.field)) known.candidates.push(c);
+            }
+          }
+        }
       }
       // ENG-641: a key of several fields (a site and its local number). Each of the target's key fields is matched to the
       // holder's fields whose values it nearly all holds; the tuples the holder holds are then judged by the same rule.
@@ -513,6 +578,75 @@ export async function findLinksAcross(deps: OntologyDeps, ctx: Context, source: 
     if (seen.has(pair)) continue;
     seen.add(pair);
     out.push(f);
+  }
+  return out;
+}
+
+// ------------------------------------------------------------------------ whole numbers named for a role (ENG-802)
+
+/** The most fields read in one call, and kinds of record offered for each. */
+export const ROLE_FIELDS_PER_CALL = 30;
+const ROLE_CANDIDATES = 40;
+/** A link Silo's AI chose by name among many that the whole numbers fit: a candidate, never applied untested. */
+export const ROLE_NUMBER_CONFIDENCE = 0.5;
+
+const roleChoice = z.object({
+  judgements: z.array(z.object({
+    index: z.int().min(0).max(ROLE_FIELDS_PER_CALL - 1),
+    /** The number of the kind of record its name refers to, as listed for it; null where it refers to none of them. */
+    refersTo: z.int().min(0).max(ROLE_CANDIDATES - 1).nullable(),
+    reasons: z.string().min(1).max(240),
+  })).max(ROLE_FIELDS_PER_CALL),
+});
+
+const ROLE_INSTRUCTIONS = [
+  'Silo connected an organisation\'s systems and found fields holding whole numbers whose names say they refer to something, but not',
+  'what. Whole numbers fall within any run of record numbers, so each such field\'s values are the keys of several kinds of record at',
+  'once, and its values cannot tell which. For each numbered field below, read its name in the records it sits in and say which of the',
+  'kinds of record listed for it, by its number in that list, the name refers to: the part that record plays (who a record reports to',
+  'is a person; what an order ships via is a carrier; a record\'s parent is one of its own kind). Where the name could mean several of',
+  'them, or none, or something not listed, refersTo is null. reasons: one short sentence. Give one judgement for every numbered field.',
+].join('\n');
+
+/**
+ * ENG-802: for each column of whole numbers named as a reference (findLinksAcross's `roleNumbers`), Silo's AI reads which
+ * kind of record its name refers to among those its values fit; only that one is returned, as a candidate for the map to
+ * test (ROLE_NUMBER_CONFIDENCE: discovered, never applied untested), with no reading of its meaning, which the map's own
+ * reader gives as for any link named for a role. Names only reach the model: the field's, the kinds of record holding it
+ * and those it may refer to, never a value. One call for at most ROLE_FIELDS_PER_CALL fields; a model that cannot be
+ * reached or answers out of turn gives nothing, as before.
+ */
+export async function chooseRoleTargets(deps: OntologyDeps, ctx: Context, fields: readonly RoleNumberField[]): Promise<AcrossFinding[]> {
+  const list = fields.filter((f) => f.candidates.length > 0).slice(0, ROLE_FIELDS_PER_CALL);
+  if (list.length === 0) return [];
+  const text = list.map((f, i) => {
+    const offered = f.candidates.slice(0, ROLE_CANDIDATES).map((c, k) => `${k}) ${noun(c.object)} (${c.system})`).join('; ');
+    return `${i}. a field named "${f.holder.field}" in ${noun(f.holder.object)} records (${f.holder.system}), holding whole numbers: ${offered}`;
+  }).join('\n');
+  let judged: z.output<typeof roleChoice>;
+  try {
+    const reply = await deps.services.call(callModel, {
+      body: { role: 'compile_advanced', instructions: ROLE_INSTRUCTIONS, vocabulary: { documentation: [{ title: 'Fields to read', text: text.slice(0, 20_000) }] },
+        output: outputSpec('RoleNumberTargets', roleChoice), cache: 'none' },
+    }, { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 120_000 });
+    judged = parseOutput(roleChoice, reply.output);
+  } catch (error) {
+    deps.logger.warn('Silo\'s AI could not read what some whole-number fields refer to', {
+      event: 'ontology.role_numbers_unread', resourceType: 'connection', resourceId: list[0]!.holder.connectionId,
+      reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+    });
+    return [];
+  }
+  const out: AcrossFinding[] = [];
+  for (const j of judged.judgements) {
+    const f = list[j.index];
+    const t = j.refersTo === null || f === undefined ? undefined : f.candidates.slice(0, ROLE_CANDIDATES)[j.refersTo];
+    if (f === undefined || t === undefined || out.some((x) => x.holder.connectionId === f.holder.connectionId && x.holder.object === f.holder.object && x.holder.field === f.holder.field)) continue;
+    out.push({
+      holder: f.holder, target: t, contained: f.values.length, distinct: f.values.length, confidence: ROLE_NUMBER_CONFIDENCE, affinity: false,
+      oneToOne: f.oneToOne, observed: f.values.map((value) => ({ value, held: true })),
+      chosen: { reasons: j.reasons.trim(), among: f.candidates.length },
+    });
   }
   return out;
 }

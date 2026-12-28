@@ -1355,6 +1355,34 @@ own people answer at most the few questions Silo asks (stage 20).
   asks the customer too: on every synthetic set, its questions (8 to 10, each a list of names to tick) bring every true
   join into use with no wrong link.
 
+### Whole numbers named for a role (stage 22, ENG-802)
+
+Found by stage 21's public databases: `SupportRepId`, `ReportsTo` and `ShipVia` were never proposed, though a person
+joins them at a glance. Discovery counts a column of whole numbers only where its name says what it refers to, because
+whole numbers fall within any run of record numbers.
+
+- **Collected** (`linksAcross.namedAsReference`, `findLinksAcross`'s `roleNumbers`). A column of whole numbers named as
+  a reference counts: two words or more ending in a key's word (id, no, ref, code) or a relation's (to, by, via, from,
+  for, of), or one word written run together ending in one (`supportrepid`, `reportsto`, as many databases keep names).
+  Where it is named for no kind of record it matches, it is collected with every kind whose whole-number key (identifier
+  or declared unique) holds all its values, its own kind included. A measure (`Quantity`, `Milliseconds`) is not collected.
+- **Chosen by name** (`chooseRoleTargets`). Silo's AI reads which of those kinds, if any, the name refers to. It is sent
+  names only, never a value, in one call for a derivation. Only that one is proposed, as a candidate (confidence 0.5), its
+  evidence saying it was chosen so and among how many. No model, nothing is proposed.
+- **Tested and given meaning as any link.** The AI's choice stands for the name in validation's coincidence test
+  (`meaning.chosen`, `TestEnds.namedByAi`), so the values are tested. The meaning still rests on the AI's reading, so the
+  link waits for a person unless its records check it (ENG-794).
+- **Measured on 28 December 2026:**
+
+  | | Found before | Found after | Proven with no person | Wrong used as fact |
+  |---|---|---|---|---|
+  | Chinook, 11 joins | 9 | 11 | 9 (the two found wait for a person; after 2 questions, 11) | 0 |
+  | Northwind, 11 joins | 9 | 11 | 9 (after 2 questions, 11) | 0 |
+  | Sakila, 22 joins | 21 | 21 | 21 | 0 |
+
+  Sakila's one join not found holds no value in any record, so nothing could show it. The realistic, held-out and third
+  estates are unchanged (39 of 42, 28 of 35, 22 of 29, wrong as before): their references are codes, not whole numbers.
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -1388,6 +1416,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 19. How records behave (ENG-790) | Validate deterministically | A realistic estate with history; time and agreement as evidence of meaning, from counts; a contradiction keeps the AI's reading from settling a link | CH-108 targets |
 | 20. Learning from a few questions (ENG-800) | Learn continuously | The five questions whose answers teach most, asked at setup; lessons about names and systems applied to the rest as readings, listed and forgettable | CH-108 targets |
 | 21. As accurate as a person building the pipeline (ENG-801) | Validate deterministically | Copied details, two fields claiming one record, date stamps, detail words and dates as databases write them; public sample databases as estates, their own keys the answer | CH-108 targets; no FDE (Tommy, 27 Dec) |
+| 22. Whole numbers named for a role (ENG-802) | Discover probabilistically | Whole-number fields named as references collected with the kinds their values fit; Silo's AI chooses by name; tested as named, its meaning waiting for a person unless its records check it | CH-108 targets (found) |
 
 ## What stays open
 

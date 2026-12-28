@@ -481,7 +481,10 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
         .sort((a, b) => Number(a.distinctCount) - Number(b.distinctCount)).slice(0, GROUP_FIELDS).map((f) => f.fieldPath), { readOnly: true });
     // CH-78: a key written differently on the two sides is looked up as the target writes it.
     // ENG-641: a key of several fields is read and looked up as tuples.
-    const rule = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => (await relationshipPatternRepo.findById(db, patternId))?.rule, { readOnly: true });
+    const stored = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => relationshipPatternRepo.findById(db, patternId), { readOnly: true });
+    const rule = stored?.rule;
+    // ENG-802: chosen by Silo's AI among the kinds its whole numbers fit: tested as named for it.
+    const namedByAi = stored !== undefined && chosenOf(stored.meaning) !== undefined;
     const transform = ends.transform ?? transformOf(rule);
     const extraKeyFields = ends.extraKeyFields ?? extraKeyFieldsOf(rule);
     const asOf = ends.asOf ?? asOfOf(rule);
@@ -494,6 +497,7 @@ async function validate(deps: OntologyDeps, ctx: Context, patternId: string, end
       }
       : await observe(deps, ctx, {
         ...ends, groupFields, ...(transform === undefined ? {} : { transform }), ...(extraKeyFields === undefined ? {} : { extraKeyFields }), ...(asOf === undefined ? {} : { asOf }),
+        ...(namedByAi ? { namedByAi } : {}),
       });
     const observed: Observed | Unread = read.kind === 'observed' && meant.conflict === undefined ? { ...read, meaning: meant.meaning } : read;
     let devalidated: RelationshipPattern | undefined;
@@ -627,6 +631,8 @@ export interface Discovered {
   asOf?: AsOf | undefined;
   /** Stage 7: found by the fingerprint index: its fingerprints, made under that key version, in place of values. */
   fingerprints?: { keyVersionId: string; observed: readonly { fingerprint: string; held: boolean }[] } | undefined;
+  /** ENG-802: whole numbers fitting several kinds of record, this one chosen by Silo's AI from the field's name; kept on its meaning. */
+  chosen?: { reasons: string; among: number } | undefined;
 }
 
 
@@ -673,6 +679,12 @@ export function patternMeaning(p: RelationshipPattern): LinkMeaningView {
   }, p.origin, p.state === 'confirmed' && p.confirmedAt !== null, wordsOf(p.meaning), extra, documentedOf(p.meaning), aiOf(p.meaning, p.state),
   p.state === 'rejected' ? null : behaviourOf(p.meaning), p.state === 'rejected' ? null : lessonOf(p.meaning));
 }
+
+/** ENG-802: Silo's AI's choice of this kind of record among those a whole-number field's values fit, where it made one. */
+export const chosenOf = (meaning: unknown): { reasons: string; among: number } | undefined => {
+  const c = ((meaning ?? {}) as { chosen?: { reasons?: unknown; among?: unknown } }).chosen;
+  return c !== undefined && c !== null && typeof c.reasons === 'string' && typeof c.among === 'number' ? { reasons: c.reasons, among: c.among } : undefined;
+};
 
 /** ENG-800: the lesson applied to a link (from a person's answer about others), where one is. */
 export const lessonOf = (meaning: unknown): LessonMeaning | null => {
@@ -735,6 +747,10 @@ export async function recordDiscovered(deps: OntologyDeps, ctx: Context, found: 
         // CH-78: a key found written differently where it was compared as written: the map learns how it converts.
         if (f.transform !== undefined && transformOf(p.rule) === undefined) {
           p = (await relationshipPatternRepo.update(db, p.id, { rule: { ...(p.rule as object ?? {}), compare: 'transform', transform: f.transform } as never }))!;
+        }
+        // ENG-802: chosen by Silo's AI among the kinds its whole numbers fit: kept, so its values are tested as named for it.
+        if (f.chosen !== undefined && chosenOf(p.meaning) === undefined) {
+          p = (await relationshipPatternRepo.update(db, p.id, { meaning: { ...((p.meaning ?? {}) as object), chosen: { ...f.chosen, at: new Date().toISOString() } } as never }))!;
         }
         // Stage 6: a key found held once per period: the map learns the dates it is followed at.
         if (f.asOf !== undefined && asOfOf(p.rule) === undefined) {

@@ -39,7 +39,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import { classify, diff, findById, highest, replacedByJoin, withEntries, type AnyEntry, type Content, type ObjectTypeEntry } from './content.service.ts';
 import { acting, allowed, demand, mainBranch, person, recordEvent, type Context, type OntologyDeps } from './deps.service.ts';
 import { resolveLinkType, resolveObjectType } from './elements.service.ts';
-import { findLinksAcross, type AcrossFinding } from './linksAcross.service.ts';
+import { chooseRoleTargets, findLinksAcross, type AcrossFinding, type RoleNumberField } from './linksAcross.service.ts';
 import { WHEN_NAMES } from '../../utils/effective.util.ts';
 import { findIndexed, indexConnection, mergeFindings } from './fingerprintIndex.service.ts';
 import { applySchemaPacks } from './schemaPacks.service.ts';
@@ -390,7 +390,8 @@ function acrossDecisions(findings: readonly AcrossFinding[], source: SourceSchem
         + `${f.target.object} ${key}${across ? ` in ${f.target.system}` : ''}${f.transform === undefined ? '' : ` once converted (${transformShape(f.transform)})`}${f.affinity ? ', and the field is named for it' : ''}. `
         + (f.rows === undefined ? '' : `Over records, ${f.rows.contained} of ${f.rows.total} hold a key; the rest name no record (D-54). `)
         + (across ? 'Inferred from the values: no system declares a key into another.' : 'Inferred from the values: the system declares no key between them.')
-        + (f.observedFingerprints === undefined ? '' : ' Found by the fingerprint index.')).slice(0, 300) }],
+        + (f.observedFingerprints === undefined ? '' : ' Found by the fingerprint index.')
+        + (f.chosen === undefined ? '' : ` Whole numbers fit ${f.chosen.among} kinds of record; Silo's AI read the name as this one: ${f.chosen.reasons}`)).slice(0, 300) }],
       status: 'undecided' as const, definition,
     }];
   });
@@ -463,7 +464,10 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
       const indexed = new Set((await fieldFingerprintSetRepo.indexedConnections(db)).map((x) => x.connectionId));
       return { source: await schemas.of(connectionId), others, everyOther, profiles, fed, indexed };
     }, { readOnly: true });
-    const d408 = await findLinksAcross(deps, ctx, read.source, read.others, read.profiles, options.only);
+    // ENG-802: whole numbers named as a reference but for no kind of record they match: Silo's AI reads which, if any.
+    const roleNumbers: RoleNumberField[] = [];
+    const named = await findLinksAcross(deps, ctx, read.source, read.others, read.profiles, options.only, roleNumbers);
+    const d408 = [...named, ...await chooseRoleTargets(deps, ctx, roleNumbers)];
     // Stage 7 (ENG-643): the fingerprint index. This connection indexed afresh, and each other system not yet indexed
     // (connected before the index, or past D408's bound), then every key of every indexed system compared in one query.
     // Best effort: what the index cannot do leaves D408's findings as they are.
@@ -585,12 +589,14 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
         : `${f.contained} of ${f.distinct} distinct (${[f.holder.field, ...f.extra.map((e) => e.holderField)].join(', ')}) pairs in ${f.holder.object} are (${[f.target.field, ...f.extra.map((e) => e.targetField)].join(', ')}) keys of ${f.target.object}`)
         + (f.transform === undefined ? '' : `, once converted (${transformShape(f.transform)})`)
         + (f.asOf === undefined ? '' : `, one record each per period, at each record's ${f.asOf.holderTime}`)
-        + (f.observedFingerprints === undefined ? '' : ' (found by the fingerprint index)'),
+        + (f.observedFingerprints === undefined ? '' : ' (found by the fingerprint index)')
+        + (f.chosen === undefined ? '' : `; whole numbers fit ${f.chosen.among} kinds of record, and Silo's AI read ${f.holder.field} as naming this one (${f.chosen.reasons})`),
       values: f.observed,
       ...(f.observedFingerprints === undefined ? {} : { fingerprints: { keyVersionId: f.fingerprintKeyVersionId!, observed: f.observedFingerprints } }),
       ...(f.transform === undefined ? {} : { transform: f.transform }),
       ...(f.extra === undefined ? {} : { extraKeyFields: f.extra.map((e) => ({ foreignKeyField: e.holderField, referencedField: e.targetField })) }),
       ...(f.asOf === undefined ? {} : { asOf: f.asOf }),
+      ...(f.chosen === undefined ? {} : { chosen: f.chosen }),
     })),
     ...derived.named,
   ]);

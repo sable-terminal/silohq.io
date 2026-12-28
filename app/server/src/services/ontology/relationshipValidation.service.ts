@@ -55,6 +55,8 @@ export interface Observed {
   integers: boolean;
   distinctive: boolean;
   named: boolean;
+  /** ENG-802: named for the key by Silo's AI's reading of the name, not by the name's own words (whole numbers fitting several kinds). */
+  namedByAi?: boolean | undefined;
   hmacKeyVersionId: string;
   scope: Record<string, string | number | boolean>;
   /** The holder's fields the failures are examined by (CH-73), in the order each observation's groups give. */
@@ -117,6 +119,12 @@ export interface TestEnds extends PatternEnds {
   extraKeyFields?: readonly { foreignKeyField: string; referencedField: string }[] | undefined;
   /** Stage 6: the target holds the key once per period; each holder record is resolved at its own date. */
   asOf?: AsOf | undefined;
+  /**
+   * ENG-802: whole numbers fitting several kinds of record, this one chosen by Silo's AI from the field's name: named for
+   * it for the coincidence test, so its values are tested; its meaning still rests on that reading and waits for a person
+   * unless its records check it.
+   */
+  namedByAi?: boolean | undefined;
 }
 
 /** The holder's key fields and the target's, in order (ENG-641: more than one for a key of several fields). */
@@ -261,7 +269,10 @@ export function judge(observed: Observed, prior: ReadonlySet<string>, before: { 
     tests.push({ test: 'coincidence', outcome: 'insufficient', detail: `${holder} holds whole numbers and its name does not say they are ${target}` });
     return done('insufficient', `${holder} holds whole numbers and its name does not say they refer to ${target}, so a match could be chance`);
   }
-  tests.push({ test: 'coincidence', outcome: 'pass', detail: observed.integers ? 'whole numbers, in a field named for them' : 'values that are not whole numbers' });
+  tests.push({
+    test: 'coincidence', outcome: 'pass',
+    detail: !observed.integers ? 'values that are not whole numbers' : observed.namedByAi === true ? 'whole numbers, in a field Silo\'s AI read as naming them' : 'whole numbers, in a field named for them',
+  });
   // Uniqueness: a key that names several records is not a key there.
   const time = observed.time;
   if (ambiguous > 0 && ends.cardinality !== 'many_to_many') {
@@ -498,7 +509,8 @@ export async function observe(deps: OntologyDeps, ctx: Context, ends: TestEnds):
     kind: 'observed', observations, complete, groupFields, groupValues: read.groupValues,
     integers: values.length > 0 && values.every((v) => /^-?\d+$/.test(v)),
     distinctive: values.length >= 2 && values.every((v) => v.length >= 3 && /[A-Za-z]/.test(v)),
-    named: keyFieldsOf(ends).holder.some((hf, i) => affinity(hf, ends.target.object, targetFields[i]!)),
+    named: ends.namedByAi === true || keyFieldsOf(ends).holder.some((hf, i) => affinity(hf, ends.target.object, targetFields[i]!)),
+    ...(ends.namedByAi === true ? { namedByAi: true } : {}),
     hmacKeyVersionId: hashed.keyVersionId,
     scope: {
       holder_connector_version: ends.holder.connectorVersion, target_connector_version: ends.target.connectorVersion,
