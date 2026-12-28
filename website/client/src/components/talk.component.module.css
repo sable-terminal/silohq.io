@@ -1,4 +1,4 @@
-/* "Let's talk" on the violet band (.bold), as Adarga closes with its bold contact band: the line large on the left, the
+/* The contact band ("Let's talk" in the header) on the violet band (.bold), as Adarga closes with its bold contact band: the line large on the left, the
    form on the right, white type, clear fields and a white button. */
 
 .talk {
@@ -38,10 +38,21 @@
 .title {
   margin-top: 24px;
   margin-left: -0.05em;
-  font-size: clamp(56px, 7.4vw, 120px);
+  font-size: clamp(44px, 5vw, 80px);
   font-weight: 700;
-  line-height: 0.98;
-  letter-spacing: -0.045em;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  text-wrap: balance;
+}
+
+/* ENG-803: the free workflow session, said under the line, where someone decides whether to get in touch. */
+.lead {
+  margin-top: 32px;
+  max-width: 520px;
+  font-size: clamp(17px, 1.4vw, 20px);
+  line-height: 1.55;
+  color: var(--text-muted);
+  text-wrap: pretty;
 }
 
 .form,

@@ -70,3 +70,8 @@
     background: radial-gradient(70vw 70vw at 50% 50%, rgb(109 40 217 / 12%), transparent 70%);
   }
 }
+
+/* ENG-803: the opening's longer lead kept clear of the orb beside it. */
+.lead {
+  max-width: 600px;
+}

@@ -3,6 +3,7 @@
 // "Let's talk" (ENG-704): the contact form at the foot of every page. First name, last name, organisation, work email and
 // what they would like to achieve, sent to the website server as an enquiry (api/enquiries.api.ts), which keeps it and
 // emails the team. It always says what happened: thanked with a reference, a field to fix, too many, or not sent.
+// ENG-803 (Tommy, 28 December 2026): it offers a free workflow session, where someone decides whether to get in touch.
 
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
@@ -65,7 +66,8 @@ export function Talk() {
       <div className={styles.inner}>
         <div className={styles.intro}>
           <p className={styles.eyebrow}>Contact</p>
-          <h2 id="talk-title" className={styles.title}>Let&apos;s talk.</h2>
+          <h2 id="talk-title" className={styles.title}>Bring us one costly workflow.</h2>
+          <p className={styles.lead}>Tell us about a job that takes too long, a problem you find out about too late, or a process your team still stitches together by hand. In a free 30-minute session, we&apos;ll walk through how it works today, show you how Silo could handle it, and agree what you&apos;d need to measure to know whether a pilot is worth paying for.</p>
         </div>
         {state.kind === 'sent' ? (
           <div className={styles.sent} role="status">
@@ -91,7 +93,7 @@ export function Talk() {
             {state.kind === 'failed' ? <p className={styles.failed} role="alert">{state.message}</p> : null}
             <div className={styles.actions}>
               <button type="submit" className={styles.submit} disabled={state.kind === 'sending'}>
-                {state.kind === 'sending' ? 'Sending…' : 'Get in touch'}<span aria-hidden="true"> →</span>
+                {state.kind === 'sending' ? 'Sending…' : 'Request a free workflow session'}<span aria-hidden="true"> →</span>
               </button>
               <p className={styles.note}>We use what you send only to reply to you. <Link href="/privacy">Privacy</Link>.</p>
             </div>

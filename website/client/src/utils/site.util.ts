@@ -4,7 +4,7 @@ export const SITE = {
   name: 'Silo',
   company: 'Silo Technologies Ltd',
   tagline: 'Intelligence without boundaries.',
-  description: 'Silo delivers an adaptive intelligence platform that connects systems, empowers people and transforms operations.',
+  description: 'Connect the systems you already use. Give your teams one place to do their work, spot costly problems earlier and test decisions before they act.',
   /** The address the site is published at. Set NEXT_PUBLIC_SITE_URL where it is built. */
   url: process.env.NEXT_PUBLIC_SITE_URL ?? 'https://silohq.io',
   /** The published contact address (8 Dec 2026). */

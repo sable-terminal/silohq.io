@@ -119,6 +119,24 @@ company number and registered office, and hello@silohq.io, are on the footer and
 kept in Postgres and emailed through Resend (7, 8). Still open: naming where the site is hosted (Google Cloud, London)
 and who sends its email (Resend), for counsel (4). The retention job was built on 25 December 2026 (ENG-582).
 
+## Home page copy and the workflow session offer (28 Dec 2026, ENG-803)
+
+Tommy's copy, replacing 22 December's on the home page; the title, the layout and the one-pager stay.
+
+- **Opening:** "Intelligence without boundaries." with the lead "Connect the systems you already use. Give your teams
+  one place to do their work, spot costly problems earlier and test decisions before they act." The site's description
+  and share image carry the same lead.
+- **01 The problem:** "Your organisation works across systems. Your teams have to join them up.", in three paragraphs:
+  the evidence for a slipped order, a rising cost or a failed check sits across systems; that work repeats and costs
+  time and options; the same problem makes AI harder to put to work.
+- **02 The solution:** "Intelligence that evolves with your organisation.": the C.H.A.O.S. Engine connects the systems
+  and keeps a map of how the data fits together; one place to build apps and workflows, monitor for inefficiencies and
+  compliance gaps, test decisions and put AI to work under the organisation's permissions and approvals; trace findings
+  to source records and carry out approved actions; start with one workflow and build on it.
+- **The offer, at the contact form on every page:** "Bring us one costly workflow." A free 30-minute session: how the
+  workflow runs today, how Silo could handle it, and what to measure to know whether a pilot is worth paying for. The
+  button reads "Request a free workflow session". The fields, the enquiry API and the privacy note are unchanged.
+
 ## For the founders to confirm before publishing
 
 1. **Company details.** A UK company's website must show its registered name, number and registered office. Set

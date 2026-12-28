@@ -1,4 +1,4 @@
-// The home page (ENG-704, ENG-705; Tommy's copy, 22 December 2026), laid out as Adarga's: the line on ink, the problem
+// The home page (ENG-704, ENG-705; Tommy's copy, 22 December 2026, rewritten 28 December, ENG-803), laid out as Adarga's: the line on ink, the problem
 // on white paper, the solution on ink, then "Let's talk" on the violet band. The orb behind it starts neat, tangles
 // through the problem (drawn in ink on the white) and settles through the solution.
 
@@ -26,7 +26,7 @@ export function Home() {
           <div className={p.heroInner}>
             <p className={p.eyebrow}>Adaptive intelligence platform</p>
             <h1 className={p.display}>Intelligence without boundaries<span className={p.dot}>.</span></h1>
-            <p className={p.heroLead}>Silo delivers an adaptive intelligence platform that connects systems, empowers people and transforms operations.</p>
+            <p className={[p.heroLead, styles.lead].join(' ')}>Connect the systems you already use. Give your teams one place to do their work, spot costly problems earlier and test decisions before they act.</p>
             <ul className={styles.downloads} aria-label="Document to download">
               {DOCUMENTS.map((doc) => (
                 <li key={doc.href}>
@@ -47,11 +47,11 @@ export function Home() {
         <div className={p.container}>
           <p className={p.chapterHead}><b>01</b><span>The problem</span></p>
           <div className={p.half}>
-            <h2 id="problem-title" className={p.title}>Organisations are becoming more connected. Their systems are not.</h2>
+            <h2 id="problem-title" className={p.title}>Your organisation works across systems. Your teams have to join them up.</h2>
             <div className={p.body}>
-              <p>Organisations have access to more data than ever before, yet turning that data into meaningful intelligence remains a significant challenge.</p>
-              <p>Decades of technology adoption have left organisations operating across disconnected systems, fragmented data and processes that rely heavily on human intervention.</p>
-              <p>As artificial intelligence accelerates, the ability to understand and act on information is becoming a defining competitive advantage. Yet the foundations required to realise that advantage are often missing.</p>
+              <p>When an order slips, a cost rises or a compliance check fails, the evidence often sits across several systems. Someone has to find the records, work out what&apos;s affected and get the right people together before anyone can act.</p>
+              <p>That work repeats every time a problem crosses departments. It costs staff time and leaves the business with fewer options by the time it knows what&apos;s wrong.</p>
+              <p>The same problem makes AI harder to put to work. AI needs to understand how the records relate, what it can access and which actions it&apos;s allowed to take.</p>
             </div>
           </div>
         </div>
@@ -63,9 +63,9 @@ export function Home() {
           <div className={p.half}>
             <h2 id="solution-title" className={p.title}>Intelligence that evolves with your organisation.</h2>
             <div className={p.body}>
-              <p>Silo creates an ever-evolving map of an organisation&apos;s data, systems and relationships, enabling organisations to reduce operational inefficiencies, make better-informed decisions and safely harness artificial intelligence.</p>
-              <p>Built on this foundation, Silo provides a dynamic workspace that adapts to the needs of its users, empowering them to investigate, build, simulate and act within organisational permissions and governance.</p>
-              <p><strong>Rather than requiring organisations and their people to adapt to technology, Silo makes technology adapt to them.</strong></p>
+              <p>Silo&apos;s C.H.A.O.S. Engine connects the systems you already use and builds a continuously updated map of how your organisation&apos;s data fits together. Give your teams one place to build custom apps and workflows, monitor for inefficiencies and compliance gaps, test the impact of decisions and put AI to work under your permissions and approvals.</p>
+              <p>Teams can trace findings to the source records and carry out approved actions in the systems they already use. Start with one workflow. When the next team needs the same data, they can build on the connections and relationships already in place.</p>
+              <p><strong>Silo adapts to how your people work, so you can improve the way your organisation operates without replacing the systems it relies on.</strong></p>
             </div>
             <Link href="/solution" className={p.more}><span aria-hidden="true">→</span>Learn more</Link>
           </div>

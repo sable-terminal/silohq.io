@@ -16,7 +16,7 @@ export default function Image() {
         </div>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
           <div style={{ fontSize: 84, fontWeight: 700, letterSpacing: -3, lineHeight: 1 }}>Intelligence without boundaries.</div>
-          <div style={{ fontSize: 28, color: 'rgba(255,255,255,0.7)' }}>An adaptive intelligence platform that connects systems, empowers people and transforms operations.</div>
+          <div style={{ fontSize: 28, color: 'rgba(255,255,255,0.7)' }}>Connect the systems you already use. One place to do the work, spot costly problems earlier and test decisions before acting.</div>
         </div>
       </div>
     ),
