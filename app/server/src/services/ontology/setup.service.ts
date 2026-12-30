@@ -203,7 +203,9 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
   const systemNames = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => new Map((await connectionRepo.list(db, 500)).map((c) => [c.id, c.name])), { readOnly: true });
   for (const { decision } of joins) {
     const existing = content.objectTypes.find((t) => t.status === 'active' && t.apiName === decision.apiName);
-    const mine = decision.definition.contributingObjects.find((c) => c.connectionId === connectionId);
+    // Asked on the page of the system whose records would join, not on the page of the one already feeding the type.
+    const mine = decision.definition.contributingObjects.find((c) => c.connectionId === connectionId
+      && !existing?.contributingObjects.some((e) => e.connectionId === c.connectionId && e.sourceObject === c.sourceObject));
     const own = mine === undefined ? undefined : content.objectTypes.find((t) => t.status === 'active' && t.id !== existing?.id
       && t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === mine.sourceObject));
     if (existing === undefined || mine === undefined) continue;

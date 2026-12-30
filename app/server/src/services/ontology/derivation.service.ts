@@ -54,7 +54,7 @@ import { transformShape } from '../../utils/keyFormat.util.ts';
 import { nameFor, type TemplateMatch } from './templates.service.ts';
 import { createSourceSchemas, PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
 import { commit, readContent, versionToView, type Write } from './store.service.ts';
-import { approveProposal, computeImpact, demandSecondReviewer, mergeProposal, openProposal, proposalView, recordApproval, sourceOf } from './versioning.service.ts';
+import { approveProposal, computeImpact, demandSecondReviewer, mergeProposal, openProposal, proposalView, rebaseBranch, recordApproval, sourceOf } from './versioning.service.ts';
 import { startScan } from '../../contracts/recognition/detector.contract.ts';
 
 type ObjectTypeProposal = Omit<ObjectTypeDefinition, 'expectedHeadVersionId'>;
@@ -899,6 +899,8 @@ export async function deriveAndApply(deps: OntologyDeps, ctx: Context, connectio
 
 async function deriveAndApplyNow(deps: OntologyDeps, ctx: Context, connectionId: string, choices: readonly TypeChoice[]): Promise<AutoOutcome> {
   const chosen = new Map(choices.map((c) => [c.object, c]));
+  // ENG-814: the types other systems feed as this derivation begins, so those made meanwhile are compared once it is in.
+  const before = await typesFedByOthers(deps, ctx, connectionId);
   const fresh = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const mapped = new Set(await contributingObjectRepo.sourceObjectsOf(db, connectionId));
     // An object the person left out is not made a type.
@@ -967,8 +969,107 @@ async function deriveAndApplyNow(deps: OntologyDeps, ctx: Context, connectionId:
     }
   }
   if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposal: decided.proposal, reason: 'needs_manage' };
-  const merged = await mergeProposal(deps, ctx, decided.proposal.id);
+  const merged = await mergeMoving(deps, ctx, decided.proposal);
+  // Best effort: a late join not found waits for the next system connected; this one's types stand either way.
+  // One at a time for the organisation, so two systems finishing together see each other's question and ask it once.
+  await oneAtATime(`${ctx.request.organisationId}/late-joins`, () => lateJoins(deps, ctx, connectionId, fresh, before)).catch((error: unknown) => {
+    deps.logger.warn('records made meanwhile could not be compared with a system\'s new types', {
+      event: 'ontology.late_joins_failed', resourceType: 'connection', resourceId: connectionId, ...(error instanceof AppError ? { errorCode: error.code } : {}),
+    });
+  });
   return { outcome: 'applied', proposal: merged.proposal, version: merged.version, followUpProposalId: decided.followUpProposalId };
+}
+
+/**
+ * ENG-814: merged, where main moved meanwhile (another system's types merged as this one's were made, as Connect several
+ * makes them side by side), after bringing the branch up to date: a few times, and refused as before where the two
+ * changed the same thing (a conflict a person resolves).
+ */
+async function mergeMoving(deps: OntologyDeps, ctx: Context, proposal: ProposalView): Promise<Awaited<ReturnType<typeof mergeProposal>>> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await mergeProposal(deps, ctx, proposal.id);
+    } catch (error) {
+      if (!(error instanceof AppError) || error.code !== 'ontology.rebase_required' || attempt >= 4) throw error;
+      const rebased = await rebaseBranch(deps, ctx, proposal.branchId, {});
+      if (rebased.conflicts.length > 0) throw error;
+    }
+  }
+}
+
+/** ENG-814: the active types fed by systems other than this one, now. */
+async function typesFedByOthers(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<Set<string>> {
+  const actor = acting(ctx);
+  const main = await mainBranch(deps, actor);
+  return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => new Set((await readContent(db, actor.organisationId, main.headVersionId!)).objectTypes
+    .filter((t) => t.status === 'active' && t.contributingObjects.some((c) => c.connectionId !== connectionId)).map((t) => t.id)), { readOnly: true });
+}
+
+/**
+ * ENG-814: systems connected together are made into types side by side (Connect several), so one may be compared with
+ * the others before their types exist and find nothing to join: an acquired company's accounts beside the group's
+ * customers, connected in one go. Once this system's types are in, its new objects are compared again with the types
+ * other systems made meanwhile, by the same value overlap and the same rules; a join found is left for a person, asked
+ * once on the system's page, never made unasked. A pair already waiting the other way round is not asked twice.
+ */
+async function lateJoins(deps: OntologyDeps, ctx: Context, connectionId: string, objects: readonly string[], before: ReadonlySet<string>): Promise<void> {
+  if (objects.length === 0) return;
+  const actor = acting(ctx);
+  const main = await mainBranch(deps, actor);
+  const read = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const content = await readContent(db, actor.organisationId, main.headVersionId!);
+    const profiles = new Map<string, Map<string, ProfileView>>();
+    for (const p of (await fieldProfileRepo.latestForConnection(db, connectionId)).map(profileView)) {
+      if (!profiles.has(p.sourceObject)) profiles.set(p.sourceObject, new Map());
+      profiles.get(p.sourceObject)!.set(p.fieldPath, p);
+    }
+    const waiting = (await ontologyProposalRepo.list(db, true, 200)).filter((x) => x.origin === 'derivation' && x.status === 'in_review')
+      .flatMap((x) => (x.changes as unknown as { decisions?: DecisionView[] }).decisions ?? [])
+      .filter((d): d is DecisionView & { kind: 'object_type' } => d.kind === 'object_type' && d.status === 'undecided' && d.evidence.some((e) => e.source === 'overlap'));
+    return { content, source: await createSourceSchemas(db).of(connectionId), profiles, waiting };
+  }, { readOnly: true });
+  const newer = read.content.objectTypes.filter((t) => t.status === 'active' && !before.has(t.id)
+    && t.contributingObjects.some((c) => c.connectionId !== connectionId) && !t.contributingObjects.some((c) => c.connectionId === connectionId));
+  if (newer.length === 0) return;
+  const source = { ...read.source, objects: read.source.objects.filter((o) => objects.includes(o.name)) };
+  const findings = await findOverlaps(deps, ctx, source, { ...read.content, objectTypes: newer });
+  // The rules a derivation keeps: a field whose values repeat refers to records rather than being them, and one holding
+  // the other type's own keys refers to those records.
+  const repeats = (f: OverlapFinding) => {
+    const p = read.profiles.get(f.object)?.get(f.field);
+    return p !== undefined && p.distinctCount !== null && p.distinctCount < p.rowCount - p.nullCount;
+  };
+  const keysOf = (f: OverlapFinding) => {
+    const type = newer.find((t) => t.apiName === f.typeApiName);
+    const property = type?.properties.find((x) => x.apiName === f.property);
+    return type !== undefined && property !== undefined && property.identityId === type.primaryKeyPropertyIdentityId;
+  };
+  // Already asked, either way round: this object into that type, or that type's records into this object's type.
+  const asked = (f: OverlapFinding) => read.waiting.some((d) => {
+    const into = d.definition.contributingObjects;
+    if (d.apiName === f.typeApiName && into.some((c) => c.connectionId === connectionId && c.sourceObject === f.object)) return true;
+    const other = newer.find((t) => t.apiName === f.typeApiName);
+    return other !== undefined && other.contributingObjects.some((o) => into.some((c) => c.connectionId === o.connectionId && c.sourceObject === o.sourceObject))
+      && into.some((c) => c.connectionId === connectionId && c.sourceObject === f.object);
+  });
+  const joins = overlapDecisions(findings.filter((f) => !repeats(f) && !keysOf(f) && !asked(f)), source, read.content);
+  if (joins.length === 0) return;
+  await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+    const branchId = uuidv7();
+    await ontologyBranchRepo.insert(db, {
+      id: branchId, organisationId: actor.organisationId, name: `derivation ${source.connectionName} same ${branchId.slice(-8)}`.slice(0, 100),
+      kind: 'derivation', baseVersionId: main.headVersionId, headVersionId: main.headVersionId, ownerMembershipId: actor.membershipId ?? null, status: 'open',
+    });
+    for (const f of findings) {
+      await recordEvent(db, actor, ctx.correlationId, {
+        event: 'overlap_computed', resource: { type: 'connection', id: connectionId },
+        detail: { object: f.object, field: f.field, object_type: f.typeApiName, property: f.property, sampled: f.sampled, shared: f.shared },
+      });
+    }
+    await openProposal(db, actor, ctx.correlationId, (await ontologyBranchRepo.findById(db, branchId))!, {
+      title: `Derived from ${source.connectionName}: the same kind as another system's`.slice(0, 200), description: null, origin: 'derivation', decisions: joins, sourceConnectionId: connectionId,
+    });
+  });
 }
 
 /** ENG-657: the background job that makes a connection's types, run by the ontology service as whoever asked. */

@@ -154,8 +154,11 @@ export async function findOverlaps(deps: OntologyDeps, ctx: Context, source: Sou
       if (found === undefined) unread = true;
       else for (const v of found) if (v !== null && chunk.includes(v)) held.add(v);
     }
-    if (unread) continue;
     const isDistinctive = distinctive(sample);
+    // A side that could not be asked by value: nothing proposed, unless its values are distinctive and can be read
+    // compacted below (ENG-814: a source that cannot filter on the field is still read in a bounded sample).
+    if (unread && !isDistinctive) continue;
+    if (unread) held.clear();
     let shared = held.size;
     let probability = judgeOverlap(sample.length, shared, isDistinctive);
     let normalisation: string | undefined;

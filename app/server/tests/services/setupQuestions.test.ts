@@ -35,6 +35,10 @@ const SALES = Array.from({ length: 40 }, (_, i) => ({ SO_NO: `SO-${60001 + i}`, 
 const vat = (n: number) => `GB${String(400000000 + n * 7919).slice(0, 3)} ${String(400000000 + n * 7919).slice(3, 7)} ${String(400000000 + n * 7919).slice(7, 9)}`;
 const CLIENTS = Array.from({ length: 20 }, (_, i) => ({ CLIENT_ID: `CL-${101 + i}`, NAME: `Client ${i + 1} Ltd`, VAT_NO: vat(i) }));
 const ACCOUNTS = Array.from({ length: 15 }, (_, i) => ({ ACCT_CODE: `AC-${501 + i}`, ACCOUNT_NAME: `CLIENT ${i + 1} LIMITED`, VAT_NUMBER: vat(i < 6 ? i : 100 + i).replace(/ /g, '') }));
+// And two systems connected together: partners and members, seven sharing a company number written two ways.
+const company = (n: number) => `SC ${String(700000 + n * 37).slice(0, 3)} ${String(700000 + n * 37).slice(3)}`;
+const PARTNERS = Array.from({ length: 18 }, (_, i) => ({ PARTNER_ID: `PT-${11 + i}`, NAME: `Partner ${i + 1}`, COMPANY_NUMBER: company(i) }));
+const MEMBERS = Array.from({ length: 14 }, (_, i) => ({ MEMBER_NO: `M${901 + i}`, MEMBER_NAME: `PARTNER ${i + 1}`, COMPANY_NUMBER: company(i < 7 ? i : 300 + i).replace(/ /g, '') }));
 
 let api: Server;
 let cell: ConnectCell;
@@ -54,6 +58,8 @@ before(async () => {
     if (req.url?.startsWith('/SORD')) { res.end(JSON.stringify(SALES)); return; }
     if (req.url?.startsWith('/GCLIENT')) { res.end(JSON.stringify(CLIENTS)); return; }
     if (req.url?.startsWith('/ACCT')) { res.end(JSON.stringify(ACCOUNTS)); return; }
+    if (req.url?.startsWith('/PARTNER')) { res.end(JSON.stringify(PARTNERS)); return; }
+    if (req.url?.startsWith('/MEMBER')) { res.end(JSON.stringify(MEMBERS)); return; }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -254,5 +260,45 @@ describe('the same kind of record in an acquired company (ENG-814)', () => {
     // Asked no more.
     const again = await gateway.call(listSetupQuestions, { params: { connectionId: acquired } }, cell.as(root));
     assert.ok(!again.questions.some((q) => q.kind === 'same'));
+  });
+});
+
+describe('two systems connected together (ENG-814)', () => {
+  test('each made into types side by side, the same kind of record is still found, and asked once', async () => {
+    const f = (name: string, type = 'string') => ({ name: name.toLowerCase(), path: name, type, nullable: false });
+    const made = async (slug: string, name: string, object: { name: string; path: string; key: string; fields: string[] }) => {
+      const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+      await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+        schemaVersion: '1', identity: { name, provider: 'Example', version: '1.0.0' },
+        transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}` }, protocol: { kind: 'rest' }, params: [],
+        auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+        objects: [{ name: object.name, identifier: [object.key], source: { kind: 'rest', request: { method: 'GET', path: object.path, query: {} }, records: { jsonata: '$' } }, fields: object.fields.map((x) => f(x)) }],
+      }) } }, keyed(root));
+      let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+      await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+      for (const move of ['probe', 'confirm', 'activate'] as const) {
+        if (move === 'confirm') await cell.passConformance(connection.id);
+        connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+      }
+      return connection.id;
+    };
+    const [partners, members] = [
+      await made('partners', 'Partner register', { name: 'partners', path: '/PARTNER', key: 'partner_id', fields: ['PARTNER_ID', 'NAME', 'COMPANY_NUMBER'] }),
+      await made('members', 'Member system', { name: 'members', path: '/MEMBER', key: 'member_no', fields: ['MEMBER_NO', 'MEMBER_NAME', 'COMPANY_NUMBER'] }),
+    ];
+    // Made into types at the same time, as Connect several does: neither finds the other's types as it begins.
+    const outcomes = await Promise.all([partners, members].map((connectionId) => gateway.call(deriveAndApply, { body: { connectionId } }, keyed(root))));
+    assert.deepEqual(outcomes.map((o) => o.outcome), ['applied', 'applied']);
+    const asked = [];
+    for (const connectionId of [partners, members]) {
+      for (let i = 0; i < 20; i++) {
+        const listed = await gateway.call(listSetupQuestions, { params: { connectionId } }, cell.as(root));
+        const same = listed.questions.filter((q) => q.kind === 'same');
+        if (same.length > 0 || i === 19) { asked.push(...same); break; }
+        await new Promise((r) => setTimeout(r, 250));
+      }
+    }
+    assert.equal(asked.length, 1, `asked once, either way round: ${JSON.stringify(asked)}`);
+    assert.match(asked[0]!.kind === 'same' ? asked[0]!.evidence.join(' ') : '', /^7 of 1[48] distinct (members|partners)\.company_number values are held in/i);
   });
 });
