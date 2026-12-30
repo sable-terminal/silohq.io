@@ -12,6 +12,12 @@
 // MIN_SHARED values are shared and the chance that at least MIN_SHARE of the sampled values are
 // held on the other side is at least CREDIBILITY (a uniform prior). Below that it proposes
 // nothing.
+//
+// ENG-814: identifiers are compared as written and, where that finds too few, compacted (case, spaces, hyphens, dots and
+// slashes set aside: "GB123 4567 89" is "GB123456789"), the other side read in a bounded sample, as the source cannot be
+// asked for a compacted value. And a field of distinctive identifiers (long, with digits: VAT and company numbers, IBANs)
+// counts from MIN_SHARED_DISTINCT shared values, whatever their share: a company acquired shares only some of its
+// customers, and five registration numbers in common do not happen by chance. The join then matches on the compacted value.
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { ObjectTypeDefinition } from '../../contracts/ontology/element.contract.ts';
@@ -27,6 +33,19 @@ export const MAX_PAIRS = 20;
 export const MIN_SHARED = 10;
 export const MIN_SHARE = 0.2;
 export const CREDIBILITY = 0.9;
+/** ENG-814: distinctive identifiers shared in at least this number say the two fields hold the same things. */
+export const MIN_SHARED_DISTINCT = 5;
+/** ENG-814: the confidence a distinctive identifiers' overlap is given: above AUTO_CONFIDENT, as chance cannot make it. */
+export const DISTINCT_CONFIDENCE = 0.95;
+/** ENG-814: how a compared value is compacted, in JavaScript and as the match key's CEL normalisation, the same. */
+export const COMPACT_CEL = "value.lowerAscii().split(' ').join('').split('-').join('').split('.').join('').split('/').join('')";
+export const compact = (value: string): string => value.toLowerCase().split(' ').join('').split('-').join('').split('.').join('').split('/').join('');
+/** ENG-814: values that identify one thing among millions: at least 8 characters compacted, digits among them. */
+export function distinctive(values: readonly string[]): boolean {
+  if (values.length === 0) return false;
+  const long = values.filter((v) => { const c = compact(v); return c.length >= 8 && /\d/.test(c); }).length;
+  return long / values.length >= 0.9;
+}
 
 /** Names that say a field identifies something outside the system that holds it. */
 const IDENTITY = /(^|_)(email|e_mail|registration|reg_no|reg_number|company_number|vat|vat_number|tax_id|tin|duns|lei|iban|sku|ean|gtin|isbn|external_id|code)($|_)/;
@@ -46,6 +65,8 @@ export interface OverlapFinding {
   sampled: number;
   shared: number;
   probability: number;
+  /** ENG-814: matched compacted (the match key's normalisation), where written alike they were too few. */
+  normalisation?: string | undefined;
 }
 
 interface Pair { object: SourceObject; field: string; type: ObjectTypeEntry; property: string; connectionId: string; sourceObject: string; fieldPath: string }
@@ -74,8 +95,12 @@ export function candidatePairs(source: SourceSchema, content: Content): Pair[] {
   return pairs.slice(0, MAX_PAIRS);
 }
 
-/** The judgement on one pair (pure): its probability, or undefined where it proposes nothing. */
-export function judgeOverlap(sampled: number, shared: number): number | undefined {
+/**
+ * The judgement on one pair (pure): its probability, or undefined where it proposes nothing. ENG-814: distinctive
+ * identifiers count from MIN_SHARED_DISTINCT shared, whatever their share.
+ */
+export function judgeOverlap(sampled: number, shared: number, isDistinctive = false): number | undefined {
+  if (isDistinctive && shared >= MIN_SHARED_DISTINCT && sampled > 0) return Math.max(DISTINCT_CONFIDENCE, judgeOverlap(sampled, shared) ?? 0);
   if (shared < MIN_SHARED || sampled === 0) return undefined;
   const probability = probabilityAbove(MIN_SHARE, shared, sampled);
   return probability >= CREDIBILITY ? Math.round(probability * 10_000) / 10_000 : undefined;
@@ -100,6 +125,8 @@ export async function findOverlaps(deps: OntologyDeps, ctx: Context, source: Sou
     }
   };
   const samples = new Map<string, string[] | undefined>();
+  // ENG-814: the other side's values compacted, read once per field.
+  const others = new Map<string, Set<string> | undefined>();
   const out: OverlapFinding[] = [];
   for (const pair of candidatePairs(source, content)) {
     const sampleKey = `${pair.object.name}/${pair.field}`;
@@ -118,11 +145,32 @@ export async function findOverlaps(deps: OntologyDeps, ctx: Context, source: Sou
       else for (const v of found) if (v !== null && chunk.includes(v)) held.add(v);
     }
     if (unread) continue;
-    const probability = judgeOverlap(sample.length, held.size);
+    const isDistinctive = distinctive(sample);
+    let shared = held.size;
+    let probability = judgeOverlap(sample.length, shared, isDistinctive);
+    let normalisation: string | undefined;
+    if (probability === undefined && isDistinctive) {
+      // ENG-814: written differently on each side: compared compacted, the other side read in a bounded sample.
+      const otherKey = `${pair.connectionId}/${pair.sourceObject}/${pair.fieldPath}`;
+      if (!others.has(otherKey)) {
+        const values = await read(pair.connectionId, pair.sourceObject, pair.fieldPath);
+        others.set(otherKey, values === undefined ? undefined : new Set(values.filter((v): v is string => v !== null).map(compact)));
+      }
+      const other = others.get(otherKey);
+      if (other !== undefined) {
+        const compacted = new Set(sample.map(compact).filter((v) => other.has(v)));
+        if (compacted.size > shared) {
+          shared = compacted.size;
+          probability = judgeOverlap(sample.length, shared, true);
+          normalisation = COMPACT_CEL;
+        }
+      }
+    }
     if (probability === undefined) continue;
     out.push({
       object: pair.object.name, field: pair.field, typeApiName: pair.type.apiName, property: pair.property,
-      connectionId: pair.connectionId, sourceObject: pair.sourceObject, fieldPath: pair.fieldPath, sampled: sample.length, shared: held.size, probability,
+      connectionId: pair.connectionId, sourceObject: pair.sourceObject, fieldPath: pair.fieldPath, sampled: sample.length, shared, probability,
+      ...(normalisation === undefined ? {} : { normalisation }),
     });
   }
   return out;
@@ -182,16 +230,45 @@ export function joined(type: ObjectTypeEntry, content: Content, source: SourceSc
   // Two systems make it resolvable: its objects are named by the entity graph, not by one system's key.
   const { primaryKey: _single, ...definition } = definitionOf(type, content);
   const object = source.objects.find((o) => o.name === finding.object)!;
-  const fieldFor = (apiName: string, dataType: string): string | undefined => apiName === finding.property ? finding.field
-    : object.fields.find((f) => snake(f.name) === apiName && PROPOSED_TYPE[f.type] === dataType)?.name;
+  // ENG-814: a field named as the property is, written with or without its underscores (post_code, postcode); the new
+  // object's own name (account_name on accounts) gives the type's title where nothing else does.
+  const squash = (name: string) => snake(name).replace(/_/g, '');
+  const used = new Set<string>([finding.field]);
+  const fieldFor = (apiName: string, dataType: string): string | undefined => {
+    if (apiName === finding.property) return finding.field;
+    const f = object.fields.find((x) => !used.has(x.name) && PROPOSED_TYPE[x.type] === dataType && (snake(x.name) === apiName || squash(x.name) === squash(apiName)));
+    if (f !== undefined) used.add(f.name);
+    return f?.name;
+  };
+  const owned = squash(object.name).replace(/s$/, '');
+  const titleField = object.fields.find((x) => PROPOSED_TYPE[x.type] === 'string' && /(^|_)(name|title)$/.test(snake(x.name))
+    && (/^(name|title)$/.test(snake(x.name)) || owned.startsWith(squash(snake(x.name).replace(/_(name|title)$/, '')))));
+  const mapped = definition.properties.map((p) => {
+    let field = p.computedFunctionVersionId === undefined ? fieldFor(p.apiName, p.dataType) : undefined;
+    if (field === undefined && p.apiName === definition.title && titleField !== undefined && !used.has(titleField.name)) {
+      field = titleField.name;
+      used.add(field);
+    }
+    return field === undefined ? p : { ...p, mappings: [...p.mappings, { connectionId: source.connectionId, sourceObject: object.name, fieldPath: field }] };
+  });
+  // ENG-814: and every other field of the new object kept, as a property of its own read from it alone: a join never
+  // drops what the new system holds (an account's payment terms, its owner, its own code).
+  const names = new Set(mapped.map((p) => p.apiName));
+  const added = object.fields.filter((f) => !used.has(f.name) && PROPOSED_TYPE[f.type] !== undefined).map((f) => {
+    let apiName = snake(f.name).slice(0, 60) || 'field';
+    for (let n = 2; names.has(apiName); n += 1) apiName = `${snake(f.name).slice(0, 56)}_${n}`;
+    names.add(apiName);
+    return {
+      apiName, displayName: f.name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim().replace(/^./, (c) => c.toUpperCase()),
+      dataType: PROPOSED_TYPE[f.type], nullable: true, mappings: [{ connectionId: source.connectionId, sourceObject: object.name, fieldPath: f.name }],
+    };
+  });
   return {
     ...definition,
     contributingObjects: [...definition.contributingObjects, { connectionId: source.connectionId, sourceObject: object.name, identifierFieldPath: object.identifier[0]! }],
-    properties: definition.properties.map((p) => {
-      const field = p.computedFunctionVersionId === undefined ? fieldFor(p.apiName, p.dataType) : undefined;
-      return field === undefined ? p : { ...p, mappings: [...p.mappings, { connectionId: source.connectionId, sourceObject: object.name, fieldPath: field }] };
-    }),
+    properties: [...mapped, ...added] as ObjectTypeProposal['properties'],
+    // ENG-814: matched as compared: compacted where the two sides write it differently.
     matchKeys: definition.matchKeys.some((k) => k.property === finding.property) ? definition.matchKeys
-      : [...definition.matchKeys, { property: finding.property }].slice(0, 8),
+      : [...definition.matchKeys, { property: finding.property, ...(finding.normalisation === undefined ? {} : { normalisation: finding.normalisation }) }].slice(0, 8),
   };
 }

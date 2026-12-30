@@ -15,7 +15,8 @@ import { approveProposal, confirmDecisions, mergeProposal, startDerivation } fro
 import type { ServiceClient } from '../../src/infra/serviceClient.infra.ts';
 import { createConnectRuntimeService } from '../../src/routes/connect-runtime/index.route.ts';
 import { service as ontologyService } from '../../src/routes/ontology/index.route.ts';
-import { candidatePairs, judgeOverlap } from '../../src/services/ontology/overlap.service.ts';
+import { candidatePairs, compact, COMPACT_CEL, distinctive, judgeOverlap } from '../../src/services/ontology/overlap.service.ts';
+import { compileCel } from '../../src/services/expression-evaluator/cel.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
 import { createConnectCell, doc, type ConnectCell, type Signed } from './connect.helper.ts';
 
@@ -89,6 +90,22 @@ describe('value overlap (22.4)', () => {
     assert.ok(judgeOverlap(30, 30)! >= 0.9);
     assert.equal(judgeOverlap(30, 9), undefined, 'fewer than ten shared');
     assert.equal(judgeOverlap(1_000, 12), undefined, 'a handful in a thousand is chance');
+  });
+
+  test('ENG-814: distinctive identifiers count from five shared, whatever their share, and are compared compacted', () => {
+    // A company acquired shares some of its customers: 9 of 37 VAT numbers.
+    assert.ok(judgeOverlap(37, 9, true)! >= 0.95);
+    assert.equal(judgeOverlap(37, 9), undefined, 'short codes need the share as before');
+    assert.equal(judgeOverlap(37, 4, true), undefined, 'four may be chance');
+    assert.equal(distinctive(['GB123 4567 89', 'GB987654321', 'GB555 1111 22']), true);
+    assert.equal(distinctive(['A1', 'B2', 'C3']), false, 'short codes are not distinctive');
+    assert.equal(distinctive(['north', 'south', 'eastern region']), false, 'words are not identifiers');
+    // The same compacting in the comparison and in the match key resolution applies.
+    const cel = compileCel(COMPACT_CEL, { value: 'string' } as never);
+    for (const v of ['GB123 4567 89', 'gb-123.456/789', 'GB123456789']) {
+      assert.equal(compact(v), 'gb123456789');
+      assert.equal(cel.evaluate({ value: v }, { steps: 1_000, timeMs: 100 }), 'gb123456789');
+    }
   });
 
   test('a field holding many of another system\'s identities proposes joining that type, matched on it; the rest propose nothing', async () => {
