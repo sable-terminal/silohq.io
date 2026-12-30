@@ -135,10 +135,10 @@ function useCandidates(type: ObjectType | undefined, ontologyVersionId: string |
   const title = type?.properties.find((p) => p.identityId === type.titleProperty);
   // ENG-812: a type with more objects than one page shows is searched by its title, so any of them can be chosen.
   const wanted = find.trim();
-  const filters = wanted === '' || title === undefined ? [] : [{ property: title.identityId, op: 'contains' as const, value: { param: 'find' } }];
+  const filters = wanted === '' || title === undefined ? [] : [{ property: title.identityId, op: 'contains' as const, value: { param: 'p0' } }];
   const read = useQuery('runStructuredPlan', type === undefined || ontologyVersionId === undefined ? null : {
     body: { plan: { schemaVersion: '1', ontologyVersionId, nodes: [{ objectTypeId: type.id, filters }], select: title === undefined ? [] : [{ node: 0, property: title.identityId }], limit: 200 },
-      parameters: filters.length === 0 ? {} : { find: wanted } },
+      parameters: filters.length === 0 ? {} : { p0: wanted } },
   });
   const out = read.data;
   const candidates: Candidate[] | undefined = out === undefined || out.outcome !== 'answer' ? undefined : out.result.page.objects.map((o) => ({
