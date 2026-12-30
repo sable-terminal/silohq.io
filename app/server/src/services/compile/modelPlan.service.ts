@@ -216,7 +216,16 @@ export const modelOutputWithIntentAndChainSchema = z.discriminatedUnion('outcome
  * a greeting, thanks, what Silo can do, what an earlier answer meant. Never a fact about the organisation's records.
  */
 export const replyOutcome = z.object({ outcome: z.literal('reply'), text: z.string().min(1).max(4_000) });
-export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | z.infer<typeof replyOutcome>
+/**
+ * ENG-827: a document asked for (a handover pack, an evidence pack, a brief) written from the records: its parts, each a
+ * question Silo asks and checks as any is, the document written beside the conversation from their answers.
+ */
+export const documentOutcome = z.object({
+  outcome: z.literal('document'),
+  title: z.string().min(1).max(200),
+  parts: z.array(z.object({ heading: z.string().min(1).max(200), question: z.string().min(1).max(500) })).min(2).max(8),
+});
+export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | z.infer<typeof replyOutcome> | z.infer<typeof documentOutcome>
   // D419: where something is open beside the conversation.
   | z.infer<typeof editOutcome> | z.infer<typeof planReplacing>;
 
@@ -361,6 +370,13 @@ export const REPLY_INSTRUCTIONS = [
   'Never state a fact about the organisation\'s records in a reply (a value, a count, a name, who or what is in their systems), and never guess one:',
   'for anything about their data, answer with a plan, so Silo reads it from their systems. Where an earlier plan answered something, you may say',
   'how it was worked out, never what it found. A follow-up about their data ("and last month?", "only the open ones") is a plan, built on the earlier one.',
+  // ENG-827: "write a site handover pack: open work, asset issues, upcoming commitments and owners" was refused as not one question.
+  'When the message asks for a document written from their records that covers several things (a handover pack, an audit evidence pack, a brief, a report,',
+  'a summary of several areas), answer with outcome document: its title and its parts, two to eight, in the order the document takes them, each with a',
+  'short heading and the question that part answers, written as a question about their records Silo answers on its own: one kind of record, what to',
+  'list, count or total, and every condition the message gives that applies to it (the site, the period, open or overdue). Never write a figure or a',
+  'value the records hold. A part about something the records may not hold is still a part: Silo says so in the document. A message asking for',
+  'help writing or thinking with no reference to their records (a general procedure, a template) is a reply.',
 ].join('\n');
 
 /** Added where a change may be asked for (42.9). */
@@ -822,7 +838,7 @@ export function appliedComparisons(plan: QueryPlan, parameters: PlanParameters):
   return { plan: { ...plan, nodes }, parameters: values as PlanParameters };
 }
 
-export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { outcome: 'edit' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
+export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { outcome: 'edit' } | { outcome: 'document' }>, access: ReaderAccess, chosen?: Chosen, wording?: string): Translated {
   if (output.outcome === 'intent') return translateIntent(output.intent, access, chosen);
   if (output.outcome === 'run_pipeline') return { pipelineRun: { name: output.pipeline } };
   if (output.outcome === 'compute') return { compute: { needs: output.needs } };

@@ -36,7 +36,7 @@ import { service as compileService } from '../../src/routes/compile/index.route.
 import { getOrganisationCalendar, setOrganisationCalendar } from '../../src/contracts/compile/calendar.contract.ts';
 import { service as simulationService } from '../../src/routes/simulation/index.route.ts';
 import { createAskService } from '../../src/routes/ask/index.route.ts';
-import { askQuestion, createThread, draftTurnTable, listTurnBehind, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
+import { askQuestion, createThread, draftTurnTable, getThread, listTurnBehind, rerunTurn } from '../../src/contracts/ask/thread.contract.ts';
 import { createAnalysisFromTurn, readAnalysis, runAnalysis as runWorkspaceAnalysis } from '../../src/contracts/workspace/analysis.contract.ts';
 import { createAiAgent } from '../../src/contracts/workspace/aiAgent.contract.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../src/contracts/ask/check.contract.ts';
@@ -2006,6 +2006,35 @@ describe('checks of Ask (D396)', () => {
 });
 
 describe('what Ask makes (D418)', () => {
+  test('ENG-827: a document asked for is written from its parts, each asked and answered as a question of its own; a part not answered says so', async () => {
+    await startAsk();
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.length = 0;
+    modelReplies.push(
+      { outcome: 'document', title: 'Invoices brief for the new manager', parts: [
+        { heading: 'Open invoices', question: 'Which invoices are open this year?' },
+        { heading: 'Weather at the depot', question: 'What was the weather at the depot?' },
+      ] },
+      invoicePlanReply(),
+      { outcome: 'unanswerable', reason: 'outside_vocabulary' },
+    );
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Write a brief for the new manager: open invoices and the weather at the depot' } }, keyed(root));
+    modelReplies.length = 0;
+    assert.equal(asked.turn.outcome, 'reply', JSON.stringify(asked.turn).slice(0, 400));
+    assert.match(asked.turn.reply ?? '', /^Writing "Invoices brief for the new manager" beside the conversation from 2 questions/);
+    assert.ok(asked.turn.made !== null, 'the document is made at the turn that asked for it');
+    const { turns } = await client.call(getThread, { params: { threadId: thread.id } }, cell.as(root));
+    assert.deepEqual(turns.map((t) => [t.sequence, t.outcome]), [[1, 'reply'], [2, 'answer'], [3, 'refusal']], 'each part a turn of its own');
+    assert.equal(turns[1]!.question, 'Which invoices are open this year?');
+    const doc = await client.call(readAskArtifact, { params: { artifactId: asked.turn.made!.artifactId } }, cell.as(root));
+    assert.equal(doc.title, 'Invoices brief for the new manager');
+    const shown = doc.blocks.map((b) => (b.kind === 'answer' ? `answer ${b.sequence}` : `${b.style}: ${b.text}`));
+    assert.deepEqual(shown.slice(0, 3), ['heading: Open invoices', 'answer 2', 'heading: Weather at the depot']);
+    assert.match(shown[3]!, /^paragraph: Silo could not answer this part from your records/, 'said, never filled in');
+    assert.equal(shown.length, 4);
+  });
+
   test('an answer opens as a thing of its own: versions, undo and redo, its words sealed, kept as a live report', async () => {
     await startAsk();
     const client = cell.client('gateway');

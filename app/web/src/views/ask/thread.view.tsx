@@ -408,6 +408,27 @@ function Reply({ text }: { text: string | null }) {
   );
 }
 
+/** ENG-827: a document Ask wrote from several questions, made at the turn that asked for it: opened beside, as anything Ask makes. */
+function MadeDocument({ turn, latest }: { turn: Turn; latest: boolean }) {
+  const pane = useContext(PaneContext);
+  const made = turn.made === null ? undefined : pane?.byId.get(turn.made.artifactId);
+  useAutoOpen(turn, latest, turn.made?.artifactId, false);
+  if (turn.made === null) return null;
+  const open = pane?.open === turn.made.artifactId;
+  return (
+    <div className={artifactStyles.card} data-open={open}>
+      <div className={artifactStyles.cardHead}>
+        <Icon name="files" size={15} />
+        <span className={artifactStyles.cardTitle}>{made?.title ?? 'The document'}</span>
+        {pane === undefined ? null : open ? <Badge tone="accent">Open beside</Badge> : pane.beside
+          ? <Button size="sm" icon="panelRight" onClick={() => pane.show(turn.made!.artifactId)}>Open</Button>
+          : <LinkButton size="sm" variant="ghost" icon="panelRight" href={hrefWith('/ask/threads/', { thread: made?.threadId ?? '', artifact: turn.made.artifactId })}>Work on it in Ask</LinkButton>}
+      </div>
+      <p className={styles.muted}>Each part is its own question below, answered from your records; open it to read it whole, change it or keep it as a report.</p>
+    </div>
+  );
+}
+
 /** D393: one of the asker's pipelines, offered to run: it runs as them only when they press Run it. */
 function RunPipeline({ pipelineId, name }: { pipelineId: string; name: string }) {
   const run = useMutation('runPipeline', { invalidates: ['listPipelineRuns'] });
@@ -443,6 +464,7 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
         <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
         <div className={styles.replyBody}>
       {turn.outcome === 'reply' ? <Reply text={turn.reply} /> : null}
+      {turn.outcome === 'reply' && turn.made !== null ? <MadeDocument turn={turn} latest={latest} /> : null}
       {turn.outcome === 'edit' ? <EditCard turn={turn} latest={latest} /> : null}
       {turn.outcome === 'answer' && turn.manifestId !== null
         ? (pane?.beside === true ? <Answer threadId={threadId} turn={turn} inline /> : (

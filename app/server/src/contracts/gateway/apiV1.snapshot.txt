@@ -41063,6 +41063,22 @@ op POST /api/v1/questions compileQuestion 200 query:read
       compileClass string! enum=advanced|standard
       outcome const:%22reply%22!
       text string!
+    |outcome=document object!
+      charge union!
+        |charged=true object!
+          charged const:true!
+          transactionId string!
+          weight string!
+        |charged=false object!
+          charged const:false!
+          reason string! enum=never_metered|rephrase_window
+      compileClass string! enum=advanced|standard
+      outcome const:%22document%22!
+      parts array!
+        [] object!
+          heading string!
+          question string!
+      title string!
     |outcome=edit object!
       charge union!
         |charged=true object!

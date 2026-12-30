@@ -139,6 +139,11 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
           return { outcome: 'reply', text: out.text, tokensCharged, rephraseUncharged };
         }
+        case 'document': {
+          const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
+          const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
+          return { outcome: 'document', title: out.title, parts: out.parts, tokensCharged, rephraseUncharged };
+        }
         case 'edit': {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';

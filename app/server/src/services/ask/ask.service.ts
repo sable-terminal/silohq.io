@@ -59,7 +59,7 @@ import { uuidv7 } from '../../utils/id.util.ts';
 import type { CompileOutcome, CompileRequest, QueryEngine } from '../workspace/queryEngine.service.ts';
 import type { QuestionVault } from './questionVault.service.ts';
 import {
-  appendAsked, describeOps, madeAt, makeForTurn, openFor, openThingOf, prepareEdit, prepareForAnswer, prepareReplace, replaced, type PreparedChange,
+  appendAsked, describeOps, madeAt, makeDocument, makeForTurn, openFor, openThingOf, prepareEdit, prepareForAnswer, prepareReplace, replaced, type PreparedChange,
 } from './artifacts.service.ts';
 import { changesAt } from './changes.service.ts';
 
@@ -624,7 +624,7 @@ async function workOut(deps: AskDeps, caller: { request: Member['request']; corr
   }
 }
 
-export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, reserved?: Reserved): Promise<{ thread: ThreadView; turn: TurnView }> {
+export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, reserved?: Reserved, part?: true): Promise<{ thread: ThreadView; turn: TurnView }> {
   if (input.tool === 'start_scenario') return startScenario(deps, ctx, threadId, input as AskInput & { subject: ToolSubject }, reserved);
   if (input.subject !== undefined) return explainOrOpen(deps, ctx, threadId, input as AskInput & { subject: ToolSubject }, reserved);
   const me = member(ctx);
@@ -718,7 +718,14 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     }),
     ...(computes ? { computes: true, blocks } : {}),
   };
-  const compiled: CompileOutcome = await deps.engine.compile(request, caller);
+  const first: CompileOutcome = await deps.engine.compile(request, caller);
+  // ENG-827: a document asked for. This turn says what is being written; then each part is asked as a turn of its own,
+  // answered and checked as any question is, and the document is written from their answers (writeDocument). A part that
+  // asks for a document again is not answered as one.
+  const document = first.outcome === 'document' && part !== true ? first : undefined;
+  const compiled: CompileOutcome = first.outcome !== 'document' ? first
+    : part === true ? { outcome: 'refusal', reason: 'no_plan', narrowing: 'ask this part as one question about your records' }
+      : { outcome: 'reply', text: documentReply(first), tokensCharged: first.tokensCharged, rephraseUncharged: first.rephraseUncharged };
   // ENG-625: worked out, checked, and written again where the model can put it right; its own charge key each time.
   const computed = compiled.outcome === 'computation'
     ? await workOut(deps, caller, compiled, (repair) => deps.engine.compile({ ...request, chargeKey: `${chargeKey}.${repair.attempt}`, repair }, caller), at)
@@ -759,7 +766,7 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: JSON.stringify(computed.kept), column: 'computation' }) : null;
   // D418: an answer opens as a thing of its own beside the conversation, its words sealed before the turn is recorded.
   const artifact = answered && replacing === undefined ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
-  return inTransaction(pool, me.request, async (db) => {
+  const recorded = await inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
     await withdrawn(db, reserved);
     const sequence = thread.lastSequence + 1;
@@ -929,6 +936,43 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       }),
     };
   });
+  if (document === undefined) return recorded;
+  await writeDocument(deps, ctx, threadId, input, recorded.turn.sequence, document);
+  return { ...recorded, turn: { ...recorded.turn, made: (await inTransaction(pool, me.request, (db) => madeAt(db, threadId), { readOnly: true })).get(recorded.turn.sequence) ?? null } };
+}
+
+/** ENG-827: what the turn asking for a document says: what is being written, and from what. */
+function documentReply(d: { title: string; parts: { heading: string }[] }): string {
+  return `Writing "${d.title}" beside the conversation from ${d.parts.length} questions, each asked and answered from your records below: `
+    + `${d.parts.map((p) => p.heading).join('; ')}. A part Silo cannot answer is said in it, never filled in.`;
+}
+
+/**
+ * ENG-827: each part of a document asked as a question of its own (a turn of the thread, answered and checked as any is),
+ * then the document written beside the conversation from their answers, each part under its heading; a part that was not
+ * answered says why in its place.
+ */
+async function writeDocument(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, sequence: number,
+  d: { title: string; parts: { heading: string; question: string }[] }): Promise<void> {
+  const me = member(ctx);
+  const sections: { heading: string; answer?: { sequence: number; manifestId: string }; unanswered?: string }[] = [];
+  for (const [i, p] of d.parts.entries()) {
+    try {
+      const asked = await ask(deps, { ...ctx, idempotencyKey: `${ctx.idempotencyKey ?? threadId}.part${i + 1}` }, threadId, {
+        question: p.question, tool: 'answer', advanced: input.advanced, ...(input.effort === undefined ? {} : { effort: input.effort }),
+      }, undefined, true);
+      const t = asked.turn;
+      // Why, where the refusal says something of this part (not Ask's general advice to ask one thing at a time).
+      const why = t.narrowing === null || /one question about your records at a time/.test(t.narrowing) ? '' : `: ${t.narrowing.replace(/[.\s]+$/, '')}`;
+      sections.push(t.outcome === 'answer' && t.manifestId !== null
+        ? { heading: p.heading, answer: { sequence: t.sequence, manifestId: t.manifestId } }
+        : { heading: p.heading, unanswered: `Silo could not answer this part from your records${why}.` });
+    } catch (error) {
+      deps.logger.failure('a part of a document Ask was writing could not be asked', error, { event: 'ask.document_part_failed', resourceId: threadId });
+      sections.push({ heading: p.heading, unanswered: 'Silo could not ask this part just now.' });
+    }
+  }
+  await makeDocument(deps, me, ctx.correlationId, threadId, sequence, d.title, sections);
 }
 
 /**

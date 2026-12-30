@@ -99,6 +99,8 @@ export type CompileOutcome =
   | { outcome: 'clarification'; options: ClarificationOption[] }
   /** D386: a message that is not a question over the data, answered in words by Silo's AI; nothing read from any system. */
   | { outcome: 'reply'; text: string; tokensCharged: number; rephraseUncharged: boolean }
+  /** ENG-827: a document asked for, as its parts; Ask asks each and writes the document from their answers. */
+  | { outcome: 'document'; title: string; parts: { heading: string; question: string }[]; tokensCharged: number; rephraseUncharged: boolean }
   /** A change the question asks for (42.9): compiled and charged, never executed; Ask makes it a draft. */
   | { outcome: 'intent'; intent: CompiledIntent; compileClass: 'standard' | 'advanced'; tokensCharged: number; rephraseUncharged: boolean }
   /** A Cron asked for (36.4): the schedule compile wrote; Ask makes it a draft a person saves. */

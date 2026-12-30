@@ -62,7 +62,7 @@ import { localToday } from '../planner/period.service.ts';
 import {
   appliedComparisons,
   leftOut,
-  CHAIN_INSTRUCTIONS, COMPUTE_CHOICE_INSTRUCTIONS, COMPUTE_INSTRUCTIONS, computationFrom, modelComputationSchema, type ModelComputation, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
+  CHAIN_INSTRUCTIONS, COMPUTE_CHOICE_INSTRUCTIONS, COMPUTE_INSTRUCTIONS, computationFrom, modelComputationSchema, type ModelComputation, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, documentOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
 import type { CarriedMetric, EditOp, Effort, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
@@ -135,7 +135,8 @@ const MODEL_OUTPUT_WITH_INTENT = decidingAggregate(outputSpec('QueryPlanOrIntent
 const MODEL_OUTPUT_WITH_CHAIN = decidingAggregate(outputSpec('QueryPlanOrAnalysis', modelOutputWithChainSchema));
 const MODEL_OUTPUT_WITH_INTENT_AND_CHAIN = decidingAggregate(outputSpec('QueryPlanIntentOrAnalysis', modelOutputWithIntentAndChainSchema));
 /** D386: each of them with a reply in words besides, where the caller converses. */
-const withReply = (schema: { options: readonly z.ZodType[] }) => z.discriminatedUnion('outcome', [...schema.options, replyOutcome] as never);
+// ENG-827: and a document written from several questions' answers.
+const withReply = (schema: { options: readonly z.ZodType[] }) => z.discriminatedUnion('outcome', [...schema.options, replyOutcome, documentOutcome] as never);
 const REPLY_SCHEMAS = {
   plain: withReply(modelOutputSchema), intent: withReply(modelOutputWithIntentSchema), chain: withReply(modelOutputWithChainSchema),
   both: withReply(modelOutputWithIntentAndChainSchema),
@@ -844,6 +845,16 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'reply', text, charge: charged, compileClass: 'standard' };
   };
 
+  // ENG-827: a document asked for, planned as its parts: Ask asks each as a question of its own and writes the document from
+  // their answers. Charged as a compile, as a reply is; each part is charged when it is asked. Only where the caller converses.
+  const documented = async (d: { title: string; parts: { heading: string; question: string }[] }): Promise<CompileOutcome> => {
+    if (!talk.replies) return refused({ code: 'compile.not_a_question', reason: 'that asks for a document written from several questions: ask it in Ask, which writes it' });
+    const charged = await chargeFor(uuidv7(), 'standard');
+    if (isRefusal(charged)) return refused(charged);
+    await event('compile_reply_returned', { length: d.parts.length });
+    return { outcome: 'document', title: d.title, parts: d.parts, charge: charged, compileClass: 'standard' };
+  };
+
   // D419: a change to what is open, checked (its blocks, and no figure in its words), sent back once to the strongest model
   // where it is wrong, and charged as a compile: nothing is read from any system.
   const edited = async (ops: EditOp[], retried = false): Promise<CompileOutcome> => {
@@ -997,6 +1008,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   if (isRefusal(output)) return refused(output);
   if (output.outcome === 'reply') return replied(output.text);
   if (output.outcome === 'edit') return edited(output.ops);
+  if (output.outcome === 'document') return documented(output);
   if (empty !== undefined) return refused(empty);
   let translated = translate(output, narrowing?.access ?? access, input.chosen, input.question);
   let widened = false;
@@ -1006,6 +1018,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     if (isRefusal(output)) return refused(output);
     if (output.outcome === 'reply') return replied(output.text);
     if (output.outcome === 'edit') return edited(output.ops);
+    if (output.outcome === 'document') return documented(output);
     translated = translate(output, access, input.chosen, input.question);
   }
   // D399: a question the fast model said the vocabulary cannot answer is asked of the strongest once, as it was asked.
@@ -1016,6 +1029,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     if (!isRefusal(strongest)) {
       if (strongest.outcome === 'reply') return replied(strongest.text);
       if (strongest.outcome === 'edit') return edited(strongest.ops);
+      if (strongest.outcome === 'document') return documented(strongest);
       const retried = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'outside_vocabulary', planned: !('refusal' in retried) });
       output = strongest;
@@ -1031,6 +1045,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     if (!isRefusal(again)) {
       if (again.outcome === 'reply') return replied(again.text);
       if (again.outcome === 'edit') return edited(again.ops);
+      if (again.outcome === 'document') return documented(again);
       const retried = translate(again, used, input.chosen, input.question);
       await event('compile_corrected', { code: translated.refusal.code, corrected: !('refusal' in retried) });
       output = again;
@@ -1044,7 +1059,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const strongest = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
       undefined, 'compile_advanced', true, effort);
-    if (!isRefusal(strongest) && strongest.outcome !== 'reply' && strongest.outcome !== 'edit') {
+    if (!isRefusal(strongest) && strongest.outcome !== 'reply' && strongest.outcome !== 'edit' && strongest.outcome !== 'document') {
       const planned = translate(strongest, used, input.chosen, input.question);
       await event('compile_escalated', { reason: 'aggregate_over_text', planned: 'plan' in planned });
       if ('plan' in planned) {
@@ -1069,7 +1084,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       ].filter((x): x is string => x !== null).join('; ');
       const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
         what.slice(0, 600), strongestRole, false, effort);
-      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
+      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' || again.outcome === 'document' ? undefined : translate(again, used, input.chosen, input.question);
       const still = retried !== undefined && 'plan' in retried ? leftOut(input.question, retried.plan, retried.parameters) : missing;
       // Numbers, a value worked out and a share are strict: a plan still without one answers another question. A negation
       // may be said by a value ("unpaid"), so it is asked for once.
@@ -1106,7 +1121,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     if (unproven !== undefined && unproven.code === 'compile.link_failed') {
       const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
         `${unproven.reason}. Use another link or route that joins what the question needs, or say it cannot be answered`.slice(0, 600), strongestRole, false, effort);
-      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
+      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' || again.outcome === 'document' ? undefined : translate(again, used, input.chosen, input.question);
       const stillUnproven = retried !== undefined && 'plan' in retried ? await testPlanLinks(deps, ctx, used, retried.plan) : undefined;
       await event('compile_link_rerouted', { code: unproven.code, rerouted: retried !== undefined && 'plan' in retried && stillUnproven === undefined });
       // CH-65: what was tried is said, each link and what was found.
@@ -1143,7 +1158,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       const hints = await valueHints(deps, ctx, unmatched);
       const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
         hints.text, strongestRole, false, effort);
-      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' ? undefined : translate(again, used, input.chosen, input.question);
+      const retried = isRefusal(again) || again.outcome === 'reply' || again.outcome === 'edit' || again.outcome === 'document' ? undefined : translate(again, used, input.chosen, input.question);
       const rerun = retried !== undefined && 'plan' in retried && leftOut(input.question, retried.plan, retried.parameters) === undefined
         ? await execute(deps, ctx, retried.plan, retried.parameters, uuidv7(), 'authored', input.purposeSessionIds) : undefined;
       const matched = rerun !== undefined && 'result' in rerun && (rerun.result.unmatched ?? []).length === 0;

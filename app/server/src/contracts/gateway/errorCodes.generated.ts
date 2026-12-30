@@ -471,7 +471,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'compile.name_unknown', categories: ['not_found'], message: 'you have no name by that id' },
   { code: 'compile.name_unreadable', categories: ['conflict'], message: 'it names something you can no longer see' },
   { code: 'compile.no_strongest_model', categories: [], message: 'this cell has no stronger model to ask' },
-  { code: 'compile.not_a_question', categories: [], message: 'that needs working out beyond a query: ask it in Ask' },
+  { code: 'compile.not_a_question', categories: [], message: 'that asks for a document written from several questions: ask it in Ask, which writes it' },
   { code: 'compile.not_permitted', categories: ['forbidden'], message: 'you do not hold calendar.manage' },
   { code: 'compile.nothing_applied', categories: [], message: 'nothing has been added to the model yet' },
   { code: 'compile.nothing_visible', categories: [], message: 'no object type is available to you to ask about' },

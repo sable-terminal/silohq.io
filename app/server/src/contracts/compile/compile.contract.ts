@@ -156,6 +156,15 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
    * AI, charged as a compile. Never a fact read from the organisation's systems.
    */
   z.object({ outcome: z.literal('reply'), text: recordValue(z.string()), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
+  /**
+   * ENG-827: a document asked for, planned as its parts, each a question Ask asks and checks as any is; the document is
+   * written beside the conversation from their answers. Its words may hold names from the message, as a question does.
+   */
+  z.object({
+    outcome: z.literal('document'), title: recordValue(z.string()),
+    parts: z.array(z.object({ heading: recordValue(z.string()), question: recordValue(z.string()) })).min(2).max(8),
+    charge: charged, compileClass: z.enum(COMPILE_CLASSES),
+  }),
   /** D419: where something is open, a change to how it is shown or composed, charged as a compile; nothing read. */
   z.object({ outcome: z.literal('edit'), ops: recordValue(z.array(editOp)), charge: charged, compileClass: z.enum(COMPILE_CLASSES) }),
   /**

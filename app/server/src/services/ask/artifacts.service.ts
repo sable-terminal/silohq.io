@@ -73,6 +73,43 @@ export async function makeForTurn(db: Queryable, me: Member, correlationId: stri
   await recordEvent(db, me, correlationId, 'ask_artifact_made', { type: 'ask_thread', id: thread.id }, { artifact_id: prepared.artifactId, sequence: turn.sequence });
 }
 
+/**
+ * ENG-827: a document Ask wrote from several questions' answers: under its title, each part's heading, then its answer
+ * (the part's turn, run as the reader) or, where it was not answered, why. Its words are sealed as any version's are; it is
+ * made at the turn that asked for it.
+ */
+export async function makeDocument(deps: AskDeps, me: Member, correlationId: string, threadId: string, sequence: number, title: string,
+  sections: readonly { heading: string; answer?: { sequence: number; manifestId: string } | undefined; unanswered?: string | undefined }[]): Promise<string | undefined> {
+  const blocks: ArtifactBlock[] = [];
+  const words: Record<string, string> = {};
+  sections.forEach((s, i) => {
+    blocks.push({ id: `part-${i + 1}`, kind: 'text', style: 'heading' });
+    words[`part-${i + 1}`] = s.heading.slice(0, 2_000);
+    if (s.answer !== undefined) {
+      blocks.push({ id: `answer-${s.answer.sequence}`, kind: 'answer', sequence: s.answer.sequence, manifestId: s.answer.manifestId, archetype: null, representation: null, columns: null, sort: null });
+    } else {
+      blocks.push({ id: `part-${i + 1}-note`, kind: 'text', style: 'paragraph' });
+      words[`part-${i + 1}-note`] = (s.unanswered ?? 'Silo could not answer this part from your records.').slice(0, 2_000);
+    }
+  });
+  const outline = artifactOutline.safeParse({ schemaVersion: '1', blocks: blocks.slice(0, MAX_ARTIFACT_BLOCKS) });
+  if (!outline.success) return undefined;
+  const artifactId = uuidv7();
+  const versionId = uuidv7();
+  const texts = await sealed(deps, me, versionId, { title: title.trim().slice(0, 200) || 'Document', blocks: words });
+  return inTransaction(deps.databases.pool('control'), me.request, async (db) => {
+    const thread = await ownThread(db, me, threadId, false);
+    await askArtifactRepo.insert(db, { id: artifactId, organisationId: me.organisationId, threadId: thread.id, ownerMembershipId: me.membershipId, madeAtSequence: sequence });
+    await askArtifactVersionRepo.insert(db, {
+      id: versionId, organisationId: me.organisationId, artifactId, version: 1, parentVersion: null,
+      madeBy: 'ask', turnSequence: sequence, change: 'made', outline: outline.data as never,
+      texts, textsPurgedAt: texts === null ? new Date().toISOString() : null,
+    });
+    await recordEvent(db, me, correlationId, 'ask_artifact_made', { type: 'ask_thread', id: thread.id }, { artifact_id: artifactId, sequence });
+    return artifactId;
+  });
+}
+
 /** The artifact, its owner's, and its thread, or not found: an artifact is as private as its thread. */
 async function owned(db: Queryable, me: Member, artifactId: string, lock: boolean): Promise<AskArtifact> {
   const a = lock ? await askArtifactRepo.findForUpdate(db, artifactId) : await askArtifactRepo.findById(db, artifactId);
