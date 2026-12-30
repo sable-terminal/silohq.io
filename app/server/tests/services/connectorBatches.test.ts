@@ -490,6 +490,8 @@ describe('several systems at once (D428)', () => {
       assert.match(item.failure?.code ?? '', /^model\./, 'stopped by the model');
       assert.match(item.failure?.message ?? '', /Silo's AI model could not be reached just now/);
       assert.doesNotMatch(item.failure?.message ?? '', /documentation/, 'the person is not told to give other documentation');
+      // ENG-805: an API description is written without the model, so that is offered.
+      assert.match(item.failure?.message ?? '', /API description .* without its AI/);
     } finally {
       modelRefusing = false;
     }

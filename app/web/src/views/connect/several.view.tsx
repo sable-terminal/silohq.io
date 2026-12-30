@@ -294,11 +294,16 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
           <div className={styles.row}>
             <Button variant="primary" icon="refresh" pending={change.pending} blocked={change.blocked} onClick={() => void act({ change: 'retry' })}>Try again</Button>
             {item.connectionId !== null ? <LinkButton href={hrefWith('/connect/connections/', { connection: item.connectionId, tab: 'setup' })}>Open it</LinkButton>
-              // Silo's own model stopped it (ENG-760): other documentation would stop the same way, so it is not offered.
-              : item.failure?.code.startsWith('model.') === true ? null
+              // Silo's own model stopped it (ENG-760): documentation pages would stop the same way, as the AI reads them, but an
+              // API description is written without it (ENG-805), so that is what is offered.
+              : item.failure?.code.startsWith('model.') === true ? <Button variant="ghost" onClick={() => setGiving(!giving)}>Give its API description instead</Button>
               : <Button variant="ghost" onClick={() => setGiving(!giving)}>Give its documentation instead</Button>}
           </div>
-          {giving && item.connectionId === null ? <>{giveDocs}{giveDescription}</> : null}
+          {giving && item.connectionId === null ? <>
+            {item.failure?.code.startsWith('model.') === true
+              ? <p className={styles.muted}>An API description (OpenAPI or Swagger, WSDL, OData or GraphQL), as a file or at its address, is written into a connector without Silo&apos;s AI, so it can be connected now.</p> : null}
+            {giveDocs}{giveDescription}
+          </> : null}
         </div>
       );
       break;

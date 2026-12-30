@@ -81,7 +81,7 @@ const WIDTH = 6;
 const PLAIN = new Set(['validation', 'forbidden', 'not_found', 'conflict', 'source_unreachable', 'rate_limited', 'unavailable', 'timeout']);
 
 /** A system stopped because Silo's own model could not do its part (ENG-760). */
-const MODEL_STOPPED = 'Silo\'s AI model could not be reached just now, so nothing was done for this system. Nothing is wrong with what you gave: try again in a few minutes, and if it keeps happening, contact Silo support.';
+const MODEL_STOPPED = 'Silo\'s AI model could not be reached just now, so nothing was done for this system. Nothing is wrong with what you gave: try again in a few minutes, or give its API description (OpenAPI, WSDL, OData or GraphQL), which Silo writes into a connector without its AI. If it keeps happening, contact Silo support.';
 
 const notFound = (): AppError => new AppError('not_found', 'no such list of systems', { code: 'batch.not_found' });
 const itemNotFound = (): AppError => new AppError('not_found', 'that system is not on the list', { code: 'batch.item_not_found' });
