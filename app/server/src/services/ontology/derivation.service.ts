@@ -307,6 +307,47 @@ function proposeLinks(source: SourceSchema, typeOf: Map<string, DecisionView & {
   return links;
 }
 
+/** ENG-815: words a key field's role is often shortened to, written out. */
+const ROLE_WORDS: Readonly<Record<string, string>> = {
+  alt: 'alternative', alternate: 'alternative', pref: 'preferred', prim: 'primary', pri: 'primary', sec: 'secondary', orig: 'original',
+  curr: 'current', prev: 'previous', resp: 'responsible', mgr: 'manager', acct: 'account', cust: 'customer', supp: 'supplier',
+  supl: 'supplier', vend: 'vendor', dflt: 'default', def: 'default', bkp: 'backup', parent: 'parent', src: 'source', dest: 'destination',
+};
+
+/** ENG-815: the role a key field gives the record it points at: its words less a trailing id or code ("preferred_supplier_id": "preferred supplier"). */
+export function roleOf(field: string): string {
+  const said = words(field).toLowerCase().split(/\s+/).filter((w) => w !== '');
+  while (said.length > 1 && /^(id|ids|code|cd|key|no|num|number|nr|ref|reference|fk)$/.test(said.at(-1)!)) said.pop();
+  return said.map((w) => ROLE_WORDS[w] ?? w).join(' ');
+}
+
+/**
+ * ENG-815: links between the same two types that would read alike ("Supplier has parts" for a part's preferred supplier
+ * and for its alternative one, so "State a dependency" offered the same words twice) are each named for the field it
+ * reads: "has parts as preferred supplier", read back "preferred supplier". A link alone between its two types, or one
+ * already in the ontology, keeps its name; only the new ones are renamed, and only where their fields differ.
+ */
+export function namedForRoles(decisions: DecisionView[], existing: readonly { from: string; to: string; forwardName: string }[]): DecisionView[] {
+  const links = decisions.filter((d): d is DecisionView & { kind: 'link_type' } => d.kind === 'link_type');
+  const key = (from: string, to: string, name: string) => `${from}|${to}|${name.toLowerCase()}`;
+  const seen = new Map<string, number>();
+  for (const e of existing) seen.set(key(e.from, e.to, e.forwardName), (seen.get(key(e.from, e.to, e.forwardName)) ?? 0) + 1);
+  for (const l of links) {
+    const k = key(l.definition.from, l.definition.to, l.definition.forwardName);
+    seen.set(k, (seen.get(k) ?? 0) + 1);
+  }
+  return decisions.map((d) => {
+    if (d.kind !== 'link_type') return d;
+    const def = d.definition as LinkTypeProposal;
+    const field = def.routes[0]?.foreignKeyField;
+    if ((seen.get(key(def.from, def.to, def.forwardName)) ?? 0) < 2 || field === undefined) return d;
+    const role = roleOf(field);
+    const plainName = def.reverseName.replace(/^belongs to /, '');
+    if (role === '' || role === plainName) return d;
+    return { ...d, definition: { ...def, forwardName: `${def.forwardName} as ${role}`.slice(0, 100), reverseName: role.slice(0, 100) } };
+  });
+}
+
 /** Below a declared key's: a reference read from matching names and types is a guess a person checks. */
 const REFERENCE_CONFIDENCE = 0.5;
 
@@ -538,10 +579,12 @@ export async function startDerivation(deps: OntologyDeps, ctx: Context, connecti
     };
     const identifying = overlaps.filter((f) => !repeats(f) && !refersElsewhere(f) && !referencesKeys(f) && (options.only === undefined || options.only.includes(f.object)));
     const joins = overlapDecisions(identifying, source, mainContent);
-    const decisions: DecisionView[] = [
+    // ENG-815: two links between the same two types are named for the fields they read, never alike.
+    const apiOf = new Map(mainContent.objectTypes.map((t) => [t.id, t.apiName]));
+    const decisions: DecisionView[] = namedForRoles([
       ...typeOf.values(), ...joins, ...proposeLinks(source, typeOf, taken), ...referenceDecisions(source, typeOf, taken),
       ...acrossDecisions(across, source, typeOf, mainContent, taken),
-    ];
+    ], mainContent.linkTypes.filter((l) => l.status === 'active').map((l) => ({ from: apiOf.get(l.fromTypeId) ?? '', to: apiOf.get(l.toTypeId) ?? '', forwardName: l.forwardName })));
 
     const branchId = uuidv7();
     await ontologyBranchRepo.insert(db, {
