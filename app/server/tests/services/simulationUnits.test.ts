@@ -88,3 +88,30 @@ describe('each object\'s own buffer and kind (D321)', () => {
     assert.equal(by('a4')?.delaySeconds, 9 * DAY, 'no value of its own: the edge\'s stated buffer of a day');
   });
 });
+
+describe('only what is still to happen is walked (ENG-817)', () => {
+  test('a finished record is set aside, counted by its status, and carries nothing on; an open one is walked', async () => {
+    const out = await walk(input(
+      [edge('e1', 'A', 'W'), edge('e2', 'W', 'S')],
+      { e1: { a1: ['w1', 'w2', 'w3'] }, e2: { w1: ['s1'], w2: ['s2'], w3: ['s3'] } },
+      {
+        links: async (e) => ({
+          kind: 'links',
+          links: new Map(Object.entries(({ e1: { a1: ['w1', 'w2', 'w3'] }, e2: { w1: ['s1'], w2: ['s2'], w3: ['s3'] } } as Record<string, Record<string, string[]>>)[e.id] ?? {})),
+          finished: e.id === 'e1' ? new Map([['w2', 'Complete'], ['w3', 'Complete']]) : new Map([['s1', 'Shipped']]),
+        }),
+      }));
+    // w1 is open, so reached; s1, which it leads to, is already shipped; w2 and w3 are done, so s2 and s3 are never reached.
+    assert.deepEqual(out.reached.map((r) => r.objectId).sort(), ['w1']);
+    assert.deepEqual(out.setAside, [
+      { objectTypeId: 'W', count: 2, values: [{ value: 'Complete', count: 2 }] },
+      { objectTypeId: 'S', count: 1, values: [{ value: 'Shipped', count: 1 }] },
+    ]);
+  });
+
+  test('a reader giving no finished records walks everything, as before', async () => {
+    const out = await walk(input([edge('e1', 'A', 'B')], { e1: { a1: ['b1', 'b2'] } }));
+    assert.equal(out.reached.length, 2);
+    assert.deepEqual(out.setAside, []);
+  });
+});

@@ -15975,7 +15975,7 @@ create table simulation.scenarios (
 comment on table simulation.scenarios is
   'A saved failure or branch scenario, rerunnable on current data and graph. Private by default.';
 comment on column simulation.scenarios.stated_failure is 'Failure form and the named objects, as identifiers only.';
-comment on column simulation.scenarios.bounds is 'Hops, fan-out and iterations.';
+comment on column simulation.scenarios.bounds is 'Hops, fan-out, iterations, and whether records already finished are walked (walkFinished, ENG-817).';
 comment on column simulation.scenarios.graph_version is 'Graph version when saved.';
 create index scenarios_by_owner on simulation.scenarios (organisation_id, owner_membership_id, created_at desc)
   where archived_at is null;
@@ -16037,6 +16037,8 @@ create table simulation.simulation_runs (
   started_at              timestamptz not null,
   completed_at            timestamptz,
   bounded_at_hop          integer,
+  -- ENG-817: records passed over as already finished, by type and status: [{objectTypeId, count, values: [{value, count}]}].
+  set_aside               jsonb,
   created_at              timestamptz not null default now(),
   unique (organisation_id, id),
   foreign key (organisation_id, scenario_id) references simulation.scenarios (organisation_id, id),

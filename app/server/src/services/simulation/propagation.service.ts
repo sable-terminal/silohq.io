@@ -19,6 +19,9 @@
 //   dependant is out for the longer of the outage reaching it and its recovery lead time (the
 //   edge's observed lead time where history holds it, else its stated one); a soft edge makes
 //   it late by the outage less its buffer, and a buffer that absorbs it ends the path.
+// - ENG-817: a record its own status says is finished (completed, shipped, closed: utils/finished.util.ts) is not
+//   reached and carries nothing on, where the link read gives its status: what is done cannot be held up. It is counted
+//   as set aside, by its status, so the person sees what was left out and can walk it too.
 // It states reach, never cause.
 
 import type { DependencyEdge } from '../../models/simulation/dependencyEdge.model.ts';
@@ -86,15 +89,23 @@ export interface Stop {
   hop: number | null;
 }
 
+/** ENG-817: records passed over as finished, by type: how many, and how many of each status. */
+export interface SetAside { objectTypeId: string; count: number; values: { value: string; count: number }[] }
+
 export interface Walk {
   reached: Reach[];
   stopped: Stop[];
   boundedAtHop: number | null;
   resourceEdgesSkipped: number;
+  setAside: SetAside[];
 }
 
-/** For one edge, each upstream object's linked downstream objects: read through the executor. */
-export type LinkReader = (edge: WalkEdge) => Promise<{ kind: 'links'; links: Map<string, string[]>; perObject?: Map<string, PerObjectEdge> } | { kind: 'bounded' }>;
+/**
+ * For one edge, each upstream object's linked downstream objects: read through the executor. finished (ENG-817): the
+ * downstream objects whose own status says they are finished, with that status; absent where finished ones are walked.
+ */
+export type LinkReader = (edge: WalkEdge) => Promise<{ kind: 'links'; links: Map<string, string[]>; perObject?: Map<string, PerObjectEdge>;
+  finished?: Map<string, string> } | { kind: 'bounded' }>;
 
 export interface WalkInput {
   /** One per object; several kinds of failure may start one walk (a branch's effects). */
@@ -123,7 +134,9 @@ export async function walk(input: WalkInput): Promise<Walk> {
   };
   let resourceEdgesSkipped = 0;
   let boundedAtHop: number | null = null;
-  const linkCache = new Map<string, { links: Map<string, string[]>; perObject: Map<string, PerObjectEdge> | undefined }>();
+  const linkCache = new Map<string, { links: Map<string, string[]>; perObject: Map<string, PerObjectEdge> | undefined; finished: Map<string, string> | undefined }>();
+  // ENG-817: finished records passed over, by type, then status, then id.
+  const aside = new Map<string, Map<string, Set<string>>>();
 
   const recovery = input.recoverySeconds ?? ((e: WalkEdge) => e.leadSeconds);
   let frontier: Reach[] = input.origins.map((o) => ({
@@ -144,16 +157,23 @@ export async function walk(input: WalkInput): Promise<Walk> {
       if (cached === undefined) {
         const read = await input.links(edge);
         if (read.kind === 'bounded') { bounded = true; break; }
-        cached = { links: read.links, perObject: read.perObject };
+        cached = { links: read.links, perObject: read.perObject, finished: read.finished };
         linkCache.set(edge.id, cached);
       }
-      const { links, perObject } = cached;
+      const { links, perObject, finished } = cached;
       for (const r of upstream) {
         // The edge as it stands for this object (D321): its own buffer and kind where its data gives them.
         const own = perObject?.get(r.objectId);
         const kind: WalkEdge['kind'] = own?.hard === undefined ? edge.kind : own.hard ? 'hard' : 'soft';
         const bufferSeconds = own?.bufferSeconds ?? edge.bufferSeconds;
         for (const objectId of links.get(r.objectId) ?? []) {
+          const done = finished?.get(objectId);
+          if (done !== undefined && !origins.has(`${edge.to}:${objectId}`)) {
+            const byValue = aside.get(edge.to) ?? new Map<string, Set<string>>();
+            aside.set(edge.to, byValue);
+            byValue.set(done, (byValue.get(done) ?? new Set<string>()).add(objectId));
+            continue;
+          }
           let delaySeconds: number | null;
           let unavailableSeconds: number | null = null;
           if (r.delaySeconds === null && r.unavailableSeconds !== null) {
@@ -199,5 +219,9 @@ export async function walk(input: WalkInput): Promise<Walk> {
       }
     }
   }
-  return { reached: [...hard.values(), ...soft.values()], stopped, boundedAtHop, resourceEdgesSkipped };
+  const setAside = [...aside].map(([objectTypeId, byValue]) => {
+    const ids = new Set([...byValue.values()].flatMap((v) => [...v]));
+    return { objectTypeId, count: ids.size, values: [...byValue].map(([value, v]) => ({ value, count: v.size })).sort((a, b) => b.count - a.count || a.value.localeCompare(b.value)) };
+  });
+  return { reached: [...hard.values(), ...soft.values()], stopped, boundedAtHop, resourceEdgesSkipped, setAside };
 }

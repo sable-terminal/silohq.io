@@ -13,7 +13,10 @@ export interface Scenario {
   /** Failure form and the named objects, as identifiers only. */
   statedFailure: JsonValue | null;
   mode: 'deterministic' | 'probabilistic';
-  /** Hops, fan-out and iterations. */
+  /**
+   * Hops, fan-out, iterations, and whether records already finished are walked (walkFinished,
+   * ENG-817).
+   */
   bounds: JsonValue;
   /** Graph version when saved. */
   graphVersion: string;

@@ -27,11 +27,12 @@ import {
   dependencyEdgeRepo, graphStateRepo, scenarioRepo, simulationResultEdgeRepo, simulationResultRepo, simulationRunRepo,
 } from '../../repos/simulation/index.repo.ts';
 import { AppError, isAppError } from '../../utils/errors.util.ts';
+import { isFinishedValue, statusPropertyOf } from '../../utils/finished.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { enqueueJob, type JobHandler } from '../jobs/jobs.service.ts';
 import { reportLineageWriteFailure, writeLineage } from '../lineage/writer.service.ts';
 import { demand, member, readManifest, recordEvent, secondsOf, visibility, type Actor, type Context, type SimulationDeps } from './deps.service.ts';
-import { walk, walkEdge, type LinkReader, type Origin, type Walk } from './propagation.service.ts';
+import { walk, walkEdge, type LinkReader, type Origin, type SetAside, type Walk } from './propagation.service.ts';
 
 import { viewShareRepo } from '../../repos/workspace/index.repo.ts';
 import { membershipRepo, scopeRepo } from '../../repos/iam/index.repo.ts';
@@ -269,7 +270,11 @@ export async function copyScenario(deps: SimulationDeps, ctx: Context, scenarioI
 }
 
 /** For one edge, every upstream object's linked objects, through the executor (data fetched once per edge per run). */
-export function linkReader(deps: SimulationDeps, ctx: Context, manifest: OntologyManifest): LinkReader {
+/**
+ * finishedAside (ENG-817): each linked object's own status read with its links, and those it says are finished
+ * (utils/finished.util.ts) given apart, so the walk passes them over; false: every linked object is walked.
+ */
+export function linkReader(deps: SimulationDeps, ctx: Context, manifest: OntologyManifest, finishedAside = false): LinkReader {
   return async (edge) => {
     const link = manifest.linkTypes.find((l) => l.id === edge.via);
     const routeId = link?.defaultRouteId ?? link?.routes[0]?.id;
@@ -277,11 +282,14 @@ export function linkReader(deps: SimulationDeps, ctx: Context, manifest: Ontolog
     const call = { request: ctx.request, correlationId: ctx.correlationId };
     // D321: each upstream object's own buffer and kind, read with its links.
     const own = [edge.bufferProperty?.propertyId, edge.hardProperty].filter((p): p is string => p !== undefined);
+    const toType = manifest.objectTypes.find((t) => t.id === edge.to);
+    const status = finishedAside && toType !== undefined ? statusPropertyOf(toType) : undefined;
     const out = await deps.services.call(runPlan, {
       body: {
         plan: {
           schemaVersion: '1', ontologyVersionId: manifest.version.id, nodes: [{ objectTypeId: edge.from, filters: [] }, { objectTypeId: edge.to, filters: [] }],
-          hops: [{ from: 0, to: 1, linkTypeId: link.id, routeId }], select: own.map((property) => ({ node: 0, property })), sort: [],
+          hops: [{ from: 0, to: 1, linkTypeId: link.id, routeId }],
+          select: [...own.map((property) => ({ node: 0, property })), ...(status === undefined ? [] : [{ node: 1, property: status.identityId }])], sort: [],
         },
         parameters: {}, trigger: 'structured', useCache: false,
       },
@@ -309,7 +317,15 @@ export function linkReader(deps: SimulationDeps, ctx: Context, manifest: Ontolog
         ...(typeof hard === 'boolean' ? { hard } : {}),
       }];
     }));
-    return { kind: 'links', links: new Map(objects.map((o) => [o.id, (o.links['0'] ?? o.links[0] ?? []).map((x) => x.id)])), ...(perObject === undefined ? {} : { perObject }) };
+    const linked = (o: ResultObject) => o.links['0'] ?? o.links[0] ?? [];
+    // ENG-817: a linked object finished by its own status, as the reader may see it; a disputed, masked or empty one is walked.
+    const finished = status === undefined ? undefined : new Map(objects.flatMap(linked).flatMap((x) => {
+      const value = x.values[status.apiName];
+      return x.disputed.includes(status.apiName) || x.masked.includes(status.apiName) || x.redacted.includes(status.apiName) || !isFinishedValue(value)
+        ? [] : [[x.id, String(value)] as const];
+    }));
+    return { kind: 'links', links: new Map(objects.map((o) => [o.id, linked(o).map((x) => x.id)])), ...(perObject === undefined ? {} : { perObject }),
+      ...(finished === undefined ? {} : { finished }) };
   };
 }
 
@@ -436,7 +452,7 @@ export interface WalkRecordInput {
 export async function walkAndRecord(deps: SimulationDeps, ctx: Context, who: Actor & { membershipId: string }, input: WalkRecordInput): Promise<void> {
   const { scenario, run, origins, manifest, charged, failRun } = input;
   const control = deps.databases.pool('control');
-  const bounds = scenario.bounds as { hops: number; fanOut: number; iterations?: number };
+  const bounds = scenario.bounds as { hops: number; fanOut: number; iterations?: number; walkFinished?: boolean };
   const probabilistic = run.mode === 'probabilistic';
   const iterations = run.iterations;
   const originTypes = [...new Set(origins.map((o) => o.objectTypeId))];
@@ -469,7 +485,8 @@ export async function walkAndRecord(deps: SimulationDeps, ctx: Context, who: Act
     result = await walk({
       origins, bounds,
       edgesFrom: async (types) => (await inTransaction(control, who.request, (db) => dependencyEdgeRepo.liveFrom(db, types), { readOnly: true })).map(walkEdge),
-      cleared, links: linkReader(deps, ctx, manifest), keepAbsorbed: probabilistic,
+      // ENG-817: what is finished is passed over unless the scenario walks it too.
+      cleared, links: linkReader(deps, ctx, manifest, bounds.walkFinished !== true), keepAbsorbed: probabilistic,
       // Recovery from history where it is held (the median observed lead time), else the stated one.
       recoverySeconds: (e) => {
         const samples = samplesOf.get(e.id);
@@ -544,7 +561,9 @@ export async function walkAndRecord(deps: SimulationDeps, ctx: Context, who: Act
           });
         }
       }
-      await simulationRunRepo.update(db, run.id, { status: 'completed', completedAt: new Date().toISOString(), boundedAtHop: result.boundedAtHop });
+      await simulationRunRepo.update(db, run.id, {
+        status: 'completed', completedAt: new Date().toISOString(), boundedAtHop: result.boundedAtHop, setAside: result.setAside as never,
+      });
       const types = [...new Set([...originTypes, ...result.reached.map((r) => r.objectTypeId)])];
       await writeLineage(db, lineageActor, {
         artefact,
@@ -596,7 +615,9 @@ export async function readRun(deps: SimulationDeps, ctx: Context, runId: string,
   if (loaded === undefined || held === undefined) {
     throw new AppError('not_found', 'no such run', { code: 'simulation.run_not_found' });
   }
-  const seen = await visibility(deps, ctx, { objectTypes: loaded.results.flatMap((r) => (r.affectedObjectTypeId ? [r.affectedObjectTypeId] : [])) });
+  const setAside = (loaded.run.setAside ?? []) as unknown as SetAside[];
+  const seen = await visibility(deps, ctx, { objectTypes: [...loaded.results.flatMap((r) => (r.affectedObjectTypeId ? [r.affectedObjectTypeId] : [])),
+    ...setAside.map((a) => a.objectTypeId)] });
   const view = (r: (typeof loaded.results)[number]): ResultView => ({
     kind: r.resultKind, objectTypeId: r.affectedObjectTypeId, objectId: r.affectedObjectKey, viaSoftEdge: r.viaSoftEdge,
     delay: iso8601(r.delaySeconds),
@@ -615,13 +636,15 @@ export async function readRun(deps: SimulationDeps, ctx: Context, runId: string,
   });
   const visible = loaded.results.filter((r) => r.affectedObjectTypeId === null || seen.typeVisible(r.affectedObjectTypeId));
   return runViewOf(loaded.run, chargeView, visible.filter((r) => r.resultKind === 'reached').map(view),
-    visible.filter((r) => r.resultKind === 'stopped').map(view), loaded.results.length - visible.length);
+    visible.filter((r) => r.resultKind === 'stopped').map(view), loaded.results.length - visible.length,
+    // ENG-817: what was passed over as finished, of the types the reader may see.
+    setAside.filter((a) => seen.typeVisible(a.objectTypeId)));
 }
 
-function runViewOf(run: SimulationRun, chargeView: RunView['charge'], reached: ResultView[], stopped: ResultView[], withheld: number): RunView {
+function runViewOf(run: SimulationRun, chargeView: RunView['charge'], reached: ResultView[], stopped: ResultView[], withheld: number, setAside: SetAside[]): RunView {
   return {
     runId: run.id, scenarioId: run.scenarioId, mode: run.mode, graphVersion: Number(run.graphVersion), status: run.status, boundedAtHop: run.boundedAtHop,
-    startedAt: run.startedAt, completedAt: run.completedAt, charge: chargeView, reached, stopped, withheld,
+    startedAt: run.startedAt, completedAt: run.completedAt, charge: chargeView, reached, stopped, withheld, setAside,
     iterations: run.iterations, statement: run.mode === 'probabilistic' ? INDEPENDENCE_STATEMENT : null,
     inferred: run.inferred, inferenceStatement: run.inferred ? INFERENCE_STATEMENT : null,
   };

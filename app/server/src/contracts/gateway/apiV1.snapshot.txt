@@ -45004,6 +45004,7 @@ op POST /api/v1/simulation/branches createSimulationBranch 201 simulations:write
             fanOut integer
             hops integer
             iterations integer
+            walkFinished boolean
           mode string enum=deterministic|probabilistic
           name string!
     name string!
@@ -45325,6 +45326,14 @@ op POST /api/v1/simulation/branches/{branchId}/openings openSimulationBranch 201
           viaSoftEdge boolean!
       runId string:uuid!
       scenarioId string:uuid!
+      setAside array!
+        [] object!
+          count integer!
+          objectTypeId string:uuid!
+          values array!
+            [] object!
+              count integer!
+              value string!
       startedAt string!
       statement string!?
       status string! enum=completed|failed|running
@@ -45773,6 +45782,7 @@ op POST /api/v1/simulation/object-scenarios listObjectSimulationScenarios 200 si
             fanOut integer!
             hops integer!
             iterations integer
+            walkFinished boolean
           createdAt string!
           graphVersion integer!
           id string:uuid!
@@ -45844,6 +45854,14 @@ op GET /api/v1/simulation/runs/{runId} readSimulationRun 200 simulations:read
         viaSoftEdge boolean!
     runId string:uuid!
     scenarioId string:uuid!
+    setAside array!
+      [] object!
+        count integer!
+        objectTypeId string:uuid!
+        values array!
+          [] object!
+            count integer!
+            value string!
     startedAt string!
     statement string!?
     status string! enum=completed|failed|running
@@ -45887,6 +45905,7 @@ op GET /api/v1/simulation/scenarios listSimulationScenarios 200 simulations:read
           fanOut integer!
           hops integer!
           iterations integer
+          walkFinished boolean
         createdAt string!
         graphVersion integer!
         id string:uuid!
@@ -45912,6 +45931,7 @@ op POST /api/v1/simulation/scenarios saveSimulationScenario 201 simulations:writ
       fanOut integer
       hops integer
       iterations integer
+      walkFinished boolean
     mode string enum=deterministic|probabilistic
     name string!
     statedFailure object!
@@ -45932,6 +45952,7 @@ op POST /api/v1/simulation/scenarios saveSimulationScenario 201 simulations:writ
       fanOut integer!
       hops integer!
       iterations integer
+      walkFinished boolean
     createdAt string!
     graphVersion integer!
     id string:uuid!
@@ -45959,6 +45980,7 @@ op GET /api/v1/simulation/scenarios/{scenarioId} readSimulationScenario 200 simu
       fanOut integer!
       hops integer!
       iterations integer
+      walkFinished boolean
     createdAt string!
     graphVersion integer!
     id string:uuid!
@@ -46052,6 +46074,7 @@ op POST /api/v1/simulation/scenarios/{scenarioId}/copies copySimulationScenario 
       fanOut integer!
       hops integer!
       iterations integer
+      walkFinished boolean
     createdAt string!
     graphVersion integer!
     id string:uuid!
@@ -46194,6 +46217,14 @@ op POST /api/v1/simulation/scenarios/{scenarioId}/runs runSimulationScenario 201
         viaSoftEdge boolean!
     runId string:uuid!
     scenarioId string:uuid!
+    setAside array!
+      [] object!
+        count integer!
+        objectTypeId string:uuid!
+        values array!
+          [] object!
+            count integer!
+            value string!
     startedAt string!
     statement string!?
     status string! enum=completed|failed|running
@@ -46274,6 +46305,14 @@ op GET /api/v1/simulation/scenarios/{scenarioId}/runs/latest readLatestSimulatio
           viaSoftEdge boolean!
       runId string:uuid!
       scenarioId string:uuid!
+      setAside array!
+        [] object!
+          count integer!
+          objectTypeId string:uuid!
+          values array!
+            [] object!
+              count integer!
+              value string!
       startedAt string!
       statement string!?
       status string! enum=completed|failed|running

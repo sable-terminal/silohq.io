@@ -47,6 +47,11 @@ export const bounds = z.strictObject({
   fanOut: z.int().min(1).max(10_000).default(1_000),
   /** Probabilistic runs (39.5): Monte Carlo iterations, bounded and stated; 1,000 when absent. */
   iterations: z.int().min(100).max(10_000).optional(),
+  /**
+   * ENG-817: true: records already finished (their own status says completed, shipped, closed or cancelled) are walked
+   * too; absent or false: they are passed over, as what is done cannot be held up, and counted as set aside.
+   */
+  walkFinished: z.boolean().optional(),
 });
 
 export const scenarioView = z.object({
@@ -57,7 +62,7 @@ export const scenarioView = z.object({
   kind: z.enum(['failure', 'branch']),
   statedFailure: statedFailure.nullable(),
   mode: z.enum(['deterministic', 'probabilistic']),
-  bounds: z.object({ hops: z.int(), fanOut: z.int(), iterations: z.int().optional() }),
+  bounds: z.object({ hops: z.int(), fanOut: z.int(), iterations: z.int().optional(), walkFinished: z.boolean().optional() }),
   graphVersion: z.int(),
   version: z.int(),
   createdAt: z.string(),
@@ -120,6 +125,11 @@ export const runView = z.object({
   stopped: z.array(resultView),
   /** Results left out because the reader cannot see their object type. Counted, never described. */
   withheld: z.int(),
+  /**
+   * ENG-817: records the walk passed over as already finished, by type (of those the reader may see): how many, and how
+   * many of each status. Empty where the scenario walks finished records too, or none was met.
+   */
+  setAside: z.array(z.object({ objectTypeId: z.uuid(), count: z.int(), values: z.array(z.object({ value: z.string(), count: z.int() })) })),
   /** probabilistic: the iterations run, and the limitation every probabilistic output states. */
   iterations: z.int().nullable(),
   statement: z.string().nullable(),

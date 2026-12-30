@@ -24,6 +24,7 @@ const columns = {
   startedAt: column.timestamptz(),
   completedAt: column.timestamptz().nullable(),
   boundedAtHop: column.int4().nullable(),
+  setAside: column.json().nullable(),
   createdAt: column.timestamptz(),
 };
 
@@ -45,6 +46,7 @@ export const newSimulationRunSchema = z.strictObject({
   startedAt: columns.startedAt,
   completedAt: columns.completedAt.exactOptional(),
   boundedAtHop: columns.boundedAtHop.exactOptional(),
+  setAside: columns.setAside.exactOptional(),
   createdAt: columns.createdAt.exactOptional(),
 }) satisfies z.ZodType<NewSimulationRun>;
 
@@ -61,4 +63,5 @@ export const simulationRunChangesSchema = z.strictObject({
   startedAt: columns.startedAt.exactOptional(),
   completedAt: columns.completedAt.exactOptional(),
   boundedAtHop: columns.boundedAtHop.exactOptional(),
+  setAside: columns.setAside.exactOptional(),
 }) satisfies z.ZodType<SimulationRunChanges>;

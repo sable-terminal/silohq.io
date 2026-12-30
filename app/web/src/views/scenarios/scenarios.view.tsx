@@ -164,6 +164,8 @@ function NewScenario({ onClose }: { onClose: () => void }) {
   const [capacity, setCapacity] = useState('50');
   const [mode, setMode] = useState<'deterministic' | 'probabilistic'>('deterministic');
   const [hops, setHops] = useState('4');
+  // ENG-817: what is already finished (completed, shipped, closed) is set aside unless asked for.
+  const [walkFinished, setWalkFinished] = useState(false);
   const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
   const [find, setFind] = useState('');
   const searched = useDeferredValue(find);
@@ -178,7 +180,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
         e.preventDefault();
         const r = await save.run({
           body: {
-            name: name.trim(), mode, bounds: { hops: Math.max(1, Math.min(8, Number(hops) || 4)), fanOut: 1000 },
+            name: name.trim(), mode, bounds: { hops: Math.max(1, Math.min(8, Number(hops) || 4)), fanOut: 1000, ...(walkFinished ? { walkFinished: true } : {}) },
             statedFailure: {
               form, objectTypeId: typeId, objectIds: chosen,
               ...(form === 'delayed' ? { delay: d } : {}), ...(form === 'unavailable_for_period' ? { period: d } : {}),
@@ -225,6 +227,8 @@ function NewScenario({ onClose }: { onClose: () => void }) {
             options={[{ value: 'deterministic', label: 'One run: what is reached, if it fails' }, { value: 'probabilistic', label: 'Many runs, with chance: how likely each thing is to be reached, from what happened before' }]} />
           <TextField label="Hops" type="number" min={1} max={8} value={hops} onChange={(e) => setHops(e.target.value)} hint="How far the walk goes, at most 8." />
         </div>
+        <Checkbox label="Include records already finished" checked={walkFinished} onChange={(e) => setWalkFinished(e.target.checked)}
+          hint="Off: jobs and orders whose status says they are done (completed, shipped, closed, cancelled) are set aside, as nothing can hold them up now, and counted." />
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
@@ -297,6 +301,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
             ['States', lookup === undefined ? '…' : stated(s, lookup.typeName)],
             ['Mode', `${s.mode === 'probabilistic' ? 'Many runs, with chance' : 'One run'}${s.bounds.iterations !== undefined ? `, ${formatNumber(s.bounds.iterations)} iterations` : ''}`],
             ['Bounds', `${plural(s.bounds.hops, 'hop')}, ${formatNumber(s.bounds.fanOut)} objects a hop`],
+            ['Finished records', s.bounds.walkFinished === true ? 'Walked too' : 'Set aside: only what is still to happen is walked'],
             ['Graph', `version ${s.graphVersion} when saved`],
           ]} />
         </Panel>
