@@ -88,7 +88,9 @@ function GraphTable({ graph, label }: { graph: Graph; label: string }) {
     <div className={styles.stack} data-grow-host="">
       {graph.withheld > 0 ? <Banner tone="info">{plural(graph.withheld, 'item')} you may not see {graph.withheld === 1 ? 'is' : 'are'} counted but not shown.</Banner> : null}
       <DataTable label={label} rows={graph.nodes} rowKey={(n) => n.id} rowHref={nodeLink} columns={[
-        { id: 'node', header: 'What', primary: true, sortValue: (n) => n.depth, cell: (n) => <span className={styles.stackTight}>{KIND[n.kind]}<span className={styles.mono}>{n.refId}{n.version !== '' ? ` v${n.version}` : ''}</span></span> },
+        // ENG-819: named as people know it (a connection, type, property or link by its name), never a bare id; the version kept
+        // where it is one people read (a connector's), not an internal id.
+        { id: 'node', header: 'What', primary: true, sortValue: (n) => n.depth, cell: (n) => <span className={styles.stackTight}>{nameOf(n.kind, n.refId)}{n.version !== '' && !/^[0-9a-f]{8}-/.test(n.version) ? <span className={styles.muted}>version {n.version}</span> : null}</span> },
         { id: 'depth', header: 'Steps away', width: 'sm', align: 'end', sortValue: (n) => n.depth, cell: (n) => String(n.depth) },
         { id: 'markings', header: 'Markings', width: 'md', cell: (n) => (n.markingIds.length === 0 ? '—' : <span className={styles.row}>{n.markingIds.map((m) => <Badge key={m} icon="shield">{marking(m)}</Badge>)}</span>) },
         { id: 'at', header: 'Since', width: 'sm', cell: (n) => <Time value={n.createdAt} /> },
