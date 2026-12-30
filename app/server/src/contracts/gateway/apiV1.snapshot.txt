@@ -38584,6 +38584,7 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
       limit integer
       nodes array!
         [] object!
+          anyOf integer
           excluded boolean
           filters array
             [] object!
@@ -39464,6 +39465,7 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
       limit integer
       nodes array!
         [] object!
+          anyOf integer
           excluded boolean
           filters array!
             [] object!
@@ -40281,6 +40283,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
         limit integer
         nodes array!
           [] object!
+            anyOf integer
             excluded boolean
             filters array!
               [] object!
@@ -40860,6 +40863,7 @@ op POST /api/v1/questions compileQuestion 200 query:read
         limit integer
         nodes array!
           [] object!
+            anyOf integer
             excluded boolean
             filters array!
               [] object!

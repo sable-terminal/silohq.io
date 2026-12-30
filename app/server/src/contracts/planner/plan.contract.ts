@@ -145,6 +145,14 @@ export const planNode = z.strictObject({
    */
   excluded: z.boolean().optional(),
   /**
+   * ENG-823: one of several branches the root may reach, any one being enough ("orders whose inspection is not signed off,
+   * or built to an older revision, or whose material's certificate is missing"): the root keeps the objects that reach at
+   * least one node of the same group, each node with its own filters and those beneath it. Nodes reached from the root
+   * only, two or more to a group, never with required or excluded. Each answer row carries what it reached on each, so it
+   * says which held.
+   */
+  anyOf: z.int().min(1).max(5).optional(),
+  /**
    * D427, the root only: words each object holds in its text (every word, in any of the text properties the reader sees
    * in full, any case), so a search finds an object by anything written in it; the words are a parameter, as every value
    * is. Silo's own test: read within the bounds and matched after merge, never pushed to a system or answered from an
@@ -410,6 +418,17 @@ export const queryPlan = z.strictObject({
       }
     }
   });
+  // ENG-823: alternatives are the root's own branches, two or more to a group.
+  const groups = new Map<number, number>();
+  plan.nodes.forEach((n, i) => {
+    if (n.anyOf === undefined) return;
+    if (i === 0) issue(['nodes', 0, 'anyOf'], 'the root has no parent to narrow');
+    if (n.required === true || n.excluded === true) issue(['nodes', i, 'anyOf'], 'an alternative is neither required nor excluded: any one of its group is enough');
+    if (!plan.hops.some((h) => h.to === i && h.from === 0)) issue(['nodes', i, 'anyOf'], 'an alternative is reached from the root');
+    groups.set(n.anyOf, (groups.get(n.anyOf) ?? 0) + 1);
+  });
+  for (const [group, count] of groups) if (count < 2) issue(['nodes'], `alternatives ${group} has one node: give it another, or make that node required`);
+  if (groups.size > 0 && (plan.asOf !== undefined || plan.history !== undefined)) issue(['nodes'], 'alternatives are over records as they are now');
   if (plan.nodes[0]?.interfaceId !== undefined) {
     if (plan.hops.length > 0) issue(['hops'], 'a plan over an interface has no hops: links join types, not interfaces');
     if (plan.asOf !== undefined || plan.history !== undefined) issue(['nodes', 0, 'interfaceId'], 'as-of and history questions read one object type');

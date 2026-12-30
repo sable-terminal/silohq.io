@@ -695,6 +695,38 @@ describe('joins (spec 26.11, 27.5)', () => {
     await assert.rejects(run(root, plan({ nodes: [{ objectTypeId: type('supplier').id, required: true }] })), { category: 'validation' }, 'the root has no parent');
   });
 
+  test('alternatives: suppliers with an open invoice, or with one over 100, any one being enough, each row saying which held (ENG-823)', async () => {
+    const hop = (to: number) => ({ from: 0, to, linkTypeId: link('supplier_invoices').id, routeId: link('supplier_invoices').routes[0]!.id });
+    const name = { node: 0, property: prop('supplier', 'name') };
+    const names = (o: ReturnType<typeof answer>) => o.page.objects.map((x) => String(x.values['name'])).sort();
+    const open = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, required: true, filters: [{ property: prop('invoice', 'status'), op: 'eq', value: { param: 'p1' } }] }],
+      hops: [hop(1)], select: [name],
+    }), { p1: 'open' }));
+    const big = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, required: true, filters: [{ property: prop('invoice', 'total'), op: 'gt', value: { param: 'p1' } }] }],
+      hops: [hop(1)], select: [name],
+    }), { p1: 100 }));
+    const either = answer(await run(root, plan({
+      nodes: [
+        { objectTypeId: type('supplier').id },
+        { objectTypeId: type('invoice').id, anyOf: 1, filters: [{ property: prop('invoice', 'status'), op: 'eq', value: { param: 'p1' } }] },
+        { objectTypeId: type('invoice').id, anyOf: 1, filters: [{ property: prop('invoice', 'total'), op: 'gt', value: { param: 'p2' } }] },
+      ],
+      hops: [hop(1), hop(2)], select: [name],
+    }), { p1: 'open', p2: 100 }));
+    assert.ok(names(open).length > 0 && names(big).length > 0);
+    assert.deepEqual(names(either), [...new Set([...names(open), ...names(big)])].sort(), 'any one of them is enough: the union, never the overlap');
+    // Each row carries what it reached on each alternative, so it says which held.
+    for (const o of either.page.objects) assert.ok((o.links['0'] ?? []).length > 0 || (o.links['1'] ?? []).length > 0, JSON.stringify(o.links));
+    // A lone alternative, one on the root, or one also required is refused.
+    await assert.rejects(run(root, plan({ nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, anyOf: 1 }], hops: [hop(1)] })), { category: 'validation' });
+    await assert.rejects(run(root, plan({ nodes: [{ objectTypeId: type('supplier').id, anyOf: 1 }] })), { category: 'validation' });
+    await assert.rejects(run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, anyOf: 1, required: true }, { objectTypeId: type('invoice').id, anyOf: 1 }], hops: [hop(1), hop(2)],
+    })), { category: 'validation' });
+  });
+
   test('an aggregate over a link counts each linked object once per group (spec 26.11, 27.7)', async () => {
     const out = answer(await run(root, plan({
       nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id }],

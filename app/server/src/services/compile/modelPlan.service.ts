@@ -21,6 +21,7 @@
 // position. Compile checks every name as it checks a plan, the question's literals become the
 // chain's parameters, and the chain is kept and charged as an advanced compile.
 
+import { namedIn } from './narrowing.service.ts';
 import { editOp, type EditOp } from '../../contracts/compile/compile.contract.ts';
 import { z } from 'zod';
 import { MAX_STEPS, type AnalysisStepInput } from '../../contracts/compile/analysis.contract.ts';
@@ -71,6 +72,8 @@ export const modelPlanSchema = z.object({
     required: z.boolean().optional(),
     /** ENG-783: the parent keeps only records linked to none here ("customers never invoiced"). */
     excluded: z.boolean().optional(),
+    /** ENG-823: one of the root's alternatives: the root keeps records reaching any node of the same number. */
+    anyOf: z.int().min(1).max(5).optional(),
   })).min(1).max(8),
   hops: z.array(z.object({
     from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional(),
@@ -304,6 +307,8 @@ export const INSTRUCTIONS = [
   'To keep only records that have at least one linked record ("suppliers with a contract", "orders whose supplier has a contract"), hop to that link\'s node and set required on it. Every condition in the question must narrow the plan: none is left out.',
   // ENG-783: "customers never invoiced" listed every customer.
   'To keep only records that have no linked record ("customers never invoiced", "suppliers without a contract", "vehicles with no service job in the last 180 days"), hop to that link\'s node, give it any condition or period the question puts on the linked records, and set excluded on it. Select, group and measure nothing on an excluded node.',
+  // ENG-823: "orders ready to ship whose inspection is not signed off, or built to an older revision, or whose material's certificate is missing" was refused as outside the vocabulary.
+  'To keep records meeting any one of several conditions on different linked records ("orders whose inspection is not signed off, or whose material has no certificate"), give each condition its own node hopped from nodes[0], each with its conditions (and nodes beneath it where the condition is further away), and set the same anyOf number on each: a record is kept where any of them holds. Select a name from each so the answer says which held. A condition on nodes[0] itself stays a filter on nodes[0]; to have it as one of the alternatives, hop from nodes[0] along a link joining its type to itself only where one exists, else ask the question as two. Never call a question with alternatives outside the vocabulary.',
   'Every number in the question (more than 10 days, over 5,000, the top 3) is used in the plan: as a filter\'s value, a calculation\'s number, a period\'s count or the limit.',
   // ENG-776: "open pipeline by stage" included won and lost.
   'Open, live, current or outstanding records (open opportunities, the open pipeline, live orders) exclude the closed values a property lists (won, lost, closed, cancelled, completed): filter them out with ne or in.',
@@ -541,7 +546,7 @@ export function rooted(plan: z.infer<typeof modelPlanSchema>): z.infer<typeof mo
   const hops = plan.hops ?? [];
   const n = plan.nodes.length;
   if (k === undefined || k === 0 || !groupBy.every((g) => g.node === k) || hops.length !== n - 1) return plan;
-  if (plan.nodes.some((x) => x.excluded === true) || plan.asOf !== undefined || plan.history !== undefined || (plan.extract ?? []).length > 0) return plan;
+  if (plan.nodes.some((x) => x.excluded === true || x.anyOf !== undefined) || plan.asOf !== undefined || plan.history !== undefined || (plan.extract ?? []).length > 0) return plan;
   const reached = new Set<number>();
   for (const h of hops) {
     if (reached.has(h.to) || h.to === 0) return plan;
@@ -754,8 +759,11 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     // What may be asked about instead, by name (the UI walkthrough: "whats in my gmail", with only Gmail's Labels applied,
     // was refused with nothing to say what Silo could answer).
     const names = [...access.types.values()].map((t) => t.type.pluralName ?? t.type.displayName);
+    // ENG-823: a question naming records Silo holds is never told to connect them: it is asked more simply.
+    const holds = wording !== undefined && namedIn(wording, access).length > 0;
     const remedy = output.reason !== 'outside_vocabulary' ? undefined : names.length === 0 ? undefined
-      : `Silo can answer about ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}. To ask about anything else, connect the system that holds it and turn it into object types`;
+      : holds ? 'Silo holds the records this question names but could not put all of it into one question: ask about one condition at a time, or name the records and what to count, total or list'
+        : `Silo can answer about ${names.slice(0, 8).join(', ')}${names.length > 8 ? ` and ${names.length - 8} more` : ''}. To ask about anything else, connect the system that holds it and turn it into object types`;
     return { refusal: refuse(`compile.${output.reason}`, reasons[output.reason], remedy === undefined ? {} : { remedy }) };
   }
   if (output.outcome === 'clarification') {
@@ -901,6 +909,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     planNodes.push({
       ...(iface === undefined ? { objectTypeId: nodes[i]!.type.id } : { interfaceId: iface.type.id }), filters: conditions.filters,
       ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}), ...(n.excluded === true && i > 0 ? { excluded: true } : {}),
+      ...(n.anyOf !== undefined && i > 0 && n.required !== true && n.excluded !== true ? { anyOf: n.anyOf } : {}),
     });
   }
 

@@ -103,6 +103,8 @@ export interface NodeProgram {
   hidden?: boolean | undefined;
   /** ENG-783: the parent keeps only objects linked to none of this node's (that pass its filters and period). */
   excluded?: boolean | undefined;
+  /** ENG-823: one of the root's alternatives: the root keeps the objects reaching any node of the group. */
+  anyOf?: number | undefined;
   /** For each link a computed property of this node reads: the hidden hop that reads it. */
   linkedHops?: Map<string, number> | undefined;
   /**
@@ -375,7 +377,7 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
     || hop.keyTransform !== undefined || hop.extraKeys !== undefined || hop.asOf !== undefined) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
   // A node that narrows by being reached, or by not being reached (ENG-783), is the engine's to apply.
-  if (plan.nodes[1]?.required === true || plan.nodes[1]?.excluded === true) return undefined;
+  if (plan.nodes[1]?.required === true || plan.nodes[1]?.excluded === true || plan.nodes.some((n) => n.anyOf !== undefined)) return undefined;
   return { hop, target: nodes[1]! };
 }
 
@@ -1124,11 +1126,13 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     nodes.push({
       node: i, access: type, mode, sources, filters, period: periods.find((p) => p.node === i),
       // D424: a hop with conditions on the link's own properties narrows its from side as a filter on this node would.
-      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || plan.nodes[i]?.excluded === true || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
+      restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || plan.nodes[i]?.excluded === true || plan.nodes[i]?.anyOf !== undefined
+        || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
         || (i === 0 && words !== undefined), reads: needed,
       ...(i === 0 && words !== undefined ? { text: { words, properties: textProperties } } : {}),
       ...(i >= planNodeCount ? { hidden: true } : {}), ...(linkedHops.has(i) ? { linkedHops: linkedHops.get(i) } : {}),
       ...(plan.nodes[i]?.excluded === true ? { excluded: true } : {}),
+      ...(plan.nodes[i]?.anyOf === undefined ? {} : { anyOf: plan.nodes[i]!.anyOf }),
     });
   }
 
@@ -1139,7 +1143,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // node only required to be reached (it would be read whole). With no filter on the root it leads; with one, the root
   // leads and this path is the executor's other way, taken where the root's way carries more keys than a hop may.
   let leadPaths: number[][] | undefined;
-  if (hops.length > 0 && plan.history === undefined && plan.asOf === undefined) {
+  // ENG-823: with alternatives the root leads: a branch read first would keep only the roots reaching it.
+  if (hops.length > 0 && plan.history === undefined && plan.asOf === undefined && !plan.nodes.some((n) => n.anyOf !== undefined)) {
     const parent = new Map(hops.filter((h) => !h.hidden).map((h) => [h.to, h]));
     const pathTo = (node: number): HopProgram[] | undefined => {
       const path: HopProgram[] = [];

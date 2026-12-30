@@ -1320,9 +1320,23 @@ export class Run {
     for (const hop of [...hops].sort((a, b) => b.index - a.index)) {
       if (narrows[hop.to]) narrows[hop.from] = true;
     }
+    // ENG-823: the root's alternatives narrow it together: it keeps the objects reaching any node of a group.
+    const alternatives = new Map<number, Set<string>>();
     for (const hop of [...hops].sort((a, b) => b.index - a.index)) {
       const alive = new Set(this.population[hop.to]!.map((o) => o.id));
       const excluded = nodes[hop.to]?.excluded === true;
+      const group = hop.from === 0 ? nodes[hop.to]?.anyOf : undefined;
+      if (group !== undefined) {
+        const reached = alternatives.get(group) ?? new Set<string>();
+        alternatives.set(group, reached);
+        for (const o of this.population[0]!) {
+          const mine = this.links.get(o.id);
+          const linked = (mine?.get(hop.index) ?? []).filter((t) => alive.has(t.id));
+          mine?.set(hop.index, linked);
+          if (linked.length > 0) reached.add(o.id);
+        }
+        continue;
+      }
       this.population[hop.from] = this.population[hop.from]!.filter((o) => {
         const mine = this.links.get(o.id);
         const linked = (mine?.get(hop.index) ?? []).filter((t) => alive.has(t.id));
@@ -1330,6 +1344,7 @@ export class Run {
         return excluded ? linked.length === 0 : !narrows[hop.to] || linked.length > 0;
       });
     }
+    for (const reached of alternatives.values()) this.population[0] = this.population[0]!.filter((o) => reached.has(o.id));
     // One thing recorded more than once counted once: of the root's objects naming the same thing, the first (by
     // identifier, so every reading keeps the same one); one that names nothing stays.
     if (this.program.plan.distinct.length > 0 && this.population[0] !== undefined) {

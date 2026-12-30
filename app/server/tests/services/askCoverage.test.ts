@@ -130,6 +130,15 @@ describe('plans put the way their questions ask (ENG-783)', () => {
     assert.deepEqual(out.hops!.map((h) => [h.from, h.to, h.link]), [[0, 1, 'products_order_lines'], [1, 2, 'orders_order_lines']]);
     assert.deepEqual([out.aggregate!.groupBy![0]!.node, out.aggregate!.measures![0]!.node], [0, 1]);
   });
+  test('a plan with alternatives is never turned round: its root is what any of them narrows (ENG-823)', () => {
+    const plan = {
+      nodes: [{ objectType: 'orders' }, { objectType: 'inspections', anyOf: 1, filters: [{ property: 'signed_off', op: 'eq', value: false }] },
+        { objectType: 'certificates', anyOf: 1, filters: [{ property: 'status', op: 'eq', value: 'rejected' }] }],
+      hops: [{ from: 0, to: 1, link: 'orders_inspections' }, { from: 0, to: 2, link: 'orders_certificates' }],
+      aggregate: { groupBy: [{ node: 1, property: 'inspector' }], measures: [{ fn: 'count', node: 0, as: 'n' }] },
+    };
+    assert.equal(rooted(plan as never), plan);
+  });
   test('a link from a type to itself, turned, goes the other way', () => {
     const out = rooted({ nodes: [{ objectType: 'site' }, { objectType: 'site' }], hops: [{ from: 0, to: 1, link: 'site_site', along: 'forward' }],
       aggregate: { groupBy: [{ node: 1, property: 'site_name' }], measures: [{ fn: 'count', node: 0, as: 'n' }] } } as never);
