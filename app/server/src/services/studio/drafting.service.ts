@@ -388,6 +388,11 @@ function failureOf(error: unknown): { code: string; message: string } {
     if (error.code === 'model.output_invalid') return { code: error.code, message: 'Silo\'s AI did not answer with an app it could read. Ask again, perhaps in fewer words.' };
     if (error.code === 'studio.version_stale') return { code: error.code, message: 'You saved the draft while Silo was working, so its change was not made. Ask again.' };
     if (error.code.startsWith('metering.')) return { code: error.code, message: `It was not charged, so it stopped: ${error.message}.` };
+    // ENG-820: Silo's own model out of reach (its provider, a credential, a time-out) is nothing the person asked; said so, not as
+    // the provider's own words ("the metadata server did not issue a token").
+    if (error.code.startsWith('model.') && ['unavailable', 'timeout', 'rate_limited', 'source_unreachable'].includes(error.category)) {
+      return { code: error.code, message: 'Silo\'s AI could not be reached just now, so the draft was not made. Nothing is wrong with what you asked: try again in a few minutes, and if it keeps happening, contact Silo support.' };
+    }
     if (['validation', 'forbidden', 'not_found', 'conflict', 'bounds', 'unavailable', 'timeout', 'rate_limited'].includes(error.category)) {
       return { code: error.code, message: error.message.slice(0, 500) };
     }
