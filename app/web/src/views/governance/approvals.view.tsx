@@ -368,7 +368,10 @@ function ChainBody({ chain: c, onClose, pane = false, forYou, onDecided }: {
                   who may approve it, or let the proposer approve in <Link href="/settings/approval-routing/">Approval routing</Link>; a
                   routing policy applies to changes proposed after it, so propose this again once it is set.
                 </Banner>
-              ) : <p className={q.notYours}><Icon name="info" size={14} />{mine ? 'You asked for this. It waits for the approvers it needs.' : 'This waits for someone else: you may read it, and they decide.'}</p>
+              ) : <p className={q.notYours}><Icon name="info" size={14} />{mine
+                // ENG-810: what makes someone an approver, where a person waits on one.
+                ? <>You asked for this. It waits for the approvers it needs: someone holding a role that approves changes (<Link href="/settings/roles/">Roles</Link>) who may use the system it writes to (the connection&apos;s Access).</>
+                : 'This waits for someone else: you may read it, and they decide.'}</p>
             ) : (
               <div className={q.decideRow}>
                 <div className={q.decideNote}>

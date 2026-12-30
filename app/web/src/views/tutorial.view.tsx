@@ -397,7 +397,8 @@ function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactN
       const live = routing.data?.policies.filter((p) => p.supersededAt === null).length;
       const ok = live !== undefined && live > 0;
       done &&= ok;
-      steps.push({ icon: 'check', title: 'Set approval routing', copy: 'Who approves which changes, beyond what each Action type says.', done: ok,
+      // ENG-810: approval is never a default; what a person needs before anyone can approve, said where they set it up.
+      steps.push({ icon: 'check', title: 'Choose who approves', copy: 'Give someone a role that approves changes (Settings, Roles: "Approve or reject a proposed change") and access to the systems they approve for; a routing policy then says who approves what.', done: ok,
         state: canRoute === false ? 'Done by someone who sets approval policies' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'policy', 'policies')} in force` : 'None yet',
         action: canRoute === false ? undefined : overrides.routing ?? <LinkButton href="/settings/approval-routing/" size="sm" variant="primary" iconEnd="arrowRight">Approval routing</LinkButton> });
     }
