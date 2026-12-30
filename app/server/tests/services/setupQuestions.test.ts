@@ -27,6 +27,9 @@ const VENDORS = Array.from({ length: 10 }, (_, i) => ({ VEND_NO: `V${2001 + i}`,
 const EQUIP = Array.from({ length: 24 }, (_, i) => ({ EQ_NO: `EQ${100 + i}`, MFR_NO: `V${2003 + (i % 3)}`, EQ_TYP: ['PMP', 'PRV'][i % 2] }));
 
 const ORDERS = Array.from({ length: 30 }, (_, i) => ({ PO_NO: `45000${4101 + i}`, STAT: i < 4 ? 'O' : 'C', UOM: i % 5 === 0 ? 'KIT' : 'EA', NET_VAL: 100 + i, CURR: 'GBP' }));
+// ENG-808: a sales system whose orders name their customer by a field of the customers' own key's name, every value found.
+const CUSTOMERS = Array.from({ length: 12 }, (_, i) => ({ CUSTOMER_ID: `C-${2001 + i}`, NAME: `Customer ${i + 1} Ltd` }));
+const SALES = Array.from({ length: 40 }, (_, i) => ({ SO_NO: `SO-${60001 + i}`, CUSTOMER_ID: `C-${2001 + (i * 7) % 12}`, VALUE: 1000 + i }));
 
 let api: Server;
 let cell: ConnectCell;
@@ -42,6 +45,8 @@ before(async () => {
     if (req.url?.startsWith('/PO_ITEM')) { res.end(JSON.stringify(ORDERS)); return; }
     if (req.url?.startsWith('/VENDOR')) { res.end(JSON.stringify(VENDORS)); return; }
     if (req.url?.startsWith('/EQUIP')) { res.end(JSON.stringify(EQUIP)); return; }
+    if (req.url?.startsWith('/CUST')) { res.end(JSON.stringify(CUSTOMERS)); return; }
+    if (req.url?.startsWith('/SORD')) { res.end(JSON.stringify(SALES)); return; }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -168,5 +173,35 @@ describe('a link left for a person, asked while setting up (D417)', () => {
     assert.equal(await linked(), true);
     const again = await gateway.call(listSetupQuestions, { params: { connectionId: connection.id } }, cell.as(root));
     assert.ok(!again.questions.some((q) => q.kind === 'link'), 'answered: not asked again');
+  });
+});
+
+describe('links the records prove (ENG-808, ENG-811)', () => {
+  test('a link named for the other table\'s key, every value found there, is made by Silo and never asked about', async () => {
+    const f = (name: string, type = 'string') => ({ name: name.toLowerCase(), path: name, type, nullable: false });
+    const object = (name: string, path: string, key: string, fields: [string, string?][]) => ({
+      name, identifier: [key], source: { kind: 'rest', request: { method: 'GET', path, query: {} }, records: { jsonata: '$' } }, fields: fields.map(([n, t]) => f(n, t)),
+    });
+    const connector = await gateway.call(createConnector, { body: { slug: 'sales', name: 'sales', provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+    await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+      schemaVersion: '1', identity: { name: 'Sales', provider: 'Example', version: '1.0.0' },
+      transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}` }, protocol: { kind: 'rest' }, params: [],
+      auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+      objects: [object('customers', '/CUST', 'customer_id', [['CUSTOMER_ID'], ['NAME']]), object('sales_orders', '/SORD', 'so_no', [['SO_NO'], ['CUSTOMER_ID'], ['VALUE', 'number']])],
+    }) } }, keyed(root));
+    let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name: 'Sales', owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+    await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+    for (const move of ['probe', 'confirm', 'activate'] as const) {
+      if (move === 'confirm') await cell.passConformance(connection.id);
+      connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+    }
+    assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root))).outcome, 'applied');
+    const linked = async () => (await gateway.call(getManifest, { query: {} }, cell.as(root))).linkTypes
+      .some((l) => l.status === 'active' && l.routes.some((r) => r.connectionId === connection.id && r.sourceObject === 'sales_orders' && r.foreignKeyField === 'customer_id'));
+    // Made when the types were made, or settled once the background tests prove it: either way, never left to a person.
+    for (let i = 0; i < 60 && !(await linked()); i++) await new Promise((r) => setTimeout(r, 500));
+    assert.equal(await linked(), true, 'the sales order names its customer');
+    const listed = await gateway.call(listSetupQuestions, { params: { connectionId: connection.id } }, cell.as(root));
+    assert.ok(!listed.questions.some((q) => q.kind === 'link' && q.holder.column === 'customer_id'), JSON.stringify(listed.questions.map((q) => q.kind)));
   });
 });
