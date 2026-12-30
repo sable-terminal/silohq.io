@@ -13,8 +13,14 @@
 //   reviewer the actual pairs, read live under their own permissions; nothing it shows is
 //   stored.
 //
-// A proposal holds a rule expression or references to Silo object ids and redirects, never a
-// record value.
+// - Where systems disagree on a property and nobody has said which decides, Silo proposes one
+//   (field_authority, ENG-831) from the type's objects held in more than one system: which
+//   system's writing matches how the type's other records are written, which agrees with a
+//   third system, and which the type was made from. Confirming it declares the authority
+//   (spec 23.4), by a person holding authority.declare who did not ask for it.
+//
+// A proposal holds a rule expression, references to Silo object ids and redirects, or counts
+// and connection ids, never a record value.
 
 import { z } from 'zod';
 import { recordValue } from '../../utils/recordValue.util.ts';
@@ -22,7 +28,7 @@ import { defineContract } from '../endpoint.contract.ts';
 
 const CALLERS = ['gateway', 'fde-orchestrator', 'admin-portal'] as const;
 
-export const PROPOSAL_KINDS = ['normalisation_rule', 'pair_list', 'split'] as const;
+export const PROPOSAL_KINDS = ['normalisation_rule', 'pair_list', 'split', 'field_authority'] as const;
 
 /** A normalisation rule: CEL over `value` (the key as normalised so far), and how it was found. */
 export const ruleProposal = z.object({
@@ -62,7 +68,42 @@ export const splitProposal = z.object({
   redirectId: z.uuid(),
 });
 
-export const proposalBody = z.discriminatedUnion('kind', [ruleProposal, pairListProposal, splitProposal]);
+/** Why a system is proposed to decide a property (ENG-831): counts and connection ids, never a value. */
+export const authorityEvidence = z.object({
+  /** Objects read that more than one system holding the property holds. */
+  shared: z.int().min(0),
+  /** Of those, where the systems' values differ (written differently is not a difference, ENG-832). */
+  disputed: z.int().min(0),
+  /** The type's decided values of the property whose way of writing was compared against. */
+  compared: z.int().min(0),
+  systems: z.array(z.object({
+    connectionId: z.uuid(),
+    /** Disputes where it holds a value. */
+    holds: z.int().min(0),
+    /** Of them, how many are written the way most of the type's decided values are. */
+    writtenAsTheRest: z.int().min(0),
+    /** Of them, where a third system holds the property, how many agree with most of the others. */
+    agreesWithOthers: z.int().min(0),
+    /** The system the type was first made from; others joined it. */
+    home: z.boolean(),
+  })).min(2),
+  /** Which of the three decided it. */
+  basis: z.enum(['agreement', 'writing', 'home']),
+});
+export type AuthorityEvidence = z.infer<typeof authorityEvidence>;
+
+export const fieldAuthorityProposal = z.object({
+  kind: z.literal('field_authority'),
+  propertyIdentityId: z.uuid(),
+  winningConnectionId: z.uuid(),
+  evidence: authorityEvidence,
+  /** The proposal in plain words, with its evidence: becomes the declaration's reason when confirmed. */
+  statement: z.string().min(1).max(1000),
+  /** Filled at confirmation: the declaration it made. */
+  authorityId: z.uuid().optional(),
+});
+
+export const proposalBody = z.discriminatedUnion('kind', [ruleProposal, pairListProposal, splitProposal, fieldAuthorityProposal]);
 export type ProposalBody = z.infer<typeof proposalBody>;
 
 export const resolutionProposalView = z.object({
@@ -145,6 +186,26 @@ export const confirmResolutionProposal = defineContract({
     /** A confirmed rule re-keys the type: the run that applies it. */
     runId: z.uuid().nullable(),
   }),
+});
+
+/** One property's proposal as recognition worked it out from the type's objects (ENG-831). */
+export const fieldAuthoritySuggestion = z.object({ propertyIdentityId: z.uuid(), winningConnectionId: z.uuid(), evidence: authorityEvidence });
+export type FieldAuthoritySuggestion = z.infer<typeof fieldAuthoritySuggestion>;
+
+/** What asking for proposals made, and what it left alone. */
+export const fieldAuthoritySuggestions = z.object({
+  proposals: z.array(resolutionProposalView),
+  /** Disputed properties already decided, or already proposed (open or rejected), so not proposed again. */
+  skipped: z.array(z.object({ propertyIdentityId: z.uuid(), why: z.enum(['declared', 'proposed', 'rejected']) })),
+});
+
+export const proposeFieldAuthorities = defineContract({
+  // ENG-831: recognition compares a type's objects and proposes which system decides each disputed property; resolution
+  // words each in plain terms, leaves alone what is decided or already asked, and keeps the rest for someone to approve.
+  service: 'resolution', name: 'proposeFieldAuthorities', method: 'POST', path: '/v1/resolution/field-authority-proposals', callers: ['recognition'],
+  context: 'organisation', idempotency: 'none',
+  body: z.strictObject({ objectTypeId: z.uuid(), suggestions: z.array(fieldAuthoritySuggestion).max(500) }),
+  response: fieldAuthoritySuggestions,
 });
 
 export const rejectResolutionProposal = defineContract({

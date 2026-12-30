@@ -10,6 +10,9 @@
 // - A confirmed split undoes one such merge: the moved entries are superseded, the original
 //   entries restored under the old id, and the redirect undone. The prior state stays in the
 //   graph's history (spec 23.3).
+// - A confirmed field_authority (ENG-831) declares that the proposed system decides the
+//   property (spec 23.4), with the proposal's statement as its reason: by a person holding
+//   authority.declare on the type and read access to every system mapping the property.
 // - The preview reads the type's sources live as the reviewer and shows the pairs a rule
 //   would make, or the records of the objects a pair list names. Nothing it reads is kept.
 
@@ -17,7 +20,7 @@ import { previewResolutionProposal, type ProposalBody, type ResolutionProposalVi
 import type { CallOutput } from '../../contracts/endpoint.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import type { ResolutionProposal } from '../../models/ontology/resolutionProposal.model.ts';
-import { matchKeyRepo, objectRedirectRepo, resolutionProposalRepo } from '../../repos/ontology/index.repo.ts';
+import { fieldAuthorityRepo, matchKeyRepo, objectRedirectRepo, resolutionProposalRepo } from '../../repos/ontology/index.repo.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import { uuidv7 } from '../../utils/id.util.ts';
 import { judgeRule, type AnalysisRecord } from './analysis.service.ts';
@@ -64,6 +67,10 @@ export function createProposals(deps: ResolutionDeps, runs: Runs): Proposals {
     if (body.kind === 'normalisation_rule') {
       return typeIn(await activeManifest(deps, ctx), p.objectTypeId).contributingObjects.map((co) => co.connectionId);
     }
+    if (body.kind === 'field_authority') {
+      const property = typeIn(await activeManifest(deps, ctx), p.objectTypeId).properties.find((x) => x.identityId === body.propertyIdentityId);
+      return [...new Set(property?.mappings.map((m) => m.connectionId) ?? [])];
+    }
     const objects = body.kind === 'pair_list' ? body.pairs.flatMap((pair) => [pair.from, pair.to]) : await read(ctx, async (db) => {
       const redirect = await objectRedirectRepo.findById(db, body.redirectId);
       return redirect ? [redirect.fromSiloObjectId, redirect.toSiloObjectId] : [];
@@ -100,6 +107,8 @@ export function createProposals(deps: ResolutionDeps, runs: Runs): Proposals {
     async preview(ctx, id, limit) {
       const p = await load(ctx, id);
       const body = p.proposal as ProposalBody;
+      // A field authority's evidence is its counts; the disputed values are on each object's page.
+      if (body.kind === 'field_authority') return { total: body.evidence.disputed, pairs: [] };
       const { type, records } = await liveRecords(ctx, p.objectTypeId);
       const side = (r: SourceRecord & { components: string[] | undefined }) => ({
         connectionId: type.contributingObjects[r.source]!.connectionId, sourceObject: type.contributingObjects[r.source]!.sourceObject,
@@ -197,9 +206,18 @@ export function createProposals(deps: ResolutionDeps, runs: Runs): Proposals {
       if (p.proposedByMembershipId === actor.membershipId) {
         throw new AppError('forbidden', 'a proposal is confirmed by someone other than its proposer', { code: 'resolution.self_confirm' });
       }
-      await demand(deps, ctx, 'resolution.confirm', p.objectTypeId);
-      await demandReadAll(deps, ctx, await connectionsOf(ctx, p));
       const body = p.proposal as ProposalBody;
+      await demand(deps, ctx, body.kind === 'field_authority' ? 'authority.declare' : 'resolution.confirm', p.objectTypeId);
+      await demandReadAll(deps, ctx, await connectionsOf(ctx, p));
+      // A field authority is declared against main's head, as a person declaring one is (authority.service.ts).
+      const head = body.kind === 'field_authority' ? await activeManifest(deps, ctx) : undefined;
+      if (body.kind === 'field_authority') {
+        const property = typeIn(head!, p.objectTypeId).properties.find((x) => x.identityId === body.propertyIdentityId);
+        const mappers = new Set(property?.mappings.map((m) => m.connectionId) ?? []);
+        if (mappers.size < 2 || !mappers.has(body.winningConnectionId)) {
+          throw new AppError('conflict', 'the property is no longer held by that system and another: ask Silo again', { code: 'resolution.proposal_stale' });
+        }
+      }
 
       const decided = await inTransaction(pool, { organisationId: actor.organisationId }, async (db) => {
         let proposal: ProposalBody = body;
@@ -236,6 +254,21 @@ export function createProposals(deps: ResolutionDeps, runs: Runs): Proposals {
             detail: { proposal_id: p.id, restored: originals.length, redirect_id: redirect.id },
           });
         }
+        if (body.kind === 'field_authority') {
+          if ((await fieldAuthorityRepo.listForType(db, p.objectTypeId, false)).some((a) => a.propertyIdentityId === body.propertyIdentityId && a.condition === null)) {
+            throw new AppError('conflict', 'someone has already said which system decides this', { code: 'resolution.proposal_stale' });
+          }
+          const authority = await fieldAuthorityRepo.insert(db, {
+            id: uuidv7(), organisationId: actor.organisationId, objectTypeId: p.objectTypeId, propertyIdentityId: body.propertyIdentityId,
+            winningConnectionId: body.winningConnectionId, condition: null, declaredBy: actor.membershipId, reason: body.statement,
+            ontologyVersionId: head!.version.id,
+          });
+          await recordEvent(db, actor, ctx.correlationId, {
+            event: 'authority_declared', resource: { type: 'field_authority', id: authority.id },
+            detail: { object_type_id: p.objectTypeId, property_identity_id: body.propertyIdentityId, winning_connection_id: body.winningConnectionId, conditional: false },
+          });
+          proposal = { ...body, authorityId: authority.id };
+        }
         if (proposal !== body) await resolutionProposalRepo.update(db, p.id, { proposal: JSON.parse(JSON.stringify(proposal)) as ResolutionProposal['proposal'] });
         const row = await resolutionProposalRepo.decide(db, p.id, 'confirmed', actor.membershipId);
         if (!row) throw new AppError('conflict', 'the proposal is already decided', { code: 'resolution.proposal_decided' });
@@ -265,7 +298,7 @@ export function createProposals(deps: ResolutionDeps, runs: Runs): Proposals {
       const actor = person(ctx, 'rejecting a resolution');
       const p = await load(ctx, id);
       if (p.status !== 'open') throw new AppError('conflict', 'the proposal is already decided', { code: 'resolution.proposal_decided' });
-      await demand(deps, ctx, 'resolution.confirm', p.objectTypeId);
+      await demand(deps, ctx, p.kind === 'field_authority' ? 'authority.declare' : 'resolution.confirm', p.objectTypeId);
       return inTransaction(pool, { organisationId: actor.organisationId }, async (db) => {
         const row = await resolutionProposalRepo.decide(db, p.id, 'rejected', actor.membershipId);
         if (!row) throw new AppError('conflict', 'the proposal is already decided', { code: 'resolution.proposal_decided' });

@@ -1326,9 +1326,10 @@ describe('a property computed over linked objects (spec 21.11)', () => {
       nodes: [{ objectTypeId: supplier.id }], select: [{ node: 0, property: id('registration') }, { node: 0, property: id('open_invoice_count') }],
       sort: [{ property: id('open_invoice_count'), direction: 'desc' }],
     }));
-    // Each supplier by its registration, or that registration's state where none is shown (R4's two systems disagree).
+    // Each supplier by its registration, or that registration's state where none is shown. ENG-832: R4's two systems write
+    // it " R4 " and "R4", one value written differently, so it agrees.
     const counts = counted.page.objects.map((o) => [o.values['registration'] ?? o.states['registration'], o.values['open_invoice_count']]);
-    assert.deepEqual([...counts].sort(), [['R1', 1], ['R2', 1], ['R3', 1], ['R9', 0], ['disputed', 0], ['empty', 0]], 'counted from each supplier\'s invoices');
+    assert.deepEqual([...counts].sort(), [['R1', 1], ['R2', 1], ['R3', 1], ['R4', 0], ['R9', 0], ['empty', 0]], 'counted from each supplier\'s invoices');
     assert.deepEqual(counts.map(([, n]) => n), [1, 1, 1, 0, 0, 0], 'sorted on like any property');
     assert.ok(counted.page.objects.every((o) => Object.keys(o.links).length === 0), 'the hidden hop is never shown');
     // The list leads with the objects' title, though the plan chose other columns: a list says which objects they are.

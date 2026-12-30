@@ -144,6 +144,7 @@ export async function resolveRecords(deps: ResolutionDeps, ctx: Context, input: 
     objects: order.map((id) => ({ rows: objects.get(id)!.rows })),
     properties: properties.filter((p) => known.has(p)),
     authorities: await authoritiesOf(deps, organisationId, type.id),
+    sameUnder: new Map(plan.components.map((c) => [c.propertyIdentityId, c.normalise])),
   });
 
   const result: ResolveOutput = {

@@ -8,7 +8,7 @@ import {
 } from '../../contracts/resolution/authority.contract.ts';
 import {
   confirmResolutionProposal, getResolutionProposal, getResolutionRun, listResolutionProposals, previewResolutionProposal, proposePairs,
-  proposeSplit, rejectResolutionProposal, startResolutionRun,
+  proposeFieldAuthorities, proposeSplit, rejectResolutionProposal, startResolutionRun,
 } from '../../contracts/resolution/proposal.contract.ts';
 import { checkSourcePartition, resolveRecords } from '../../contracts/resolution/resolve.contract.ts';
 import {
@@ -48,6 +48,7 @@ export const service = defineService({
         route(listResolutionProposals, c.listResolutionProposals), route(getResolutionProposal, c.getResolutionProposal),
         route(previewResolutionProposal, c.previewResolutionProposal), route(proposePairs, c.proposePairs), route(proposeSplit, c.proposeSplit),
         route(confirmResolutionProposal, c.confirmResolutionProposal), route(rejectResolutionProposal, c.rejectResolutionProposal),
+        route(proposeFieldAuthorities, c.proposeFieldAuthorities),
         route(declareFieldAuthority, c.declareFieldAuthority), route(revokeFieldAuthority, c.revokeFieldAuthority),
         route(listFieldAuthorities, c.listFieldAuthorities),
         route(createMigrationCheck, c.createMigrationCheck), route(listMigrationChecks, c.listMigrationChecks), route(getMigrationCheck, c.getMigrationCheck),

@@ -11,6 +11,9 @@ import {
   compositeKey, deriveSiloObjectId, keyPlan, keyShape, normalisedComponents, sourceKey, uuidv5,
 } from '../../src/services/resolution/identity.service.ts';
 import { decimalAt, instant, merge, type MergeSource } from '../../src/services/resolution/merge.service.ts';
+import { statementOf } from '../../src/services/resolution/suggest.service.ts';
+import { caseStyle, recommend, writingShape } from '../../src/services/recognition/authorities.service.ts';
+import type { ResultObject } from '../../src/contracts/executor/result.contract.ts';
 
 const ORG = '0190f5a2-0000-7000-8000-000000000001';
 const TYPE = '0190f5a2-0000-7000-8000-000000000002';
@@ -115,6 +118,105 @@ describe('field authority and coverage (spec 23.4 to 23.6)', () => {
     assert.deepEqual(out.properties[0]!['name'], { state: 'declared', value: 'Y', from: 'B', authorityId: 'plain' }, 'the condition failed, so B wins');
     const onlyA = merge({ type, sources, objects: [{ rows: [{ source: 0, row: 0 }] }], properties: ['name'], authorities: [authorities[1]!] });
     assert.equal(onlyA.properties[0]!['name']!.state, 'unchecked', 'B holds nothing here: no declaration applies');
+  });
+});
+
+describe('the same value written differently (ENG-832)', () => {
+  const property = (identityId: string, dataType: string) =>
+    ({ identityId, apiName: identityId, displayName: identityId, description: null, dataType, typeParams: {}, nullable: true, isMatchKey: false,
+      sharedPropertyId: null, computedFunctionVersionId: null, status: 'active',
+      mappings: ['A', 'B'].map((c) => ({ connectionId: c, sourceObject: c.toLowerCase(), fieldPath: 'f', valueMap: null, sourceTimeZone: null, confidence: 1 })) }) as ObjectTypeView['properties'][number];
+  const type = { properties: [property('vat', 'string'), property('name', 'string'), property('code', 'string')] } as unknown as ObjectTypeView;
+  const sources = (a: Record<string, unknown>, b: Record<string, unknown>): MergeSource[] => [
+    { connectionId: 'A', sourceObject: 'a', unchecked: false, rows: [{ values: a }] },
+    { connectionId: 'B', sourceObject: 'b', unchecked: false, rows: [{ values: b }] },
+  ];
+  const both = [{ rows: [{ source: 0, row: 0 }, { source: 1, row: 0 }] }];
+  const sameUnder = new Map([['vat', [compileCel('value.split(" ").join("").upperAscii()', { value: 'string' })]]]);
+
+  test('a match key equal under its normalisation agrees; spacing alone agrees for any text; a real difference is still disputed', () => {
+    const out = merge({ type, sources: sources(
+      { vat: 'GB703 5547 34', name: 'Brennard  Cranes Ltd ', code: 'Q-1' },
+      { vat: 'gb703554734', name: 'Brennard Cranes Ltd', code: 'Q1' },
+    ), objects: both, properties: ['vat', 'name', 'code'], authorities: [], sameUnder });
+    const p = out.properties[0]!;
+    assert.deepEqual(p['vat'], { state: 'agreed', value: 'GB703 5547 34', from: 'A' }, 'the first system\'s writing on a tie, named');
+    assert.deepEqual(p['name'], { state: 'agreed', value: 'Brennard Cranes Ltd', from: 'B' }, 'the writing without spaces around it');
+    assert.deepEqual(p['code'], { state: 'disputed' }, 'Q-1 and Q1 are not a match key here: never guessed the same');
+    assert.equal(out.coverage.disputed, 1);
+    assert.deepEqual(out.coverage.byProperty['vat'], { population: 1, decided: 1, disputed: 0, empty: 0, unchecked: 0 });
+  });
+
+  test('without the key\'s normalisation a differently spaced identifier stays disputed, and case alone is never the same', () => {
+    const out = merge({ type, sources: sources({ vat: 'GB703 5547 34', name: 'ACME' }, { vat: 'GB703554734', name: 'Acme' }),
+      objects: both, properties: ['vat', 'name'], authorities: [] });
+    assert.equal(out.properties[0]!['vat']!.state, 'disputed');
+    assert.equal(out.properties[0]!['name']!.state, 'disputed');
+  });
+});
+
+describe('which system decides where systems disagree (ENG-831)', () => {
+  const A = '00000000-0000-4000-8000-00000000000a';
+  const B = '00000000-0000-4000-8000-00000000000b';
+  const C = '00000000-0000-4000-8000-00000000000c';
+  const property = (identityId: string, apiName: string, dataType: string, connections: string[]) =>
+    ({ identityId, apiName, displayName: apiName === 'terms' ? 'Payment terms' : 'Name', description: null, dataType, typeParams: {}, nullable: true,
+      isMatchKey: false, sharedPropertyId: null, computedFunctionVersionId: null, status: 'active',
+      mappings: connections.map((c) => ({ connectionId: c, sourceObject: 'o', fieldPath: apiName, valueMap: null, sourceTimeZone: null, confidence: 1 })) });
+  const typeOf = (connections: string[]) => ({
+    id: 'type', apiName: 'customer', displayName: 'Customer', pluralName: 'Customers',
+    contributingObjects: connections.map((c) => ({ connectionId: c, sourceObject: 'o' })),
+    properties: [property('p-name', 'name', 'string', connections), property('p-terms', 'terms', 'integer', connections)],
+  }) as unknown as ObjectTypeView;
+  let n = 0;
+  const object = (records: string[], values: Record<string, unknown>, held: Record<string, [string, unknown][]> = {}): ResultObject => ({
+    id: `o${(n += 1)}`, objectTypeId: 'type', values: values as ResultObject['values'], states: {}, disputed: Object.keys(held), masked: [], redacted: [],
+    unmatched: false, links: {}, records: records.map((c) => ({ connectionId: c, sourceObject: 'o', reference: String(n) })),
+    held: Object.fromEntries(Object.entries(held).map(([k, v]) => [k, v.map(([connectionId, value]) => ({ connectionId, value: value as never }))])),
+  });
+  const alone = ['Acme Ltd', 'Harrow Engineering Ltd', 'Pell Tools', 'Kestrel Fabrication Ltd', 'Orbis Metals', 'Thane & Co'].map((name) => object([A], { name, terms: 30 }));
+
+  test('a writing is its kinds of word; case alone where the shapes vary', () => {
+    assert.equal(writingShape('Brennard Cranes Ltd'), 'C ␣');
+    assert.equal(writingShape('BRENNARD CRANES LIMITED'), 'U ␣');
+    assert.equal(writingShape('GB703 5547 34'), 'D UD ␣');
+    assert.equal(writingShape('GB703554734'), 'UD');
+    assert.equal(caseStyle('Thane & Co'), 'mixed');
+    assert.equal(caseStyle('THANE & CO'), 'upper');
+    assert.equal(caseStyle('42'), undefined);
+  });
+
+  test('the system writing it as the rest of the type does is proposed, with its evidence and in plain words', () => {
+    const type = typeOf([A, B]);
+    const shared = [
+      object([A, B], { name: null, terms: 30 }, { name: [[A, 'Brennard Cranes Ltd'], [B, 'BRENNARD CRANES LIMITED']] }),
+      object([A, B], { name: null, terms: 30 }, { name: [[A, 'Pellow Forge Ltd'], [B, 'PELLOW FORGE LTD']] }),
+      object([A, B], { name: 'Same Name Ltd', terms: 30 }),
+    ];
+    const s = recommend(type, 'name', [...alone, ...shared])!;
+    assert.equal(s.winningConnectionId, A);
+    assert.equal(s.evidence.basis, 'writing');
+    assert.deepEqual([s.evidence.shared, s.evidence.disputed], [3, 2]);
+    assert.deepEqual(s.evidence.systems.map((x) => [x.connectionId, x.holds, x.writtenAsTheRest, x.home]), [[A, 2, 2, true], [B, 2, 0, false]]);
+    const names = new Map([[A, 'the ERP'], [B, 'Ostrey']]);
+    assert.match(statementOf(type, s, (id) => names.get(id)!), /^Where the systems disagree on name \(2 of 3 customers held in more than one\), use the ERP's\. Its name is written the way \d+ of your other customers' is in 100% of the disputes; Ostrey's in 0%\.$/);
+    assert.equal(recommend(type, 'terms', [...alone, ...shared]), undefined, 'no dispute on terms: nothing to propose');
+  });
+
+  test('values nothing tells apart go to the system the type was made from, said as the weak reason it is', () => {
+    const type = typeOf([A, B]);
+    const s = recommend(type, 'terms', [...alone, object([A, B], { name: 'X', terms: null }, { terms: [[A, 30], [B, 45]] })])!;
+    assert.equal(s.winningConnectionId, A);
+    assert.equal(s.evidence.basis, 'home');
+    assert.match(statementOf(type, s, (id) => (id === A ? 'the ERP' : 'Ostrey')), /Customers were first made from the ERP, which Ostrey joined; nothing in the values themselves favours either/);
+  });
+
+  test('where a third system holds it, the two agreeing are proposed over the one that does not', () => {
+    const type = typeOf([A, B, C]);
+    const disputes = [1, 2, 3].map(() => object([A, B, C], { name: 'X', terms: null }, { terms: [[A, 30], [B, 45], [C, 45]] }));
+    const s = recommend(type, 'terms', [...alone, ...disputes])!;
+    assert.equal(s.evidence.basis, 'agreement');
+    assert.equal(s.winningConnectionId, B, 'B and C agree; the first of them');
   });
 });
 

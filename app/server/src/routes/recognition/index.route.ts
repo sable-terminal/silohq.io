@@ -18,6 +18,8 @@ import {
   copyLens, createLens, listLenses, listLensShares, listSharedLenses, openLens, recordLensDisposition, revokeLensShare, shareLens, updateLens,
 } from '../../contracts/recognition/lens.contract.ts';
 import { recognitionController } from '../../controllers/recognition/recognition.controller.ts';
+import { authoritiesController } from '../../controllers/recognition/authorities.controller.ts';
+import { suggestFieldAuthorities } from '../../contracts/recognition/authority.contract.ts';
 import { route } from '../../infra/http.infra.ts';
 import * as cl from '../../contracts/recognition/clauseLibrary.contract.ts';
 import { explainClauseFinding } from '../../contracts/recognition/finding.contract.ts';
@@ -37,6 +39,7 @@ export const service = defineService({
     worker = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, { service: 'recognition', handlers: recognitionJobs(recognition), concurrency: 2 });
     const c = recognitionController(recognition);
     const clauses = clausesController({ databases: deps.databases, services: deps.services, logger: deps.logger });
+    const authorities = authoritiesController(recognition);
     return {
       workers: [worker],
       routes: [
@@ -54,6 +57,8 @@ export const service = defineService({
         route(cl.listClauseLibraries, clauses.listClauseLibraries), route(cl.getClauseLibrary, clauses.getClauseLibrary),
         route(cl.createClauseLibrary, clauses.createClauseLibrary), route(cl.saveClauseLibrary, clauses.saveClauseLibrary),
         route(cl.archiveClauseLibrary, clauses.archiveClauseLibrary), route(explainClauseFinding, clauses.explainClauseFinding),
+        // ENG-831: which system decides where a type's systems disagree.
+        route(suggestFieldAuthorities, authorities.suggestFieldAuthorities),
       ],
     };
   },

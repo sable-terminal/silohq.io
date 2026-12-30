@@ -5,6 +5,8 @@
 
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { ObjectTypeView } from '../../contracts/ontology/manifest.contract.ts';
+import { inTransaction } from '../../infra/postgres.infra.ts';
+import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, ResolutionDeps } from './deps.service.ts';
 import { keyText } from './identity.service.ts';
@@ -68,4 +70,16 @@ export async function readContributing(deps: ResolutionDeps, ctx: Context, type:
     records.push({ source, identifier, values });
   }
   return { records, complete: missing === 0, ...(missing > 0 ? { note: 'identifier_missing' } : {}) };
+}
+
+/** Systems' names, as their owners named them, for statements a person reads (ENG-831); an id without a row is left out. */
+export async function connectionNames(deps: ResolutionDeps, ctx: Context, ids: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  await inTransaction(deps.databases.pool('control'), { organisationId: ctx.request.organisationId! }, async (db) => {
+    for (const id of ids) {
+      const row = await connectionRepo.findById(db, id);
+      if (row !== undefined) out.set(id, row.name);
+    }
+  }, { readOnly: true });
+  return out;
 }

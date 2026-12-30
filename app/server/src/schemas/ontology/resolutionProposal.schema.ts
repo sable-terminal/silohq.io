@@ -14,7 +14,7 @@ const columns = {
   id: column.uuid(),
   organisationId: column.uuid(),
   objectTypeId: column.uuid(),
-  kind: z.enum(['normalisation_rule', 'pair_list', 'split']),
+  kind: z.enum(['normalisation_rule', 'pair_list', 'split', 'field_authority']),
   proposal: column.json(),
   affectedCount: column.int4({ gte: 0 }),
   proposedByMembershipId: column.uuid().nullable(),

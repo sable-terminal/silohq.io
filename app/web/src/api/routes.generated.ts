@@ -1129,6 +1129,7 @@ export const ROUTES = {
   submitEnterpriseEnquiry: { method: 'POST', path: '/api/v1/enterprise-enquiries', keyed: false, session: 'none', access: 'open', writes: false },
   submitOntologyProposal: { method: 'POST', path: '/api/v1/ontology/branches/:branchId/proposals', keyed: true, session: 'complete', access: { permission: 'ontology.propose' }, writes: true },
   submitSkillVersion: { method: 'POST', path: '/api/v1/skills/:skillId/versions/:version/submission', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
+  suggestFieldAuthorities: { method: 'POST', path: '/api/v1/resolution/authority-suggestions', keyed: false, session: 'complete', access: { permission: 'ontology.propose' }, writes: false },
   supersedeApprovalPolicy: { method: 'POST', path: '/api/v1/actions/approval-policies/:policyId/supersede', keyed: false, session: 'complete', access: { permission: 'mutation.policy' }, writes: true },
   supersedeTerminologySkin: { method: 'POST', path: '/api/v1/workspace/terminology-skins/:skinId/supersede', keyed: false, session: 'complete', access: { permission: 'org.terminology.manage' }, writes: true },
   suspendMember: { method: 'POST', path: '/api/v1/admin/members/:membershipId/suspend', keyed: false, session: 'complete', access: { permission: 'member.suspend' }, writes: true },
@@ -2265,6 +2266,7 @@ export interface Routes {
   submitEnterpriseEnquiry: typeof m31.submitEnterpriseEnquiry;
   submitOntologyProposal: typeof m22.submitOntologyProposal;
   submitSkillVersion: typeof m41.submitSkillVersion;
+  suggestFieldAuthorities: typeof m26.suggestFieldAuthorities;
   supersedeApprovalPolicy: typeof m2.supersedeApprovalPolicy;
   supersedeTerminologySkin: typeof m42.supersedeTerminologySkin;
   suspendMember: typeof m3.suspendMember;

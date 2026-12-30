@@ -8,7 +8,7 @@ import type {
 } from '../../contracts/resolution/authority.contract.ts';
 import type {
   confirmResolutionProposal, getResolutionProposal, getResolutionRun, listResolutionProposals, previewResolutionProposal, proposePairs,
-  proposeSplit, rejectResolutionProposal, startResolutionRun,
+  proposeFieldAuthorities, proposeSplit, rejectResolutionProposal, startResolutionRun,
 } from '../../contracts/resolution/proposal.contract.ts';
 import type { checkSourcePartition, resolveRecords } from '../../contracts/resolution/resolve.contract.ts';
 import type {
@@ -24,6 +24,7 @@ import { demand, type ResolutionDeps } from '../../services/resolution/deps.serv
 import type { Proposals } from '../../services/resolution/proposals.service.ts';
 import { resolveRecords as resolve } from '../../services/resolution/resolve.service.ts';
 import type { Runs } from '../../services/resolution/runs.service.ts';
+import { proposeFieldAuthorities as propose } from '../../services/resolution/suggest.service.ts';
 
 export function resolutionController(deps: ResolutionDeps, parts: { runs: Runs; proposals: Proposals; authorities: Authorities; checks: MigrationChecks }) {
   const { runs, proposals, authorities, checks } = parts;
@@ -128,6 +129,10 @@ export function resolutionController(deps: ResolutionDeps, parts: { runs: Runs; 
     rejectResolutionProposal: {
       handle: ({ params }, ctx) => proposals.reject(ctx, params.proposalId),
     } satisfies RouteHandlers<typeof rejectResolutionProposal>,
+    // ENG-831: recognition's proposals of which system decides each property the systems disagree on, kept for approval.
+    proposeFieldAuthorities: {
+      handle: ({ body }, ctx) => propose(deps, ctx, body.objectTypeId, body.suggestions),
+    } satisfies RouteHandlers<typeof proposeFieldAuthorities>,
 
     declareFieldAuthority: {
       handle: ({ body }, ctx) => authorities.declare(ctx, body),

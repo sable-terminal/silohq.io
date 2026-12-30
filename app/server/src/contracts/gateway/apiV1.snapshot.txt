@@ -43682,67 +43682,11 @@ op POST /api/v1/resolution/authorities/{authorityId}/revoke revokeFieldAuthority
     revokedAt string!?
     revokedBy string:uuid!?
     winningConnectionId string:uuid!
-op POST /api/v1/resolution/pair-proposals proposeResolutionPairs 201 model:write
-  header.Idempotency-Key string!
+op POST /api/v1/resolution/authority-suggestions suggestFieldAuthorities 200 model:read
   body object!
     objectTypeId string:uuid!
-    pairs array!
-      [] object!
-        from string:uuid!
-        to string:uuid!
   response object!
-    affectedCount integer!
-    createdAt string!
-    decidedAt string!?
-    decidedBy string:uuid!?
-    id string:uuid!
-    kind string! enum=normalisation_rule|pair_list|split
-    objectTypeId string:uuid!
-    proposal union!
-      |kind=normalisation_rule object!
-        basis string! enum=deterministic|model
-        cel string!
-        kind const:%22normalisation_rule%22!
-        pairs integer!
-        runId string:uuid!?
-        steps array!
-          [] string!
-        unmatchedBefore integer!
-      |kind=pair_list object!
-        inference object
-          agreement array!
-            [] array!
-              [] boolean!?
-          fields array!
-            [] string:uuid!
-          probabilities array!
-            [] number!
-          statement string!
-        kind const:%22pair_list%22!
-        merged array
-          [] object!
-            from string:uuid!
-            moved array!
-              [] string:uuid!
-            redirectId string:uuid!
-            superseded array!
-              [] string:uuid!
-            to string:uuid!
-        pairs array!
-          [] object!
-            from string:uuid!
-            to string:uuid!
-      |kind=split object!
-        kind const:%22split%22!
-        redirectId string:uuid!
-    proposedByMembershipId string:uuid!?
-    proposedByServicePrincipalId string:uuid!?
-    status string! enum=confirmed|open|rejected
-op GET /api/v1/resolution/proposals listResolutionProposals 200 model:read
-  query.status string enum=confirmed|open|rejected
-  query.objectTypeId string:uuid
-  query.limit integer
-  response object!
+    objects integer!
     proposals array!
       [] object!
         affectedCount integer!
@@ -43750,7 +43694,7 @@ op GET /api/v1/resolution/proposals listResolutionProposals 200 model:read
         decidedAt string!?
         decidedBy string:uuid!?
         id string:uuid!
-        kind string! enum=normalisation_rule|pair_list|split
+        kind string! enum=field_authority|normalisation_rule|pair_list|split
         objectTypeId string:uuid!
         proposal union!
           |kind=normalisation_rule object!
@@ -43789,6 +43733,175 @@ op GET /api/v1/resolution/proposals listResolutionProposals 200 model:read
           |kind=split object!
             kind const:%22split%22!
             redirectId string:uuid!
+          |kind=field_authority object!
+            authorityId string:uuid
+            evidence object!
+              basis string! enum=agreement|home|writing
+              compared integer!
+              disputed integer!
+              shared integer!
+              systems array!
+                [] object!
+                  agreesWithOthers integer!
+                  connectionId string:uuid!
+                  holds integer!
+                  home boolean!
+                  writtenAsTheRest integer!
+            kind const:%22field_authority%22!
+            propertyIdentityId string:uuid!
+            statement string!
+            winningConnectionId string:uuid!
+        proposedByMembershipId string:uuid!?
+        proposedByServicePrincipalId string:uuid!?
+        status string! enum=confirmed|open|rejected
+    shared integer!
+    skipped array!
+      [] object!
+        propertyIdentityId string:uuid!
+        why string! enum=declared|proposed|rejected
+op POST /api/v1/resolution/pair-proposals proposeResolutionPairs 201 model:write
+  header.Idempotency-Key string!
+  body object!
+    objectTypeId string:uuid!
+    pairs array!
+      [] object!
+        from string:uuid!
+        to string:uuid!
+  response object!
+    affectedCount integer!
+    createdAt string!
+    decidedAt string!?
+    decidedBy string:uuid!?
+    id string:uuid!
+    kind string! enum=field_authority|normalisation_rule|pair_list|split
+    objectTypeId string:uuid!
+    proposal union!
+      |kind=normalisation_rule object!
+        basis string! enum=deterministic|model
+        cel string!
+        kind const:%22normalisation_rule%22!
+        pairs integer!
+        runId string:uuid!?
+        steps array!
+          [] string!
+        unmatchedBefore integer!
+      |kind=pair_list object!
+        inference object
+          agreement array!
+            [] array!
+              [] boolean!?
+          fields array!
+            [] string:uuid!
+          probabilities array!
+            [] number!
+          statement string!
+        kind const:%22pair_list%22!
+        merged array
+          [] object!
+            from string:uuid!
+            moved array!
+              [] string:uuid!
+            redirectId string:uuid!
+            superseded array!
+              [] string:uuid!
+            to string:uuid!
+        pairs array!
+          [] object!
+            from string:uuid!
+            to string:uuid!
+      |kind=split object!
+        kind const:%22split%22!
+        redirectId string:uuid!
+      |kind=field_authority object!
+        authorityId string:uuid
+        evidence object!
+          basis string! enum=agreement|home|writing
+          compared integer!
+          disputed integer!
+          shared integer!
+          systems array!
+            [] object!
+              agreesWithOthers integer!
+              connectionId string:uuid!
+              holds integer!
+              home boolean!
+              writtenAsTheRest integer!
+        kind const:%22field_authority%22!
+        propertyIdentityId string:uuid!
+        statement string!
+        winningConnectionId string:uuid!
+    proposedByMembershipId string:uuid!?
+    proposedByServicePrincipalId string:uuid!?
+    status string! enum=confirmed|open|rejected
+op GET /api/v1/resolution/proposals listResolutionProposals 200 model:read
+  query.status string enum=confirmed|open|rejected
+  query.objectTypeId string:uuid
+  query.limit integer
+  response object!
+    proposals array!
+      [] object!
+        affectedCount integer!
+        createdAt string!
+        decidedAt string!?
+        decidedBy string:uuid!?
+        id string:uuid!
+        kind string! enum=field_authority|normalisation_rule|pair_list|split
+        objectTypeId string:uuid!
+        proposal union!
+          |kind=normalisation_rule object!
+            basis string! enum=deterministic|model
+            cel string!
+            kind const:%22normalisation_rule%22!
+            pairs integer!
+            runId string:uuid!?
+            steps array!
+              [] string!
+            unmatchedBefore integer!
+          |kind=pair_list object!
+            inference object
+              agreement array!
+                [] array!
+                  [] boolean!?
+              fields array!
+                [] string:uuid!
+              probabilities array!
+                [] number!
+              statement string!
+            kind const:%22pair_list%22!
+            merged array
+              [] object!
+                from string:uuid!
+                moved array!
+                  [] string:uuid!
+                redirectId string:uuid!
+                superseded array!
+                  [] string:uuid!
+                to string:uuid!
+            pairs array!
+              [] object!
+                from string:uuid!
+                to string:uuid!
+          |kind=split object!
+            kind const:%22split%22!
+            redirectId string:uuid!
+          |kind=field_authority object!
+            authorityId string:uuid
+            evidence object!
+              basis string! enum=agreement|home|writing
+              compared integer!
+              disputed integer!
+              shared integer!
+              systems array!
+                [] object!
+                  agreesWithOthers integer!
+                  connectionId string:uuid!
+                  holds integer!
+                  home boolean!
+                  writtenAsTheRest integer!
+            kind const:%22field_authority%22!
+            propertyIdentityId string:uuid!
+            statement string!
+            winningConnectionId string:uuid!
         proposedByMembershipId string:uuid!?
         proposedByServicePrincipalId string:uuid!?
         status string! enum=confirmed|open|rejected
@@ -43800,7 +43913,7 @@ op GET /api/v1/resolution/proposals/{proposalId} readResolutionProposal 200 mode
     decidedAt string!?
     decidedBy string:uuid!?
     id string:uuid!
-    kind string! enum=normalisation_rule|pair_list|split
+    kind string! enum=field_authority|normalisation_rule|pair_list|split
     objectTypeId string:uuid!
     proposal union!
       |kind=normalisation_rule object!
@@ -43839,6 +43952,24 @@ op GET /api/v1/resolution/proposals/{proposalId} readResolutionProposal 200 mode
       |kind=split object!
         kind const:%22split%22!
         redirectId string:uuid!
+      |kind=field_authority object!
+        authorityId string:uuid
+        evidence object!
+          basis string! enum=agreement|home|writing
+          compared integer!
+          disputed integer!
+          shared integer!
+          systems array!
+            [] object!
+              agreesWithOthers integer!
+              connectionId string:uuid!
+              holds integer!
+              home boolean!
+              writtenAsTheRest integer!
+        kind const:%22field_authority%22!
+        propertyIdentityId string:uuid!
+        statement string!
+        winningConnectionId string:uuid!
     proposedByMembershipId string:uuid!?
     proposedByServicePrincipalId string:uuid!?
     status string! enum=confirmed|open|rejected
@@ -43850,7 +43981,7 @@ op POST /api/v1/resolution/proposals/{proposalId}/confirm confirmResolutionPropo
     decidedAt string!?
     decidedBy string:uuid!?
     id string:uuid!
-    kind string! enum=normalisation_rule|pair_list|split
+    kind string! enum=field_authority|normalisation_rule|pair_list|split
     objectTypeId string:uuid!
     proposal union!
       |kind=normalisation_rule object!
@@ -43889,6 +44020,24 @@ op POST /api/v1/resolution/proposals/{proposalId}/confirm confirmResolutionPropo
       |kind=split object!
         kind const:%22split%22!
         redirectId string:uuid!
+      |kind=field_authority object!
+        authorityId string:uuid
+        evidence object!
+          basis string! enum=agreement|home|writing
+          compared integer!
+          disputed integer!
+          shared integer!
+          systems array!
+            [] object!
+              agreesWithOthers integer!
+              connectionId string:uuid!
+              holds integer!
+              home boolean!
+              writtenAsTheRest integer!
+        kind const:%22field_authority%22!
+        propertyIdentityId string:uuid!
+        statement string!
+        winningConnectionId string:uuid!
     proposedByMembershipId string:uuid!?
     proposedByServicePrincipalId string:uuid!?
     runId string:uuid!?
@@ -43916,7 +44065,7 @@ op POST /api/v1/resolution/proposals/{proposalId}/reject rejectResolutionProposa
     decidedAt string!?
     decidedBy string:uuid!?
     id string:uuid!
-    kind string! enum=normalisation_rule|pair_list|split
+    kind string! enum=field_authority|normalisation_rule|pair_list|split
     objectTypeId string:uuid!
     proposal union!
       |kind=normalisation_rule object!
@@ -43955,6 +44104,24 @@ op POST /api/v1/resolution/proposals/{proposalId}/reject rejectResolutionProposa
       |kind=split object!
         kind const:%22split%22!
         redirectId string:uuid!
+      |kind=field_authority object!
+        authorityId string:uuid
+        evidence object!
+          basis string! enum=agreement|home|writing
+          compared integer!
+          disputed integer!
+          shared integer!
+          systems array!
+            [] object!
+              agreesWithOthers integer!
+              connectionId string:uuid!
+              holds integer!
+              home boolean!
+              writtenAsTheRest integer!
+        kind const:%22field_authority%22!
+        propertyIdentityId string:uuid!
+        statement string!
+        winningConnectionId string:uuid!
     proposedByMembershipId string:uuid!?
     proposedByServicePrincipalId string:uuid!?
     status string! enum=confirmed|open|rejected
@@ -44023,7 +44190,7 @@ op POST /api/v1/resolution/split-proposals proposeResolutionSplit 201 model:writ
     decidedAt string!?
     decidedBy string:uuid!?
     id string:uuid!
-    kind string! enum=normalisation_rule|pair_list|split
+    kind string! enum=field_authority|normalisation_rule|pair_list|split
     objectTypeId string:uuid!
     proposal union!
       |kind=normalisation_rule object!
@@ -44062,6 +44229,24 @@ op POST /api/v1/resolution/split-proposals proposeResolutionSplit 201 model:writ
       |kind=split object!
         kind const:%22split%22!
         redirectId string:uuid!
+      |kind=field_authority object!
+        authorityId string:uuid
+        evidence object!
+          basis string! enum=agreement|home|writing
+          compared integer!
+          disputed integer!
+          shared integer!
+          systems array!
+            [] object!
+              agreesWithOthers integer!
+              connectionId string:uuid!
+              holds integer!
+              home boolean!
+              writtenAsTheRest integer!
+        kind const:%22field_authority%22!
+        propertyIdentityId string:uuid!
+        statement string!
+        winningConnectionId string:uuid!
     proposedByMembershipId string:uuid!?
     proposedByServicePrincipalId string:uuid!?
     status string! enum=confirmed|open|rejected

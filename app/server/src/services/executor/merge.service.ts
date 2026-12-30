@@ -254,7 +254,8 @@ export async function mergeResolvable(resolve: Resolve, organisationId: string, 
         const state = merged.state;
         values.set(id, undecided(state) ? { value: null, state }
           : {
-            value: valueFrom(node, id, records, state === 'agreed' ? undefined : merged.from), state,
+            // An agreed value names a system only where the systems write it differently (ENG-832): its writing is shown.
+            value: valueFrom(node, id, records, merged.from), state,
             ...(merged.from !== undefined && state !== 'agreed' ? { from: merged.from } : {}),
             ...(merged.authorityId !== undefined ? { authorityId: merged.authorityId } : {}),
           });

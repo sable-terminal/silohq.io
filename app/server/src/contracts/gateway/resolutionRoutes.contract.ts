@@ -7,6 +7,7 @@
 import * as au from '../resolution/authority.contract.ts';
 import * as mc from '../resolution/migrationCheck.contract.ts';
 import * as pr from '../resolution/proposal.contract.ts';
+import * as ra from '../recognition/authority.contract.ts';
 import { definePublicRoute } from './publicRoute.contract.ts';
 
 const view = { permission: 'ontology.view' };
@@ -68,6 +69,14 @@ export const rejectResolutionProposal = definePublicRoute({
   permission: { permission: 'resolution.confirm' },
   params: pr.rejectResolutionProposal.params, response: pr.rejectResolutionProposal.response, forwards: pr.rejectResolutionProposal,
   call: (input) => ({ params: input.params }), reply: (output) => output,
+});
+
+// ENG-831: Silo reads the type as the person and proposes which system decides each property its systems disagree on.
+export const suggestFieldAuthorities = definePublicRoute({
+  name: 'suggestFieldAuthorities', reads: true, method: 'POST', path: '/resolution/authority-suggestions', session: 'complete',
+  permission: onType('ontology.propose'),
+  body: ra.suggestFieldAuthorities.body, response: ra.suggestFieldAuthorities.response, forwards: ra.suggestFieldAuthorities,
+  call: (input) => ({ body: input.body }), reply: (output) => output,
 });
 
 export const declareFieldAuthority = definePublicRoute({
@@ -157,7 +166,8 @@ export const readMigrationCheckDifference = definePublicRoute({
 
 export const RESOLUTION_ROUTES = [
   startResolutionRun, readResolutionRun, listResolutionProposals, readResolutionProposal, previewResolutionProposal, proposeResolutionPairs,
-  proposeResolutionSplit, confirmResolutionProposal, rejectResolutionProposal, declareFieldAuthority, revokeFieldAuthority, listFieldAuthorities,
+  proposeResolutionSplit, confirmResolutionProposal, rejectResolutionProposal, suggestFieldAuthorities, declareFieldAuthority, revokeFieldAuthority,
+  listFieldAuthorities,
   createMigrationCheck, listMigrationChecks, getMigrationCheck, updateMigrationCheck, deleteMigrationCheck, runMigrationCheck, listMigrationCheckRuns,
   getMigrationCheckRun, listMigrationCheckDifferences, readMigrationCheckDifference,
 ] as const;

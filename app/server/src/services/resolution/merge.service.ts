@@ -5,7 +5,13 @@
 //   declared   a live authority's winning connection holds a reading (and its condition,
 //              a CEL predicate over that connection's row as `object` by api name, holds):
 //              its value, naming the declaration.
-//   agreed     every contributing object holding a reading returns the same value.
+//   agreed     every contributing object holding a reading returns the same value, or the
+//              same value written differently (ENG-832): equal once spaces are trimmed and
+//              runs of them made one, or, for a match key, under its own normalisation and
+//              the confirmed rules, as identity already treats them. The value shown is the
+//              writing most readings hold (on a tie, one without spaces around it, then the
+//              first system's); each system's own
+//              writing stays on its reading, so a person still sees both and can choose one.
 //   only       one contributing object holds a reading; the others hold none (absence, not
 //              disagreement).
 //   disputed   readings differ and nobody declared who is right: no value at all, never an
@@ -24,6 +30,7 @@ import type { Coverage, CoverageCounts, MergedValue, ValueState } from '../../co
 import type { ObjectTypeView, PropertyView } from '../../contracts/ontology/manifest.contract.ts';
 import { canonicalJson } from '../../utils/canonicalJson.util.ts';
 import type { CompiledCel } from '../expression-evaluator/cel.service.ts';
+import { applyNormalisations, keyText } from './identity.service.ts';
 
 export interface MergeSource {
   connectionId: string;
@@ -183,6 +190,37 @@ export interface MergeInput {
   properties: readonly string[];
   /** Live declarations of the type: conditional first, then newest first. */
   authorities: readonly Authority[];
+  /** Per match-key property, the normalisation identity applies to it (its own, then the confirmed rules). */
+  sameUnder?: ReadonlyMap<string, readonly CompiledCel[]>;
+}
+
+/** Strings equal once trimmed and their runs of white space made one are the same value written differently. */
+const spaced = (value: string): string => value.trim().replace(/\s+/g, ' ');
+
+/**
+ * Readings that differ as written but are one value (ENG-832): the writing to show, or undefined
+ * when they really differ. Only text compares this way; numbers, money and dates already compare
+ * by what they mean.
+ */
+function oneWritten(property: PropertyView, readings: readonly Reading[], under: readonly CompiledCel[] | undefined): Reading | undefined {
+  if (readings.length < 2) return undefined;
+  const forms = new Set<string>();
+  for (const r of readings) {
+    if (property.dataType !== 'string' && under === undefined) return undefined;
+    const text = keyText(r.value);
+    if (text === undefined) return undefined;
+    const normalised = under !== undefined && under.length > 0 ? applyNormalisations(text, under as CompiledCel[]) : spaced(text);
+    if (normalised === undefined) return undefined;
+    forms.add(property.dataType === 'string' && under === undefined ? normalised : spaced(normalised));
+    if (forms.size > 1) return undefined;
+  }
+  // The writing most readings hold; on a tie one without spaces around it, then the first system's.
+  const counts = new Map<string, number>();
+  for (const r of readings) counts.set(r.comparable, (counts.get(r.comparable) ?? 0) + 1);
+  const score = (r: Reading) => counts.get(r.comparable)! * 2 + (keyText(r.value) === keyText(r.value)!.trim() ? 1 : 0);
+  let best = readings[0]!;
+  for (const r of readings) if (score(r) > score(best)) best = r;
+  return best;
 }
 
 export interface MergeOutput {
@@ -244,19 +282,22 @@ export function merge(input: MergeInput): MergeOutput {
         }
         const distinct = new Set(winners.map((w) => w.comparable));
         // The winning system disagreeing with itself (two of its records in one object) is still a dispute.
-        result = distinct.size === 1
-          ? { state: 'declared', value: winners[0]!.value as MergedValue['value'], from: authority.winningConnectionId, authorityId: authority.id }
+        const shown = distinct.size === 1 ? winners[0]! : oneWritten(property, winners, input.sameUnder?.get(property.identityId));
+        result = shown !== undefined
+          ? { state: 'declared', value: shown.value as MergedValue['value'], from: authority.winningConnectionId, authorityId: authority.id }
           : { state: 'disputed' };
         break;
       }
       if (result === undefined) {
         const distinct = new Set(readings.map((r) => r.comparable));
         const holders = new Set(readings.map((r) => `${r.connectionId}/${r.sourceObject}`));
-        if (distinct.size > 1) result = { state: 'disputed' };
+        const shown = distinct.size > 1 ? oneWritten(property, readings, input.sameUnder?.get(property.identityId)) : readings[0];
+        if (distinct.size > 1 && shown === undefined) result = { state: 'disputed' };
         else if (uncheckedSilence) result = { state: 'unchecked' };
-        else if (readings.length === 0) result = { state: 'empty' };
-        else if (holders.size === 1) result = { state: 'only', value: readings[0]!.value as MergedValue['value'], from: readings[0]!.connectionId };
-        else result = { state: 'agreed', value: readings[0]!.value as MergedValue['value'] };
+        else if (readings.length === 0 || shown === undefined) result = { state: 'empty' };
+        else if (holders.size === 1) result = { state: 'only', value: shown.value as MergedValue['value'], from: shown.connectionId };
+        // Written differently: which system's writing is shown, so whoever reads the value takes it from there.
+        else result = { state: 'agreed', value: shown.value as MergedValue['value'], ...(distinct.size > 1 ? { from: shown.connectionId } : {}) };
       }
       values[property.identityId] = result;
       states.push(result.state);

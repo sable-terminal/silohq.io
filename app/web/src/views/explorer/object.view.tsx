@@ -79,6 +79,8 @@ function PropertyRow({ property: p, object }: { property: Property; object: { ob
   // Their own model: a calculation or set of theirs, worked out for them alone.
   const { lookup } = useVocabulary();
   const yours = lookup?.types.get(object.objectTypeId)?.properties.find((x) => x.identityId === p.identityId)?.yours === true;
+  // ENG-832: one value written differently in each system (spacing, a key's own normalisation) agrees; each writing is still shown.
+  const writings = !disputed && p.value !== null && p.value !== undefined && new Set(p.readings.filter((r) => r.value !== null).map((r) => describe(r.value, p.dataType))).size > 1;
   return (
     <tr className={disputed ? styles.disputed : undefined}>
       <th scope="row">{p.displayName}{yours ? <Badge tone="accent" title="Your own: worked out for you alone, from what you see">yours</Badge>
@@ -91,7 +93,8 @@ function PropertyRow({ property: p, object }: { property: Property; object: { ob
           : p.reference !== undefined ? <Link href={objectHref({ objectTypeId: p.reference.objectTypeId, objectId: p.reference.objectId }) as never}>{p.reference.title}</Link>
           : describe(p.value, p.dataType)}
         {p.effect !== 'allow' ? <> <Badge tone="warn">{p.effect === 'mask' ? 'masked' : 'redacted'}</Badge></> : null}
-        {disputed ? (
+        {writings ? <p className={styles.muted}>The same in each system, written differently:</p> : null}
+        {disputed || writings ? (
           <ul className={styles.readings}>
             {p.readings.map((r) => (
               <li key={`${r.connectionId}:${r.fieldPath}`}>{describe(r.value, p.dataType)} <span className={styles.muted}>in {from(r)}, read <Time value={r.readAt} /></span></li>
@@ -110,7 +113,7 @@ function PropertyRow({ property: p, object }: { property: Property; object: { ob
       </td>
       <td className={styles.source}>
         {p.authority !== null ? <>Decided by a field authority: {p.authority.reason}</>
-          : p.state === 'agreed' ? 'Every system agrees'
+          : p.state === 'agreed' ? (writings ? 'Every system agrees, written differently' : 'Every system agrees')
           : p.readings[0] !== undefined ? <span title={`Connector version ${p.readings[0].connectorVersion}`}>{from(p.readings[0])}</span> : '—'}
       </td>
     </tr>

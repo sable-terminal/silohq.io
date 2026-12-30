@@ -8,7 +8,7 @@ export interface ResolutionProposal {
   id: string;
   organisationId: string;
   objectTypeId: string;
-  kind: 'normalisation_rule' | 'pair_list' | 'split';
+  kind: 'normalisation_rule' | 'pair_list' | 'split' | 'field_authority';
   /** Rule expression or references to match key ids. Key shapes only, never record values. */
   proposal: JsonValue;
   affectedCount: number;
@@ -26,7 +26,7 @@ export interface NewResolutionProposal {
   id: string;
   organisationId: string;
   objectTypeId: string;
-  kind: 'normalisation_rule' | 'pair_list' | 'split';
+  kind: 'normalisation_rule' | 'pair_list' | 'split' | 'field_authority';
   proposal: JsonValue;
   affectedCount: number;
   proposedByMembershipId?: string | null;

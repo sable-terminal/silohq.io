@@ -5,7 +5,8 @@
 // only, and proposes normalisation rules for what did not resolve); review proposals, previewing
 // the actual pairs live under your own permissions, then confirm or reject them (never your own);
 // propose that two objects are one, or undo a merge you confirmed; and declare which system wins
-// a property where they disagree.
+// a property where they disagree, or have Silo compare them and propose one for someone to approve
+// (ENG-831).
 
 import { useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
@@ -36,12 +37,16 @@ import { useAction } from '../../hooks/action.hook.ts';
 
 type ResolutionProposal = Output<'readResolutionProposal'>;
 
-const KIND: Record<ResolutionProposal['kind'], string> = { normalisation_rule: 'A normalisation rule', pair_list: 'Objects that are one', split: 'Undo a merge' };
+const KIND: Record<ResolutionProposal['kind'], string> = {
+  normalisation_rule: 'A normalisation rule', pair_list: 'Objects that are one', split: 'Undo a merge', field_authority: 'Which system decides',
+};
+const BASIS = { agreement: 'agrees with a third system', writing: 'written as the rest are', home: 'the system they were made from' } as const;
 
 function proposalText(p: ResolutionProposal): string {
   const b = p.proposal;
   if (b.kind === 'normalisation_rule') return `${b.steps.length > 0 ? b.steps.join(', then ') : b.cel}: ${plural(b.pairs, 'pair')} from ${formatNumber(b.unmatchedBefore)} unmatched${b.basis === 'model' ? ' (suggested by the model from key shapes)' : ''}`;
   if (b.kind === 'pair_list') return `${plural(b.pairs.length, 'pair')}${b.inference !== undefined ? `, inferred: ${b.inference.statement}` : ''}`;
+  if (b.kind === 'field_authority') return b.statement;
   return 'Splits a merged object back into the ones it was';
 }
 
@@ -70,6 +75,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
           ['Proposed', <Time key="c" value={p.createdAt} />],
         ]} />
         {p.proposal.kind === 'normalisation_rule' ? <pre className={styles.code}>{p.proposal.cel}</pre> : null}
+        {p.proposal.kind === 'field_authority' ? <AuthorityEvidence proposal={p.proposal} /> : (
         <Section title="The pairs it makes" description="Read now, as you; nothing shown here is kept."
           actions={<Button size="sm" pending={preview.pending} blocked={preview.blocked} onClick={() => void preview.run({ params: { proposalId }, body: { limit: 50 } })}>Show them</Button>}>
           {preview.error !== undefined ? <ErrorMessage error={preview.error} /> : null}
@@ -83,6 +89,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
             </>
           ) : null}
         </Section>
+        )}
         {merged.length > 0 && p.status === 'confirmed' ? (
           <Section title="Merges it made">
             <ul className={styles.plainList}>{merged.map((m) => (
@@ -100,8 +107,8 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
             <div className={styles.row}>
               <Button variant="primary" pending={confirm.pending} blocked={confirm.blocked ?? (mine ? 'You proposed it: someone else confirms' : undefined)} onClick={async () => {
                 const r = await confirm.run({ params: { proposalId } });
-                if (r.ok) say('Confirmed');
-              }}>Confirm</Button>
+                if (r.ok) say(p.proposal.kind === 'field_authority' ? 'Approved: that system\'s value is used where they disagree' : 'Confirmed');
+              }}>{p.proposal.kind === 'field_authority' ? 'Approve' : 'Confirm'}</Button>
               <Button variant="ghost" blocked={reject.blocked} onClick={() => setRejecting(true)}>Reject</Button>
             </div>
           </>
@@ -112,8 +119,26 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
           const r = await reject.run({ params: { proposalId } });
           if (r.ok) say('Rejected');
           return r;
-        }}><p>Nothing changes; the records stay as they resolved.</p></ConfirmDialog>
+        }}><p>{p.proposal.kind === 'field_authority' ? 'Nothing changes: where the systems disagree, both values are still shown.' : 'Nothing changes; the records stay as they resolved.'}</p></ConfirmDialog>
     </Dialog>
+  );
+}
+
+/** A field authority proposal's evidence: per system, the disputes it holds and how its values compare (counts only). */
+function AuthorityEvidence({ proposal: b }: { proposal: Extract<ResolutionProposal['proposal'], { kind: 'field_authority' }> }) {
+  const connections = useQuery('listConnections', { query: { limit: 500 } });
+  const name = (id: string) => connections.data?.connections.find((c) => c.id === id)?.name ?? 'a system';
+  const pct = (n: number, of: number) => (of === 0 ? '—' : `${Math.round((n / of) * 100)}%`);
+  return (
+    <Section title="Why" description={`Decided on: ${BASIS[b.evidence.basis]}. ${plural(b.evidence.disputed, 'disagreement')} among ${plural(b.evidence.shared, 'object')} held in more than one system.`}>
+      <DataTable label="Each system" rows={b.evidence.systems} rowKey={(x) => x.connectionId} dense columns={[
+        { id: 'system', header: 'System', primary: true, cell: (x) => <>{name(x.connectionId)}{x.connectionId === b.winningConnectionId ? <> <Badge tone="accent">proposed</Badge></> : null}{x.home ? <> <Badge>made from</Badge></> : null}</> },
+        { id: 'holds', header: 'Disagreements it holds', align: 'end', cell: (x) => formatNumber(x.holds) },
+        { id: 'written', header: 'Written as the rest', align: 'end', cell: (x) => (b.evidence.compared === 0 ? '—' : pct(x.writtenAsTheRest, x.holds)) },
+        { id: 'agrees', header: 'Agrees with a third', align: 'end', cell: (x) => formatNumber(x.agreesWithOthers) },
+      ]} />
+      <p className={styles.muted}>Approving it says this system decides the value wherever they disagree; each object still shows what every system holds. It can be revoked under Which system wins.</p>
+    </Section>
   );
 }
 
@@ -242,12 +267,27 @@ function Authorities({ type }: { type: ObjectType }) {
   const [condition, setCondition] = useState('');
   const [reason, setReason] = useState('');
   const [declaring, setDeclaring] = useState(false);
+  const [, setParams] = useParams();
+  const suggest = useAction('suggestFieldAuthorities', { invalidates: ['listResolutionProposals'] });
   const systems = [...new Set(type.contributingObjects.map((c) => c.connectionId))];
   const name = (id: string) => connections.data?.connections.find((c) => c.id === id)?.name ?? 'a system';
   const propName = (id: string) => type.properties.find((p) => p.identityId === id)?.displayName ?? 'a property';
   return (
     <Section title="Which system wins" description="Where systems hold a property differently, a declared authority decides it instead of showing the disagreement."
-      actions={<Button blocked={declare.blocked} onClick={() => setDeclaring(true)}>Declare one</Button>}>
+      actions={<>
+        <Button variant="primary" pending={suggest.pending} blocked={suggest.blocked} title="Silo compares the records held in more than one system and proposes which system decides each property they disagree on; someone else approves it"
+          onClick={async () => {
+            const r = await suggest.run({ body: { objectTypeId: type.id } });
+            if (!r.ok) return;
+            const made = r.data.proposals.length;
+            say(made > 0 ? `${plural(made, 'proposal')} made, waiting for someone to approve under Proposals`
+              : r.data.skipped.length > 0 ? 'Nothing new: every disagreement is already decided or proposed'
+                : `No disagreements among the ${plural(r.data.shared, type.displayName.toLowerCase())} held in more than one system`);
+            if (made > 0) setParams({ tab: 'proposals', status: undefined });
+          }}>Recommend for me</Button>
+        <Button blocked={declare.blocked} onClick={() => setDeclaring(true)}>Declare one</Button>
+      </>}>
+      {suggest.error !== undefined ? <ErrorMessage error={suggest.error} /> : null}
       <QueryView query={list} what="Field authorities" isEmpty={(d) => d.authorities.filter((a) => a.revokedAt === null).length === 0}
         empty={<EmptyNote>None: where systems disagree, the disagreement is shown, never resolved.</EmptyNote>}>
         {(d) => (

@@ -334,7 +334,9 @@ describe('the executor\'s call: identity, field authority and coverage (spec 23.
     assert.deepEqual(acme.properties[prop('total')], { state: 'agreed', value: '100.00' }, '100.00 and 100 agree at scale 2');
     assert.deepEqual(acme.properties[prop('legal_name')], { state: 'disputed' }, 'no value at all when systems disagree');
     assert.deepEqual(acme.properties[prop('status')], { state: 'only', value: 'posted', from: crm }, 'after the value map');
-    assert.equal(acme.properties[prop('registration')]!.state, 'disputed', 'the raw keys differ by the trim');
+    // ENG-832: ' 11111111 ' and '11111111' are one value written two ways (equal under the key's own
+    // normalisation), so the systems agree; each system's writing stays on its reading.
+    assert.deepEqual(acme.properties[prop('registration')], { state: 'agreed', value: '11111111', from: accounts }, 'the raw keys differ only by the trim: the tidy writing, named');
     assert.deepEqual(out.coverage.byProperty['total'], { population: 1, decided: 1, disputed: 0, empty: 0, unchecked: 0 });
     assert.equal(out.coverage.disputed, 1);
   });

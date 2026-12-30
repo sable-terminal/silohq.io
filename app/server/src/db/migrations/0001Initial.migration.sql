@@ -10357,7 +10357,8 @@ create table ontology.resolution_proposals (
   id                               uuid primary key,
   organisation_id                  uuid not null references iam.organisations (id),
   object_type_id                   uuid not null,
-  kind                             text not null check (kind in ('normalisation_rule', 'pair_list', 'split')),
+  -- field_authority (ENG-831): which system decides a property the systems disagree on, with its evidence (counts only).
+  kind                             text not null check (kind in ('normalisation_rule', 'pair_list', 'split', 'field_authority')),
   proposal                         jsonb not null,
   affected_count                   integer not null check (affected_count >= 0),
   proposed_by_membership_id        uuid,
@@ -10381,9 +10382,9 @@ create table ontology.resolution_proposals (
   check ((status = 'open') = (decided_by is null and decided_at is null))
 );
 comment on table ontology.resolution_proposals is
-  'A proposed normalisation rule, pair list or split, confirmed by a person (spec 23.2).';
+  'A proposed normalisation rule, pair list, split or field authority, confirmed by a person (spec 23.2, 23.4).';
 comment on column ontology.resolution_proposals.proposal is
-  'Rule expression or references to match key ids. Key shapes only, never record values.';
+  'Rule expression, references to match key ids, or a field authority''s counts. Key shapes only, never record values.';
 create index resolution_proposals_open on ontology.resolution_proposals (organisation_id, created_at desc)
   where status = 'open';
 create index resolution_proposals_by_type on ontology.resolution_proposals (organisation_id, object_type_id, created_at desc);
