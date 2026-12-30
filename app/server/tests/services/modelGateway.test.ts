@@ -209,7 +209,7 @@ function gatewayConfig(routes: string, extra: Record<string, string> = {}): Conf
     SILO_HOSTING: 'gke', SILO_BUILD_TARGET: 'commercial', HTTP_HOST: '127.0.0.1', HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0',
     PG_CONTROL_URL: h.url(LOGIN), REDIS_DATA_URL: `${LOCAL.redisUrl}/1`,
     MODEL_ROUTES_FILE: routes, GCE_METADATA_HOST: metadata.url.replace('http://', ''),
-    MODEL_PER_ORGANISATION_CONCURRENCY: '2', MODEL_CELL_CONCURRENCY: '3', MODEL_MAX_REQUEST_BYTES: '65536',
+    MODEL_PER_ORGANISATION_CONCURRENCY: '2', MODEL_CELL_CONCURRENCY: '3', MODEL_MAX_REQUEST_BYTES: '65536', MODEL_SLOT_WAIT_MS: '1500',
     MODEL_MAX_DOCUMENT_BYTES: '4096', ...extra,
   });
 }
@@ -635,8 +635,12 @@ describe('concurrency bounds (spec 7.8)', () => {
       assert.equal(cellBound.details['limit'], 3);
       assert.equal((await ledger(cellCorrelation, otherOrg))[0]!.refusalCategory, 'concurrency_bound');
 
+      // ENG-825: a call finding every slot taken waits its turn: served once one frees within the wait, never refused.
+      const waiting = client('compile').call(callModel, { body: compileBody() }, asMember());
+      await new Promise((resolve) => setTimeout(resolve, 300));
       open();
       for (const result of await Promise.all(held)) assert.deepEqual(result.output, plan);
+      assert.deepEqual((await waiting).output, plan, 'it waited for a slot');
     } finally {
       open();
       vertex.reply = () => vertexReply(plan);

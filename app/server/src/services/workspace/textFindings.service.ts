@@ -120,7 +120,9 @@ export async function findTables(deps: WorkspaceDeps, ctx: Keyed, connectionId: 
       } catch (error) {
         if (!isAppError(error)) throw error;
         state = 'failed';
-        reason = error.message.slice(0, 500);
+        // ENG-825: a busy model is said as such, with what to do, never as its bound's code.
+        reason = error.category === 'capacity' || error.code === 'model.provider_capacity' || (error.code ?? '').endsWith('_concurrency')
+          ? 'Silo\'s AI was busy with other work just now: look again in a minute' : error.message.slice(0, 500);
       }
     }
     let finding = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {

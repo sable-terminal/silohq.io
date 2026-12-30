@@ -141,6 +141,11 @@ const schema = z.object({
   perOrganisationConcurrency: zPositiveInt(1000).default(8),
   /** Model calls in flight across every gateway replica of the cell. */
   cellConcurrency: zPositiveInt(10_000).default(64),
+  /**
+   * ENG-825: how long a call finding every slot taken waits its turn (with back-off) before it is refused, in milliseconds:
+   * many systems connected at once read their text in the background, and a burst waits rather than fails.
+   */
+  slotWaitMs: z.coerce.number().int().min(0).max(120_000).default(20_000),
   /** The metadata server that issues workload identity tokens (GCE_METADATA_HOST). */
   metadataHost: z.string().regex(/^[A-Za-z0-9.-]+(:\d{1,5})?$/).default('metadata.google.internal'),
 });
@@ -167,10 +172,11 @@ export function loadModelConfig(env: Env, problems: string[]): ModelConfig | und
     maxDocumentBytes: read(env, 'MODEL_MAX_DOCUMENT_BYTES'),
     perOrganisationConcurrency: read(env, 'MODEL_PER_ORGANISATION_CONCURRENCY'),
     cellConcurrency: read(env, 'MODEL_CELL_CONCURRENCY'),
+    slotWaitMs: read(env, 'MODEL_SLOT_WAIT_MS'),
     metadataHost: read(env, 'GCE_METADATA_HOST'),
   }, {
     routes: 'MODEL_ROUTES_FILE', maxRequestBytes: 'MODEL_MAX_REQUEST_BYTES', maxDocumentBytes: 'MODEL_MAX_DOCUMENT_BYTES',
-    perOrganisationConcurrency: 'MODEL_PER_ORGANISATION_CONCURRENCY', cellConcurrency: 'MODEL_CELL_CONCURRENCY',
+    perOrganisationConcurrency: 'MODEL_PER_ORGANISATION_CONCURRENCY', cellConcurrency: 'MODEL_CELL_CONCURRENCY', slotWaitMs: 'MODEL_SLOT_WAIT_MS',
     metadataHost: 'GCE_METADATA_HOST',
   }, problems);
 }

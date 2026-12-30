@@ -39,6 +39,22 @@ import { assemblePrompt, type Prompt } from './prompt.service.ts';
 import { findingsRefusal, outputSchemaRefusal, redactionRefusal, type Refusal } from './screen.service.ts';
 import type { Slots } from './slots.service.ts';
 
+/**
+ * ENG-825: a slot, waiting its turn (with back-off, a little jitter) for up to waitMs where every slot is taken, rather than
+ * refused at once: many systems connected together read their text in the background, and a burst waits rather than fails.
+ * The bound is still the refusal once the wait is spent.
+ */
+async function waitForSlot(slots: Slots, organisationId: string, callId: string, leaseMs: number, waitMs: number): ReturnType<Slots['acquire']> {
+  const until = Date.now() + waitMs;
+  let pause = 200;
+  for (;;) {
+    const slot = await slots.acquire(organisationId, callId, leaseMs);
+    if ('release' in slot || Date.now() + pause > until) return slot;
+    await new Promise<void>((resolve) => setTimeout(resolve, pause + Math.floor(Math.random() * (pause / 2))));
+    pause = Math.min(pause * 2, 2_000);
+  }
+}
+
 export type CallResult = z.input<typeof modelCallResult>;
 
 export interface ModelGatewayDeps {
@@ -127,7 +143,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
   const send = async (base: Base, provider: ModelProvider, prompt: Prompt, maxOutputTokens: number, ctx: HandlerContext,
     check: z.ZodType, document?: { mediaType: DocumentMediaType; data: Buffer }, effort?: 'low' | 'medium' | 'high'): Promise<CallResult> => {
     const log = ctx.logger;
-    const slot = await deps.slots.acquire(base.request.organisationId!, base.callId, provider.route.timeoutMs + LEASE_MARGIN_MS);
+    const slot = await waitForSlot(deps.slots, base.request.organisationId!, base.callId, provider.route.timeoutMs + LEASE_MARGIN_MS, deps.config.slotWaitMs ?? 0);
     if (!('release' in slot)) {
       return refused(base, {
         category: 'concurrency_bound',
@@ -220,7 +236,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
     const refusal = (records ? undefined : redactionRefusal({ texts: input.texts }))
       ?? (bytes > config.maxRequestBytes ? { category: 'length_bound' as const, error: refuse.bound('model_request_bytes', config.maxRequestBytes, { bytes }) } : undefined);
     if (refusal !== undefined) return refused(base, refusal, log);
-    const slot = await deps.slots.acquire(base.request.organisationId!, base.callId, provider.route.timeoutMs + LEASE_MARGIN_MS);
+    const slot = await waitForSlot(deps.slots, base.request.organisationId!, base.callId, provider.route.timeoutMs + LEASE_MARGIN_MS, deps.config.slotWaitMs ?? 0);
     if (!('release' in slot)) {
       return refused(base, {
         category: 'concurrency_bound',
@@ -284,7 +300,7 @@ export function createModelGateway(deps: ModelGatewayDeps): ModelGateway {
       : undefined)
       ?? await carveOutRefusal(deps.databases, ctx.request.organisationId!, input.siloId, input.fileId, 'transcription');
     if (refusal !== undefined) return refused(base, refusal, log);
-    const slot = await deps.slots.acquire(base.request.organisationId!, base.callId, route.timeoutMs + LEASE_MARGIN_MS);
+    const slot = await waitForSlot(deps.slots, base.request.organisationId!, base.callId, route.timeoutMs + LEASE_MARGIN_MS, deps.config.slotWaitMs ?? 0);
     if (!('release' in slot)) {
       return refused(base, {
         category: 'concurrency_bound',

@@ -128,19 +128,31 @@ function textReader(deps: WorkspaceDeps, ctx: Context, connectionIds: readonly s
     const one = async (batch: { ref: string; hash: string }[]) => {
       if (failure !== undefined) return;
       try {
-        const out = await deps.services.call(extractRecords, {
+        // ENG-825: a busy model (every slot taken past the gateway's wait, or the provider at capacity) is asked again,
+        // after a pause, before the read is said to have failed.
+        const ask = () => deps.services.call(extractRecords, {
           body: {
             connectionIds: [...connectionIds], fields: step.fields.map((f) => ({ name: f.as, type: f.type, find: f.find })),
             records: batch.map((b) => ({ ref: b.ref, text: unique.get(b.hash)! })),
           },
         }, options);
+        let out: Awaited<ReturnType<typeof ask>> | undefined;
+        for (let attempt = 0; out === undefined; attempt += 1) {
+          try {
+            out = await ask();
+          } catch (error) {
+            if (!busy(error) || attempt >= 2) throw error;
+            await new Promise((resolve) => setTimeout(resolve, 3_000 * (attempt + 1)));
+          }
+        }
         const answered = batch.map((b) => ({ hash: b.hash, values: out.records.find((r) => r.ref === b.ref)?.values ?? {} }));
         for (const a of answered) known.set(a.hash, a.values);
         if (reading.pipelineId !== undefined) await keepReads(deps, ctx, reading.pipelineId, stepKey, out.model, answered);
       } catch (error) {
         failure ??= new Error(isAppError(error) && error.code === 'model.ai_text_off'
           ? 'Silo\'s AI is not to read the text of a system this pipeline reads: its super admin switched it off, so nothing more was sent'
-          : `Silo's AI could not read the rows: ${isAppError(error) ? error.message : 'it could not be reached'}`);
+          : busy(error) ? 'Silo\'s AI was busy with other work and could not read the rows just now: they are read again when it runs next'
+            : `Silo's AI could not read the rows: ${isAppError(error) ? error.message : 'it could not be reached'}`);
       }
     };
     for (let i = 0; i < batches.length && failure === undefined; i += EXTRACT_CONCURRENCY) {
@@ -170,6 +182,11 @@ async function keepReads(deps: WorkspaceDeps, ctx: Context, pipelineId: string, 
 }
 
 /** The solver when a step optimises, the sandbox for code steps (D323), and Silo's AI for AI steps (D383). */
+
+/** ENG-825: the model was busy (every slot taken, or the provider at capacity): worth asking again after a pause. */
+const busy = (error: unknown): boolean => isAppError(error) && (error.category === 'capacity' || error.code === 'model.provider_capacity'
+  || (error.code ?? '').startsWith('bound.model_') && (error.code ?? '').endsWith('_concurrency'));
+
 export async function stepTools(deps: WorkspaceDeps, ctx: Context, doc: PipelineDocument, reading: Reading = {}): Promise<StepTools> {
   const reads = doc.steps.some((s) => s.op === 'extract');
   return {
