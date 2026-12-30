@@ -117,9 +117,10 @@ function decidingAggregate<T extends { schema: Record<string, unknown> }>(spec: 
           ['kind', { type: 'string', enum: kind }], ...keep.filter((k) => properties[k] !== undefined).map((k) => [k, properties[k]]),
         ]),
       });
+      // ENG-828: a second input on the record a link reaches names that record's node (b_node, from_node, to_node).
       return { anyOf: [
-        shape(['days_between'], ['from', 'to'], ['from', 'to']), shape(['days_since'], ['from'], ['from']), shape(['days_until'], ['to'], ['to']),
-        shape(['arithmetic', 'compare'], ['a', 'op', 'b', 'number'], ['a', 'op']),
+        shape(['days_between'], ['from', 'to', 'from_node', 'to_node'], ['from', 'to']), shape(['days_since'], ['from'], ['from']), shape(['days_until'], ['to'], ['to']),
+        shape(['arithmetic', 'compare'], ['a', 'op', 'b', 'number', 'b_node'], ['a', 'op']),
       ] };
     }
     return n;

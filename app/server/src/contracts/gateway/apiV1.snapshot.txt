@@ -3985,8 +3985,10 @@ op POST /api/v1/admin/members/{membershipId}/model-reads readMemberModel 200 que
         recipe union!
           |kind=days_between object!
             from string:uuid!
+            fromVia string:uuid
             kind const:%22days_between%22!
             to string:uuid!
+            toVia string:uuid
           |kind=days_since object!
             from string:uuid!
             kind const:%22days_since%22!
@@ -3996,12 +3998,14 @@ op POST /api/v1/admin/members/{membershipId}/model-reads readMemberModel 200 que
           |kind=arithmetic object!
             a string:uuid!
             b string:uuid
+            bVia string:uuid
             kind const:%22arithmetic%22!
             number number
             op string! enum=add|divide|multiply|percent|subtract
           |kind=compare object!
             a string:uuid!
             b string:uuid
+            bVia string:uuid
             kind const:%22compare%22!
             number number
             op string! enum=eq|gt|gte|lt|lte|ne
@@ -24614,8 +24618,10 @@ op POST /api/v1/metrics/measurements measureOntologyMetrics 200 query:read
             recipe union!
               |kind=days_between object!
                 from string:uuid!
+                fromVia string:uuid
                 kind const:%22days_between%22!
                 to string:uuid!
+                toVia string:uuid
               |kind=days_since object!
                 from string:uuid!
                 kind const:%22days_since%22!
@@ -24625,12 +24631,14 @@ op POST /api/v1/metrics/measurements measureOntologyMetrics 200 query:read
               |kind=arithmetic object!
                 a string:uuid!
                 b string:uuid
+                bVia string:uuid
                 kind const:%22arithmetic%22!
                 number number
                 op string! enum=add|divide|multiply|percent|subtract
               |kind=compare object!
                 a string:uuid!
                 b string:uuid
+                bVia string:uuid
                 kind const:%22compare%22!
                 number number
                 op string! enum=eq|gt|gte|lt|lte|ne
@@ -25979,8 +25987,10 @@ op GET /api/v1/my-model readMyModel 200 query:read
         recipe union!
           |kind=days_between object!
             from string:uuid!
+            fromVia string:uuid
             kind const:%22days_between%22!
             to string:uuid!
+            toVia string:uuid
           |kind=days_since object!
             from string:uuid!
             kind const:%22days_since%22!
@@ -25990,12 +26000,14 @@ op GET /api/v1/my-model readMyModel 200 query:read
           |kind=arithmetic object!
             a string:uuid!
             b string:uuid
+            bVia string:uuid
             kind const:%22arithmetic%22!
             number number
             op string! enum=add|divide|multiply|percent|subtract
           |kind=compare object!
             a string:uuid!
             b string:uuid
+            bVia string:uuid
             kind const:%22compare%22!
             number number
             op string! enum=eq|gt|gte|lt|lte|ne
@@ -26079,8 +26091,10 @@ op PUT /api/v1/my-model/calculations saveMyCalculation 200 query:write
     recipe union!
       |kind=days_between object!
         from string:uuid!
+        fromVia string:uuid
         kind const:%22days_between%22!
         to string:uuid!
+        toVia string:uuid
       |kind=days_since object!
         from string:uuid!
         kind const:%22days_since%22!
@@ -26090,12 +26104,14 @@ op PUT /api/v1/my-model/calculations saveMyCalculation 200 query:write
       |kind=arithmetic object!
         a string:uuid!
         b string:uuid
+        bVia string:uuid
         kind const:%22arithmetic%22!
         number number
         op string! enum=add|divide|multiply|percent|subtract
       |kind=compare object!
         a string:uuid!
         b string:uuid
+        bVia string:uuid
         kind const:%22compare%22!
         number number
         op string! enum=eq|gt|gte|lt|lte|ne
@@ -26111,8 +26127,10 @@ op PUT /api/v1/my-model/calculations saveMyCalculation 200 query:write
     recipe union!
       |kind=days_between object!
         from string:uuid!
+        fromVia string:uuid
         kind const:%22days_between%22!
         to string:uuid!
+        toVia string:uuid
       |kind=days_since object!
         from string:uuid!
         kind const:%22days_since%22!
@@ -26122,12 +26140,14 @@ op PUT /api/v1/my-model/calculations saveMyCalculation 200 query:write
       |kind=arithmetic object!
         a string:uuid!
         b string:uuid
+        bVia string:uuid
         kind const:%22arithmetic%22!
         number number
         op string! enum=add|divide|multiply|percent|subtract
       |kind=compare object!
         a string:uuid!
         b string:uuid
+        bVia string:uuid
         kind const:%22compare%22!
         number number
         op string! enum=eq|gt|gte|lt|lte|ne
@@ -38485,8 +38505,10 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
           recipe union!
             |kind=days_between object!
               from string:uuid!
+              fromVia string:uuid
               kind const:%22days_between%22!
               to string:uuid!
+              toVia string:uuid
             |kind=days_since object!
               from string:uuid!
               kind const:%22days_since%22!
@@ -38496,12 +38518,14 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
             |kind=arithmetic object!
               a string:uuid!
               b string:uuid
+              bVia string:uuid
               kind const:%22arithmetic%22!
               number number
               op string! enum=add|divide|multiply|percent|subtract
             |kind=compare object!
               a string:uuid!
               b string:uuid
+              bVia string:uuid
               kind const:%22compare%22!
               number number
               op string! enum=eq|gt|gte|lt|lte|ne
@@ -39366,8 +39390,10 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
           recipe union!
             |kind=days_between object!
               from string:uuid!
+              fromVia string:uuid
               kind const:%22days_between%22!
               to string:uuid!
+              toVia string:uuid
             |kind=days_since object!
               from string:uuid!
               kind const:%22days_since%22!
@@ -39377,12 +39403,14 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
             |kind=arithmetic object!
               a string:uuid!
               b string:uuid
+              bVia string:uuid
               kind const:%22arithmetic%22!
               number number
               op string! enum=add|divide|multiply|percent|subtract
             |kind=compare object!
               a string:uuid!
               b string:uuid
+              bVia string:uuid
               kind const:%22compare%22!
               number number
               op string! enum=eq|gt|gte|lt|lte|ne
@@ -40184,8 +40212,10 @@ op POST /api/v1/questions compileQuestion 200 query:read
             recipe union!
               |kind=days_between object!
                 from string:uuid!
+                fromVia string:uuid
                 kind const:%22days_between%22!
                 to string:uuid!
+                toVia string:uuid
               |kind=days_since object!
                 from string:uuid!
                 kind const:%22days_since%22!
@@ -40195,12 +40225,14 @@ op POST /api/v1/questions compileQuestion 200 query:read
               |kind=arithmetic object!
                 a string:uuid!
                 b string:uuid
+                bVia string:uuid
                 kind const:%22arithmetic%22!
                 number number
                 op string! enum=add|divide|multiply|percent|subtract
               |kind=compare object!
                 a string:uuid!
                 b string:uuid
+                bVia string:uuid
                 kind const:%22compare%22!
                 number number
                 op string! enum=eq|gt|gte|lt|lte|ne
@@ -40764,8 +40796,10 @@ op POST /api/v1/questions compileQuestion 200 query:read
             recipe union!
               |kind=days_between object!
                 from string:uuid!
+                fromVia string:uuid
                 kind const:%22days_between%22!
                 to string:uuid!
+                toVia string:uuid
               |kind=days_since object!
                 from string:uuid!
                 kind const:%22days_since%22!
@@ -40775,12 +40809,14 @@ op POST /api/v1/questions compileQuestion 200 query:read
               |kind=arithmetic object!
                 a string:uuid!
                 b string:uuid
+                bVia string:uuid
                 kind const:%22arithmetic%22!
                 number number
                 op string! enum=add|divide|multiply|percent|subtract
               |kind=compare object!
                 a string:uuid!
                 b string:uuid
+                bVia string:uuid
                 kind const:%22compare%22!
                 number number
                 op string! enum=eq|gt|gte|lt|lte|ne

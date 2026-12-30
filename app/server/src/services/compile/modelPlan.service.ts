@@ -32,7 +32,7 @@ import {
   type CalculationRecipe, type Clarification, type PlanCalculation, type PlanExtract, type PlanFilter, type PlanParameters, type PlanPeriod, type QueryPlan,
   type QueryPlanInput, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
-import { calculationAccess } from '../planner/calculation.service.ts';
+import { calculationAccess, linkedFrom } from '../planner/calculation.service.ts';
 import type { LinkAccess, PropertyAccess, ReaderAccess, TypeAccess } from '../planner/access.service.ts';
 import { uuidv5 } from '../../utils/siloObjectId.util.ts';
 import { computeCheck, UNITS, type Computation } from '../../contracts/workspace/compute.contract.ts';
@@ -138,6 +138,13 @@ export const modelPlanSchema = z.object({
     op: z.enum([...ARITHMETIC_OPS, ...COMPARE_OPS]).optional(),
     b: z.string().max(200).optional(),
     number: z.number().finite().optional(),
+    /**
+     * ENG-828: where b (or a days_between's from or to) is a property of the one record a link reaches from this node's
+     * (a job's product, an invoice's purchase order): that record's node, hopped to directly from this one.
+     */
+    b_node: z.int().min(0).max(7).optional(),
+    from_node: z.int().min(0).max(7).optional(),
+    to_node: z.int().min(0).max(7).optional(),
   })).max(5).optional(),
 });
 
@@ -303,6 +310,9 @@ export const INSTRUCTIONS = [
   'days_between from one date to another (days late: from the date it was due or required to the date it arrived or was done; positive when later), days_since a date (days overdue: since the due date; days idle: since the last activity), days_until a date (days left),',
   'arithmetic (add, subtract, multiply, divide or percent) of a with b, another property, or with a number (an amount over budget: subtract the budget from the actual), and compare (gt, gte, lt, lte, eq, ne) of a with b or a number, which is yes or no.',
   'Late is days late gt 0; overdue is not done (its completion date is_null, or its status not a closed one) and days since the due date gt 0; "no activity for 60 days" is days since the last activity gt 60. Never compute dates or differences yourself.',
+  // ENG-828: "jobs built to an older drawing revision than their product's current one" and "invoices for more than their purchase order" could not be planned.
+  'To compare a record\'s property with one of the record a link reaches from it (a job\'s drawing revision with its product\'s current revision, an invoice\'s amount with its purchase order\'s value), hop from its node to that record\'s node and add the comparison (or arithmetic, or days_between) on the record\'s node with b the linked record\'s property and b_node its node (from_node or to_node for a days_between\'s from or to). Only for a link reaching one record from each.',
+  'A calculation may be worked out from another calculation of the same plan, by its name (days until the notice date: the days until the end date, minus the notice period in days).',
   // ENG-776: "orders raised without a contract even though we have a contract with that supplier" counted every order without one.
   'To keep only records that have at least one linked record ("suppliers with a contract", "orders whose supplier has a contract"), hop to that link\'s node and set required on it. Every condition in the question must narrow the plan: none is left out.',
   // ENG-783: "customers never invoiced" listed every customer.
@@ -485,6 +495,28 @@ function propertyByName(type: TypeAccess, name: string): PropertyAccess | undefi
 }
 
 /**
+ * ENG-828: a plan's calculations in the order they build on each other: one named as another's input first, so each is
+ * worked out before what reads it. Otherwise as the model wrote them; a circle is left as written, for translate to refuse.
+ */
+export function calculationOrder<C extends { name: string; a?: string | undefined; b?: string | undefined; from?: string | undefined; to?: string | undefined }>(calcs: readonly C[]): C[] {
+  const named = new Map(calcs.map((c) => [c.name, c]));
+  const out: C[] = [];
+  const placing = new Set<string>();
+  const place = (c: C) => {
+    if (out.includes(c) || placing.has(c.name)) return;
+    placing.add(c.name);
+    for (const input of [c.a, c.b, c.from, c.to]) {
+      const before = input === undefined || input === c.name ? undefined : named.get(input);
+      if (before !== undefined) place(before);
+    }
+    placing.delete(c.name);
+    out.push(c);
+  };
+  for (const c of calcs) place(c);
+  return out;
+}
+
+/**
  * ENG-783: the node a calculation is worked out on. The model's node when that node's type holds every property it is
  * worked out from; otherwise (or when it named none) the node the plan uses its name on whose type holds them, else the
  * only node whose type holds them ("days late" from a purchase order's dates, used in its filter, with the supplier as
@@ -492,16 +524,24 @@ function propertyByName(type: TypeAccess, name: string): PropertyAccess | undefi
  * properties are refused there as before.
  */
 type ModelPlanShape = z.infer<typeof modelPlanSchema>;
-export function calculationNode(m: ModelPlanShape, c: NonNullable<ModelPlanShape['calculate']>[number], nodes: readonly TypeAccess[]): number {
+export function calculationNode(m: ModelPlanShape, c: NonNullable<ModelPlanShape['calculate']>[number], nodes: readonly TypeAccess[], depth = 0): number {
   // What it is worked out from, read as translate reads it (an arithmetic's or comparison's b may come under to or from).
   const first = c.a ?? (c.b !== undefined ? c.from : undefined);
   const other = c.b ?? (c.to !== undefined && c.to !== c.a ? c.to : c.from !== undefined && c.from !== c.a ? c.from : undefined);
-  const named = c.kind === 'days_between' ? [c.from, c.to] : c.kind === 'days_since' ? [c.from] : c.kind === 'days_until' ? [c.to]
-    : [first, other];
-  const inputs = named.filter((x): x is string => x !== undefined && x !== c.name);
+  // ENG-828: an input read on another node (b_node, from_node, to_node) is not this node's.
+  const named = c.kind === 'days_between' ? [c.from_node === undefined ? c.from : undefined, c.to_node === undefined ? c.to : undefined]
+    : c.kind === 'days_since' ? [c.from] : c.kind === 'days_until' ? [c.to]
+      : [first, c.b_node === undefined ? other : undefined];
+  // ENG-828: another calculation of the plan named as an input is found wherever it is worked out.
+  const calculated = new Set((m.calculate ?? []).map((x) => x.name));
+  const inputs = named.filter((x): x is string => x !== undefined && x !== c.name && !calculated.has(x));
   const fits = (j: number) => nodes[j] !== undefined && inputs.every((name) => propertyByName(nodes[j]!, name) !== undefined);
   if (c.node !== undefined && (inputs.length === 0 || fits(c.node))) return c.node;
-  if (inputs.length === 0) return 0;
+  if (inputs.length === 0) {
+    // Built only on other calculations of the plan (and numbers): where the first of them is worked out.
+    const on = named.map((x) => (m.calculate ?? []).find((y) => y.name === x && y.name !== c.name)).find((y) => y !== undefined);
+    return on === undefined || depth > 4 ? 0 : calculationNode(m, on, nodes, depth + 1);
+  }
   // A model that names the type under to or from beside a and b ("to": "po_lines"): that type's node, where it fits.
   if (c.a !== undefined && c.b !== undefined) {
     const hinted = m.nodes.map((n, j) => (n.objectType === c.to || n.objectType === c.from ? j : -1)).filter((j) => j >= 0 && fits(j));
@@ -740,7 +780,8 @@ export function leftOut(question: string, plan: QueryPlan, parameters: PlanParam
     || (plan.calculate ?? []).some((c) => c.recipe.kind === 'compare' && (c.recipe.op === 'ne'));
   const negation = negated && !negates;
   // A value worked out and then not used (counted everything, filtered on nothing) is a condition left out.
-  const uses = JSON.stringify({ filters: plan.nodes.map((n) => n.filters), aggregate: plan.aggregate ?? null, sort: plan.sort, select: plan.select });
+  // ENG-828: a calculation another one builds on is used.
+  const uses = JSON.stringify({ filters: plan.nodes.map((n) => n.filters), aggregate: plan.aggregate ?? null, sort: plan.sort, select: plan.select, built: (plan.calculate ?? []).map((c) => c.recipe) });
   const unused = (plan.calculate ?? []).filter((c) => !uses.includes(c.id)).map((c) => c.displayName);
   // A share, rate or percentage asked for is a share in the answer, never a count.
   // A number with a percent ("more than 70%") is a value to compare with, which the numbers check covers; a share asked for
@@ -764,7 +805,7 @@ export function leftOut(question: string, plan: QueryPlan, parameters: PlanParam
  * the one node of its type. Only when every value left unused is a comparison with one such node; otherwise none.
  */
 export function appliedComparisons(plan: QueryPlan, parameters: PlanParameters): { plan: QueryPlan; parameters: PlanParameters } | undefined {
-  const uses = JSON.stringify({ filters: plan.nodes.map((n) => n.filters), aggregate: plan.aggregate ?? null, sort: plan.sort, select: plan.select });
+  const uses = JSON.stringify({ filters: plan.nodes.map((n) => n.filters), aggregate: plan.aggregate ?? null, sort: plan.sort, select: plan.select, built: (plan.calculate ?? []).map((c) => c.recipe) });
   const unused = (plan.calculate ?? []).filter((c) => !uses.includes(c.id));
   if (unused.length === 0) return undefined;
   const nodes = plan.nodes.map((n) => ({ ...n, filters: [...n.filters] }));
@@ -882,11 +923,31 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
   // ENG-776: values worked out from each object's own properties for this question (days late, overdue, a difference),
   // checked as the planner checks a person's own calculation, then named in the plan like the type's own properties.
   const calculate: PlanCalculation[] = [];
-  for (const c of m.calculate ?? []) {
+  const readers = access;
+  for (const c of calculationOrder(m.calculate ?? [])) {
     if (iface !== undefined) return { refusal: refuse('compile.interface_plan', 'a value is worked out on one type, not across an interface', { element: { kind: 'interface', id: iface.type.id } }) };
     const at = calculationNode(m, c, nodes);
     const t = nodes[at];
     if (t === undefined) return { refusal: refuse('compile.plan_invalid', 'a calculation names a node the plan does not have', { element: { kind: 'plan' } }) };
+    // ENG-828: an input on the record a link reaches from this node's: that node's property, read through the link between them.
+    const linkTo = (other: number | undefined): string | undefined | Refusal => {
+      if (other === undefined || other === at) return undefined;
+      const hop = (m.hops ?? []).find((h) => (h.from === at && h.to === other) || (h.from === other && h.to === at));
+      const there = nodes[other];
+      const link = hop === undefined || there === undefined ? undefined
+        : [...readers.links.values()].find((l) => l.link.apiName === hop.link && l.link.fromTypeId !== l.link.toTypeId
+          && ((l.link.fromTypeId === t.type.id && l.link.toTypeId === there.type.id) || (l.link.toTypeId === t.type.id && l.link.fromTypeId === there.type.id)));
+      return link?.link.id ?? refuse('compile.calculation_incomplete', `${c.label} reads node ${other}, which is not hopped to directly from node ${at} along a link between them`, { element: { kind: 'plan' } });
+    };
+    const viaOf = { b: linkTo(c.b_node), from: c.kind === 'days_between' ? linkTo(c.from_node) : undefined, to: c.kind === 'days_between' ? linkTo(c.to_node) : undefined };
+    for (const v of Object.values(viaOf)) if (typeof v === 'object') return { refusal: v };
+    const nodeOf = (key: 'b' | 'from' | 'to') => (typeof viaOf[key] === 'string' ? nodes[key === 'b' ? c.b_node! : key === 'from' ? c.from_node! : c.to_node!]! : t);
+    const idOn = (key: 'b' | 'from' | 'to', name: string | undefined): string | Refusal => {
+      if (typeof viaOf[key] !== 'string' || name === undefined) return id(name);
+      const there = nodeOf(key);
+      return propertyByName(there, name)?.property.identityId
+        ?? refuse('compile.property_unknown', `${there.type.displayName} has no property called ${name.slice(0, 100)}`, { element: { kind: 'property', name: name.slice(0, 200) } });
+    };
     const id = (name: string | undefined): string | Refusal => {
       if (name === undefined) {
         // ENG-783: said in the terms of its own output, so the model writes it again whole.
@@ -902,13 +963,19 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     const second = (): { b: string } | { number: number } | Refusal => {
       // ENG-783: the second property as the model sometimes names it (under to or from), for a comparison or a sum.
       const other = c.b ?? (c.to !== undefined && c.to !== c.a ? c.to : c.from !== undefined && c.from !== c.a ? c.from : undefined);
-      if (other !== undefined) { const b = id(other); return typeof b === 'string' ? { b } : b; }
+      if (other !== undefined) {
+        const b = idOn('b', other);
+        return typeof b === 'string' ? { b, ...(typeof viaOf.b === 'string' ? { bVia: viaOf.b } : {}) } : b;
+      }
       if (c.number !== undefined) return { number: c.number };
       return refuse('compile.calculation_incomplete', `${c.label} needs another property or a number`, { element: { kind: 'plan' } });
     };
     if (c.kind === 'days_between') {
-      const from = id(c.from); const to = id(c.to);
-      recipe = typeof from !== 'string' ? from : typeof to !== 'string' ? to : { kind: 'days_between', from, to };
+      const from = idOn('from', c.from); const to = idOn('to', c.to);
+      recipe = typeof from !== 'string' ? from : typeof to !== 'string' ? to : {
+        kind: 'days_between', from, to,
+        ...(typeof viaOf.from === 'string' ? { fromVia: viaOf.from } : {}), ...(typeof viaOf.to === 'string' ? { toVia: viaOf.to } : {}),
+      };
     } else if (c.kind === 'days_since') {
       const from = id(c.from);
       recipe = typeof from !== 'string' ? from : { kind: 'days_since', from };
@@ -927,12 +994,12 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       id: uuidv5(t.type.id, `calculate:${c.name}:${JSON.stringify(recipe)}`), objectTypeId: t.type.id, apiName: c.name, displayName: c.label.trim(), recipe,
       origin: 'question',
     };
-    const access = calculationAccess(t, planned);
-    if ('code' in access) return { refusal: access };
+    const laid = calculationAccess(t, planned, undefined, linkedFrom(readers, t.type.id));
+    if ('code' in laid) return { refusal: laid };
     calculate.push(planned);
     // Named on every node of its type, first, so the plan's own use of the name means the value worked out.
     for (const [j, n] of nodes.entries()) {
-      if (n.type.id === t.type.id) nodes[j] = { ...n, properties: new Map([[planned.id, { ...access, property: { ...access.property, apiName: c.name } }], ...n.properties]) };
+      if (n.type.id === t.type.id) nodes[j] = { ...n, properties: new Map([[planned.id, { ...laid, property: { ...laid.property, apiName: c.name } }], ...n.properties]) };
     }
   }
   const prop = (node: number, name: string): PropertyAccess | Refusal => {

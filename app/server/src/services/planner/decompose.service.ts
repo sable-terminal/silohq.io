@@ -53,7 +53,7 @@ import {
 } from './access.service.ts';
 import { callOptions, type PlanCall, type PlannerDeps } from './deps.service.ts';
 import { manifestOf } from './manifests.service.ts';
-import { setsOf, withCalculations } from './calculation.service.ts';
+import { linkedFrom, setsOf, withCalculations } from './calculation.service.ts';
 import { resolvePeriod, startOfDay, type Calendar, endOfDate } from './period.service.ts';
 import { isSpatialOp, spatialOperand } from '../../utils/spatialFilter.util.ts';
 import type { KeyTransform } from '../../utils/keyFormat.util.ts';
@@ -705,7 +705,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     // Their sets, read now under this reader's access (stage 3).
     const sets = await setsOf(deps, call, plan.calculate);
     for (const [i, t] of nodeTypes.entries()) {
-      const laid = withCalculations(t, plan.calculate, sets);
+      const laid = withCalculations(t, plan.calculate, sets, linkedFrom(access, t.type.id));
       if (isRefusal(laid)) return laid;
       nodeTypes[i] = laid;
     }

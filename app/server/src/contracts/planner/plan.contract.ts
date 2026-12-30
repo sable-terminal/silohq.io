@@ -288,26 +288,39 @@ export const COMPARE_OPS = ['gt', 'gte', 'lt', 'lte', 'eq', 'ne'] as const;
 const calculationNumber = z.number().finite().min(-1e12).max(1e12).refine((n) => Math.abs(n - Number(n.toFixed(6))) < 1e-9, 'at most six decimal places');
 const oneSecond = (r: { b?: string | undefined; number?: number | undefined }) => (r.b === undefined) !== (r.number === undefined);
 const SECOND = 'the second part is another property or a number, not both';
+/**
+ * ENG-828: an input read through a link, by the link type's id: a property of the one record that link reaches from the
+ * object (a job's product, an invoice's purchase order), compared or worked out with the object's own. An object reaching
+ * none, or several, has no value.
+ */
+const via = z.uuid().optional();
+const viaNeedsB = (r: { b?: string | undefined; bVia?: string | undefined }) => r.bVia === undefined || r.b !== undefined;
+const VIA_B = 'only a second property is read through a link';
 export const calculationRecipe = z.union([
-  z.strictObject({ kind: z.literal('days_between'), from: z.uuid(), to: z.uuid() }),
+  z.strictObject({ kind: z.literal('days_between'), from: z.uuid(), to: z.uuid(), fromVia: via, toVia: via }),
   z.strictObject({ kind: z.literal('days_since'), from: z.uuid() }),
   z.strictObject({ kind: z.literal('days_until'), to: z.uuid() }),
-  z.strictObject({ kind: z.literal('arithmetic'), op: z.enum(ARITHMETIC_OPS), a: z.uuid(), b: z.uuid().optional(), number: calculationNumber.optional() }).refine(oneSecond, SECOND),
-  z.strictObject({ kind: z.literal('compare'), op: z.enum(COMPARE_OPS), a: z.uuid(), b: z.uuid().optional(), number: calculationNumber.optional() }).refine(oneSecond, SECOND),
+  z.strictObject({ kind: z.literal('arithmetic'), op: z.enum(ARITHMETIC_OPS), a: z.uuid(), b: z.uuid().optional(), bVia: via, number: calculationNumber.optional() })
+    .refine(oneSecond, SECOND).refine(viaNeedsB, VIA_B),
+  z.strictObject({ kind: z.literal('compare'), op: z.enum(COMPARE_OPS), a: z.uuid(), b: z.uuid().optional(), bVia: via, number: calculationNumber.optional() })
+    .refine(oneSecond, SECOND).refine(viaNeedsB, VIA_B),
   z.strictObject({ kind: z.literal('in_set'), objectSetId: z.uuid() }),
 ]);
 export type CalculationRecipe = z.infer<typeof calculationRecipe>;
 
-/** The properties a recipe reads, by identity id (a set's are its condition's, read with the set when the plan runs). */
-export const recipeInputs = (r: CalculationRecipe): string[] => {
+/** Each input a recipe reads, by identity id, with the link it is read through (ENG-828) where it is not the object's own. */
+export const recipeReads = (r: CalculationRecipe): { property: string; via?: string | undefined }[] => {
   switch (r.kind) {
     case 'in_set': return [];
-    case 'days_between': return [...new Set([r.from, r.to])];
-    case 'days_since': return [r.from];
-    case 'days_until': return [r.to];
-    default: return [...new Set([r.a, ...(r.b === undefined ? [] : [r.b])])];
+    case 'days_between': return [{ property: r.from, via: r.fromVia }, { property: r.to, via: r.toVia }];
+    case 'days_since': return [{ property: r.from }];
+    case 'days_until': return [{ property: r.to }];
+    default: return [{ property: r.a }, ...(r.b === undefined ? [] : [{ property: r.b, via: r.bVia }])];
   }
 };
+
+/** The object's own properties a recipe reads, by identity id (a set's are its condition's, read with the set when the plan runs). */
+export const recipeInputs = (r: CalculationRecipe): string[] => [...new Set(recipeReads(r).filter((x) => x.via === undefined).map((x) => x.property))];
 
 /**
  * A person's own calculated property, carried in the plan that uses it (stage 2), so the plan means what it meant

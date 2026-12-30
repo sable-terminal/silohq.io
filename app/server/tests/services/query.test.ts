@@ -1080,6 +1080,54 @@ describe('a question through the model (spec 26.2 to 26.5, 26.9, 26.10)', () => 
     assert.ok(calculations.includes('"origin":"question"'), 'the calculation is marked as the question\'s own');
   });
 
+  test('ENG-828: a calculation reads a value of the record a link reaches, and another builds on it', async () => {
+    // Each invoice's total divided by its supplier's rating (the ledger's), then whether that is more than 50: worked out
+    // per invoice once its supplier is read; an invoice whose supplier has no rating has no value, so is not kept.
+    modelReplies.push({
+      outcome: 'plan',
+      plan: {
+        nodes: [{ objectType: 'invoice', filters: [{ property: 'per_rating_over', op: 'eq', value: true }] }, { objectType: 'supplier' }],
+        hops: [{ from: 0, to: 1, link: 'supplier_invoices' }],
+        calculate: [
+          { name: 'per_rating_over', label: 'More than 50 per rating point', node: 0, kind: 'compare', a: 'per_rating', op: 'gt', number: 50 },
+          { name: 'per_rating', label: 'Total per rating point', node: 0, kind: 'arithmetic', a: 'total', op: 'divide', b: 'rating', b_node: 1 },
+        ],
+        select: [{ node: 0, property: 'invoice_id' }, { node: 0, property: 'per_rating' }],
+      },
+    });
+    const out = await gateway.call(compileQuestion, { body: { question: 'Which invoices come to more than 50 for each point of their supplier\'s rating?' } }, keyed(root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 800));
+    if (out.outcome !== 'answer') return;
+    const rating: Record<string, number> = { s1: 5, s2: 3, s4: 4 };
+    const expected = INVOICES.filter((i) => rating[i.supplier_id] !== undefined && i.total / rating[i.supplier_id]! > 50).map((i) => i.id).sort();
+    assert.deepEqual(expected, ['i3'], 'the fixture: 300 / 3');
+    assert.deepEqual(out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort(), expected);
+    assert.equal(Number(out.result.page.objects[0]!.values['per_rating']), 100);
+    const plan = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query('select manifest from ontology.compiled_manifests where id = $1', [out.planId])).rows[0]);
+    const calculate = (plan?.manifest as { calculate: { apiName: string; recipe: Record<string, unknown> }[] }).calculate;
+    assert.deepEqual(calculate.map((c) => c.apiName), ['per_rating', 'per_rating_over'], 'in the order they build on each other');
+    assert.equal(calculate[0]!.recipe['bVia'], link('supplier_invoices').id, 'the rating is read through the link');
+  });
+
+  test('ENG-828: a value read through a link reaching several records, or none, has none, never worked out from one of them', async () => {
+    // From a supplier, its invoices are many: "its invoice's total" is no one value.
+    modelReplies.push({
+      outcome: 'plan',
+      plan: {
+        nodes: [{ objectType: 'supplier' }, { objectType: 'invoice' }],
+        hops: [{ from: 0, to: 1, link: 'supplier_invoices' }],
+        calculate: [{ name: 'over_invoice', label: 'Rating over its invoice total', node: 0, kind: 'compare', a: 'rating', op: 'gt', b: 'total', b_node: 1 }],
+        select: [{ node: 0, property: 'name' }, { node: 0, property: 'over_invoice' }],
+      },
+    });
+    const out = await gateway.call(compileQuestion, { body: { question: 'Is each supplier\'s rating more than its invoice\'s total?' } }, keyed(root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 800));
+    if (out.outcome !== 'answer') return;
+    const by = (name: string) => out.result.page.objects.find((o) => o.values['name'] === name)!.values['over_invoice'];
+    assert.equal(by('Acme Ltd'), null, 'two invoices: no one total to compare with');
+    assert.equal(by('Delta'), false, 'one invoice (200) and a rating (4): compared');
+  });
+
   test('the model is never told what the reader cannot see', async () => {
     modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
     const out = await gateway.call(compileQuestion, { body: { question: 'What does each invoice amount to?' } }, keyed(viewer));

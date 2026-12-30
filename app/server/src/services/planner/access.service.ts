@@ -52,6 +52,11 @@ export interface PropertyAccess {
     nulls?: boolean | undefined;
     /** An explicit set's members, by Silo object id: in the set or not, with no expression. */
     members?: ReadonlySet<string> | undefined;
+    /**
+     * ENG-828: a calculation of the plan (a person's own, or worked out for the question), written by the planner from its
+     * recipe: a later calculation of the same plan may build on it, its expression written into the later one's.
+     */
+    calculation?: true | undefined;
   } | undefined;
   /**
    * D381: a value read from the object's text by Silo's AI for one question (its inputs are computed.inputs): what to find.
