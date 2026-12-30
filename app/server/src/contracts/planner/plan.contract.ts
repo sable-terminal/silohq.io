@@ -50,8 +50,13 @@ import { asOfSchema, extraKeyFieldsSchema, keyTransformSchema } from '../ontolog
 
 export const PLAN_SCHEMA_VERSION = '1';
 
-/** At most this many hops in one compiled question (spec 26 open decision): beyond it, refused. */
-export const MAX_HOPS = 4;
+/**
+ * At most this many hops in one compiled question (spec 26 open decision): beyond it, refused. ENG-804: six, as an
+ * operations question goes from a supplier through its orders, the materials they bring, the jobs using them and the
+ * orders those fill to the customers (five links), which four refused; every other bound (keys a hop, rows a read, the
+ * wall time) still holds each one.
+ */
+export const MAX_HOPS = 6;
 /** More hops than this make a compile advanced (spec 26.10, 73). */
 export const ADVANCED_HOPS = 2;
 
