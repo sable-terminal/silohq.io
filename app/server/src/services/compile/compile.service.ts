@@ -1064,7 +1064,11 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const wanted = translated.pipelineRun.name.trim().toLowerCase();
     const pipeline = runnable.find((p) => p.name.trim().toLowerCase() === wanted);
     if (pipeline === undefined) {
-      return refused({ code: 'compile.pipeline_unknown', reason: 'none of your pipelines has that name', remedy: 'name one of your pipelines as Studio lists it' });
+      // ENG-807: a model can read a question as a request to run a pipeline. One naming a pipeline the message never names, in a
+      // message that never speaks of one, was misread: the person is told what helps a question, not to name a pipeline.
+      const meant = (wanted.length >= 3 && input.question.toLowerCase().includes(wanted)) || /\bpipelines?\b/i.test(input.question);
+      return meant ? refused({ code: 'compile.pipeline_unknown', reason: 'none of your pipelines has that name', remedy: 'name one of your pipelines as Studio lists it' })
+        : refused({ code: 'compile.misread', reason: 'Silo could not read that as a question over your data', remedy: 'ask it again naming the records you mean and what you want to know of them' });
     }
     const charged = await chargeFor(uuidv7(), 'standard');
     if (isRefusal(charged)) return refused(charged);

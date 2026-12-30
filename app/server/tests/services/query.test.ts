@@ -1677,6 +1677,10 @@ describe('a change asked for: an intent (spec 42.9)', () => {
     modelReplies.push({ outcome: 'run_pipeline', pipeline: 'Payroll' });
     const unknown = await askWith('Run payroll');
     assert.equal(unknown.outcome === 'refusal' && unknown.refusal.code, 'compile.pipeline_unknown');
+    // ENG-807: a question the model misread as running a pipeline it never names is refused as a misreading.
+    modelReplies.push({ outcome: 'run_pipeline', pipeline: 'Supplier order report' });
+    const misread = await askWith('Which open purchase orders from Halden Castings are late?');
+    assert.equal(misread.outcome === 'refusal' && misread.refusal.code, 'compile.misread');
 
     const agent = (tools: string[], actionTypeIds: string[] = []) => ({ aiAgent: { id: uuidv7(), name: 'Helper', brief: '', objectTypeIds: [], tools, actionTypeIds } });
     modelReplies.push({ outcome: 'run_pipeline', pipeline: 'Purchases' });
