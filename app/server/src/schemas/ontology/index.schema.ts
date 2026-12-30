@@ -43,6 +43,7 @@ export * from './property.schema.ts';
 export * from './propertyIdentity.schema.ts';
 export * from './propertyMapping.schema.ts';
 export * from './proposalApproval.schema.ts';
+export * from './questionPlan.schema.ts';
 export * from './relationshipChain.schema.ts';
 export * from './relationshipEvidence.schema.ts';
 export * from './relationshipLesson.schema.ts';

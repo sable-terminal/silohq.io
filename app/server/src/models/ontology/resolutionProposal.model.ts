@@ -3,13 +3,19 @@
 
 import type { JsonValue, TableSpec } from '../table.model.ts';
 
-/** A proposed normalisation rule, pair list or split, confirmed by a person (spec 23.2). */
+/**
+ * A proposed normalisation rule, pair list, split or field authority, confirmed by a person (spec
+ * 23.2, 23.4).
+ */
 export interface ResolutionProposal {
   id: string;
   organisationId: string;
   objectTypeId: string;
   kind: 'normalisation_rule' | 'pair_list' | 'split' | 'field_authority';
-  /** Rule expression or references to match key ids. Key shapes only, never record values. */
+  /**
+   * Rule expression, references to match key ids, or a field authority's counts. Key shapes only,
+   * never record values.
+   */
   proposal: JsonValue;
   affectedCount: number;
   proposedByMembershipId: string | null;

@@ -46,7 +46,7 @@ import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { ExecutorBounds } from '../../config/limits.config.ts';
 import type { Logger } from '../../infra/logger.infra.ts';
 import { organisationRepo, policyVersionRepo } from '../../repos/iam/index.repo.ts';
-import { compiledManifestRepo, planBindingRepo } from '../../repos/ontology/index.repo.ts';
+import { compiledManifestRepo, planBindingRepo, questionPlanRepo } from '../../repos/ontology/index.repo.ts';
 import { connectionRepo } from '../../repos/connect/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { sha256 } from '../../utils/crypto.util.ts';
@@ -689,6 +689,39 @@ export async function openOwnValues(deps: CompileDeps, ctx: HandlerContext, plan
   return { parameters: opened as PlanParameters };
 }
 
+/** ENG-830: a question as its plan memory keys it: case, spacing and closing punctuation do not make another question. */
+export function normalisedQuestion(question: string): string {
+  return question.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').replace(/[\s?!.]+$/, '').trim();
+}
+
+/** ENG-830: the key a question's plan is kept under: its words with the model's version, the asker's access and own model, and the effort. */
+export function questionKey(organisationId: string, question: string, versionId: string, access: ReaderAccess, effort: Effort): Buffer {
+  const own = access.own === undefined ? null : {
+    names: [access.own.names.types, access.own.names.properties, access.own.names.links, access.own.names.metrics].map((m) => [...m.entries()]),
+    metrics: access.own.metrics.map((m) => m.id), calculations: [...access.own.calculations.entries()],
+  };
+  return sha256(JSON.stringify({ organisationId, question: normalisedQuestion(question), versionId, access: access.fingerprint, own, effort }));
+}
+
+/** ENG-830: the plan kept for a question, with its values, where it is still of this version and readable; else nothing. */
+async function recall(deps: CompileDeps, ctx: HandlerContext, key: Buffer, versionId: string)
+  : Promise<{ id: string; planId: string; plan: QueryPlan; parameters: PlanParameters } | undefined> {
+  try {
+    const row = await inTransaction(deps.databases.pool('control'), ctx.request,
+      (db) => questionPlanRepo.findByQuestionKey(db, { organisationId: ctx.request.organisationId!, questionKey: key }), { readOnly: true });
+    if (row === undefined || row.ontologyVersionId !== versionId) return undefined;
+    const manifest = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => compiledManifestRepo.findById(db, row.compiledManifestId), { readOnly: true });
+    const parsed = manifest === undefined ? undefined : queryPlan.safeParse(manifest.manifest);
+    if (parsed === undefined || !parsed.success) return undefined;
+    const parameters = row.planBindingId === null ? {} : await boundParameters(deps, ctx, row.compiledManifestId, row.planBindingId);
+    if ('code' in parameters && 'reason' in parameters) return undefined;
+    return { id: row.id, planId: row.compiledManifestId, plan: parsed.data, parameters: parameters as PlanParameters };
+  } catch (error) {
+    deps.logger.failure('a question\'s kept plan could not be read; it is planned afresh', error, { event: 'compile.plan_memory_unreadable' });
+    return undefined;
+  }
+}
+
 export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, input: QuestionInput): Promise<CompileOutcome> {
   // How hard to work on it, as the person set it: low keeps to the fast model (a correction goes back to it, and nothing is
   // escalated); medium and high send corrections and escalations to the strongest.
@@ -858,6 +891,90 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   if (input.repair !== undefined) {
     if (empty !== undefined) return refused(empty);
     return computed(undefined);
+  }
+
+  // The plan as asked: checked within its bounds, kept, charged, and (where asked) run. A plan kept for the same question
+  // before (ENG-830) is used as it was kept: the same plan, so the same answer.
+  const answerWith = async (plan: QueryPlan, parameters: PlanParameters, how: {
+    replacing: { replaces?: string }; widened: boolean; narrowedTo: Record<string, unknown>; recalled?: { id: string; planId: string };
+  }): Promise<CompileOutcome> => {
+    const compileClass = classOf(plan);
+    if (compileClass === 'advanced' && !await allowed(deps, ctx, 'query.advanced', input.purposeSessionIds)) {
+      return refused({
+        code: 'compile.advanced_not_permitted', reason: `the question joins over more than ${ADVANCED_HOPS} links, an advanced compile your seat does not include`,
+        element: { kind: 'plan' }, remedy: 'ask it in fewer steps, or ask for a Business or Enterprise seat',
+      });
+    }
+
+    // Plan and bounds.
+    const explanation = await bound(deps, ctx, plan, parameters, input.purposeSessionIds);
+    if (isRefusal(explanation)) {
+      await event('plan_bounds_refused', { code: explanation.code, ...(explanation.bound ? { bound: explanation.bound.name } : {}) });
+      return refused(explanation);
+    }
+    const planId = how.recalled?.planId ?? await keepPlan(deps, ctx, plan, compileClass);
+    if (input.bindingId !== undefined && Object.keys(parameters).length > 0) await keepBinding(deps, ctx, input.bindingId, planId, parameters);
+    await event('plan_validated', {
+      compile_class: compileClass, hops: plan.hops.length, nodes: plan.nodes.length,
+      // Which set the question was compiled against, when narrowed: its size and a digest of its ids (the outcome carries them).
+      narrowed: narrowing !== undefined, widened: how.widened,
+      narrowed_types: narrowing?.objectTypeIds.length ?? null,
+      narrowed_set: narrowing === undefined ? null : sha256(narrowing.objectTypeIds.join(',')).toString('hex').slice(0, 32),
+      recalled: how.recalled !== undefined,
+    }, planId);
+    // ENG-830: a question asked on its own keeps the plan it was checked into (best effort: a memory that cannot be
+    // written leaves the question planned afresh next time); one asked again counts the use.
+    if (memoryKey !== undefined) {
+      try {
+        if (how.recalled !== undefined) {
+          await inTransaction(deps.databases.pool('control'), ctx.request, (db) => questionPlanRepo.used(db, how.recalled!.id));
+        } else {
+          const bindingId = Object.keys(parameters).length > 0 ? uuidv7() : null;
+          if (bindingId !== null) await keepBinding(deps, ctx, bindingId, planId, parameters);
+          await inTransaction(deps.databases.pool('control'), ctx.request, (db) => questionPlanRepo.remember(db, {
+            id: uuidv7(), organisationId: ctx.request.organisationId!, questionKey: memoryKey, compiledManifestId: planId, planBindingId: bindingId,
+            ontologyVersionId: versionId, createdByMembershipId: ctx.request.membershipId ?? null,
+          }));
+        }
+      } catch (error) {
+        deps.logger.failure('a question\'s plan could not be kept for asking again', error, { event: 'compile.plan_memory_failed', resourceId: planId });
+      }
+    }
+
+    // Charge, only now that a plan exists.
+    const charged = await chargeFor(planId, compileClass);
+    if (isRefusal(charged)) return refused(charged);
+    // Their own model, stage 4: the question's shape (its types and their sets, never its words) is learned from.
+    await countAsked(deps, ctx, plan);
+
+    const notices = deprecationNotices(plan, manifest);
+    const noted = notices.length === 0 ? {} : { notices };
+    const subject = subjectOf(plan, manifest, access.own);
+    // D419: how a new answer is first shown.
+    const presentation = presentationOf(input.question, plan);
+    const named = { ...(subject === undefined ? {} : { subject }), ...how.replacing, ...(presentation === undefined ? {} : { presentation }) };
+    if (!input.execute) return { outcome: 'plan', planId, plan, parameters, compileClass, charge: charged, explanation, ...noted, ...how.narrowedTo, ...named };
+    const ran = await execute(deps, ctx, plan, parameters, planId, 'authored', input.purposeSessionIds);
+    if ('refusal' in ran) return refused(ran.refusal);
+    const unmatched = unmatchedRefusal(ran.result);
+    if (unmatched !== undefined) return refused(unmatched);
+    return { outcome: 'answer', planId, plan, parameters, compileClass, charge: charged, result: ran.result, ...noted, ...how.narrowedTo, ...named };
+  };
+
+  // ENG-830: a question asked on its own (no thread before it, nothing open, no choice or correction, no AI agent) is
+  // answered by the plan its first asking was checked into, while the organisation's model, what the asker may see and the
+  // effort asked for are the same: the same words on Monday and Tuesday give the same answer. Asking again with more
+  // effort, or rephrasing, plans it afresh and keeps that instead.
+  const memoryKey = deps.keepPlans !== false && input.priorPlanIds.length === 0 && (input.conversation ?? []).length === 0 && input.open === undefined
+    && input.chosen === undefined && input.aiAgent === undefined && input.repair === undefined && input.rephraseOf === undefined
+    && input.focus === undefined && (input.intents !== true || input.replies === true)
+    ? questionKey(ctx.request.organisationId!, input.question, versionId, access, effort) : undefined;
+  if (memoryKey !== undefined && empty === undefined) {
+    const kept = await recall(deps, ctx, memoryKey, versionId);
+    if (kept !== undefined) {
+      const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened: false } };
+      return answerWith(kept.plan, kept.parameters, { replacing: {}, widened: false, narrowedTo, recalled: { id: kept.id, planId: kept.planId } });
+    }
   }
 
   // Model, then compile's two checks. D399: the fast model first (the strongest at high effort, or for a question worked out
@@ -1183,52 +1300,9 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   }
 
   // A plan carries the asker's own calculations it uses, so it means what it meant whoever runs it.
-  const plan = completeOwn(translated.plan, access.own?.calculations);
-  const { parameters } = translated;
-  const compileClass = classOf(plan);
-  if (compileClass === 'advanced' && !await allowed(deps, ctx, 'query.advanced', input.purposeSessionIds)) {
-    return refused({
-      code: 'compile.advanced_not_permitted', reason: `the question joins over more than ${ADVANCED_HOPS} links, an advanced compile your seat does not include`,
-      element: { kind: 'plan' }, remedy: 'ask it in fewer steps, or ask for a Business or Enterprise seat',
-    });
-  }
-
-  // Plan and bounds.
-  const explanation = await bound(deps, ctx, plan, parameters, input.purposeSessionIds);
-  if (isRefusal(explanation)) {
-    await event('plan_bounds_refused', { code: explanation.code, ...(explanation.bound ? { bound: explanation.bound.name } : {}) });
-    return refused(explanation);
-  }
-  const planId = await keepPlan(deps, ctx, plan, compileClass);
-  if (input.bindingId !== undefined && Object.keys(parameters).length > 0) await keepBinding(deps, ctx, input.bindingId, planId, parameters);
-  await event('plan_validated', {
-    compile_class: compileClass, hops: plan.hops.length, nodes: plan.nodes.length,
-    // Which set the question was compiled against, when narrowed: its size and a digest of its ids (the outcome carries them).
-    narrowed: narrowing !== undefined, widened,
-    narrowed_types: narrowing?.objectTypeIds.length ?? null,
-    narrowed_set: narrowing === undefined ? null : sha256(narrowing.objectTypeIds.join(',')).toString('hex').slice(0, 32),
-  }, planId);
-
-  // Charge, only now that a plan exists.
-  const charged = await chargeFor(planId, compileClass);
-  if (isRefusal(charged)) return refused(charged);
-  // Their own model, stage 4: the question's shape (its types and their sets, never its words) is learned from.
-  await countAsked(deps, ctx, plan);
-
-  const notices = deprecationNotices(plan, manifest);
-  const noted = notices.length === 0 ? {} : { notices };
-  const subject = subjectOf(plan, manifest, access.own);
-  // D419: the open answer this asks differently (only one the open thing has), and how a new one is first shown.
   const replacing = open !== undefined && output.outcome === 'plan' && 'replaces' in output && typeof output.replaces === 'string'
     && open.blocks.some((b) => b.kind === 'answer' && b.id === output.replaces) ? { replaces: output.replaces } : {};
-  const presentation = presentationOf(input.question, plan);
-  const named = { ...(subject === undefined ? {} : { subject }), ...replacing, ...(presentation === undefined ? {} : { presentation }) };
-  if (!input.execute) return { outcome: 'plan', planId, plan, parameters, compileClass, charge: charged, explanation, ...noted, ...narrowedTo, ...named };
-  const ran = await execute(deps, ctx, plan, parameters, planId, 'authored', input.purposeSessionIds);
-  if ('refusal' in ran) return refused(ran.refusal);
-  const unmatched = unmatchedRefusal(ran.result);
-  if (unmatched !== undefined) return refused(unmatched);
-  return { outcome: 'answer', planId, plan, parameters, compileClass, charge: charged, result: ran.result, ...noted, ...narrowedTo, ...named };
+  return answerWith(completeOwn(translated.plan, access.own?.calculations), translated.parameters, { replacing, widened, narrowedTo });
 }
 
 const MEASURE_WORDS: Readonly<Record<MeasureFunction, string>> = {

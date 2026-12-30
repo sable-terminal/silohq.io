@@ -43,6 +43,7 @@ export * from './property.repo.ts';
 export * from './propertyIdentity.repo.ts';
 export * from './propertyMapping.repo.ts';
 export * from './proposalApproval.repo.ts';
+export * from './questionPlan.repo.ts';
 export * from './relationshipChain.repo.ts';
 export * from './relationshipEvidence.repo.ts';
 export * from './relationshipLesson.repo.ts';

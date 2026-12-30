@@ -437,7 +437,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'clone.state_rule_not_proposed', categories: ['conflict'], message: 'only a proposed rule is confirmed' },
   { code: 'clone.state_rule_stale', categories: ['conflict'], message: 'the rule changed since you read it' },
   { code: 'clone.time_nothing_to_show', categories: ['validation'], message: 'name the properties to show: the type has no active state rule to read' },
-  { code: 'compile.advanced_not_permitted', categories: [], message: 'the question needs a chain of steps, an advanced compile your seat does not include' },
+  { code: 'compile.advanced_not_permitted', categories: [], message: 'the question joins over more than <ADVANCED_HOPS> links, an advanced compile your seat does not include' },
   { code: 'compile.ai_agent_brief_refused', categories: [], message: 'this AI agent\'s brief holds something that looks like a record value, which is never sent to a model' },
   { code: 'compile.ai_agent_nothing_visible', categories: [], message: 'none of the object types this AI agent works with is available to you' },
   { code: 'compile.ai_agent_tool', categories: [], message: 'this AI agent answers from plans only, and this needs working out' },

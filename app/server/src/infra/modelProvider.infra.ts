@@ -21,6 +21,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
 import type { DocumentMediaType, ModelRoute, TranscriptionMediaType } from '../config/model.config.ts';
 import { AppError, isAppError } from '../utils/errors.util.ts';
+
+/** ENG-830: the seed every generation is asked with, so a repeated request is answered the same way as nearly as the model allows. */
+export const MODEL_SEED = 20_261_230;
 import type { TimedSegment, TimedWord } from '../utils/transcript.util.ts';
 
 export interface ModelUsage {
@@ -312,6 +315,9 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
         generationConfig: {
           candidateCount: 1,
           temperature: 0,
+          // ENG-830: a fixed seed, so the same request is answered the same way as nearly as the model allows (temperature 0
+          // alone does not hold a thinking model to one answer).
+          seed: MODEL_SEED,
           maxOutputTokens: request.maxOutputTokens,
           responseMimeType: 'application/json',
           responseJsonSchema: vertexSchema(request.output.schema),
@@ -678,6 +684,8 @@ function chatCompletions(route: ModelRoute, http: Http, form: Form): ModelProvid
         messages: [{ role: 'system', content: request.system }, { role: 'user', content }],
         n: 1,
         temperature: 0,
+        // ENG-830: a fixed seed, as Vertex's.
+        seed: MODEL_SEED,
         max_tokens: request.maxOutputTokens,
         response_format: { type: 'json_schema', json_schema: { name: request.output.name, schema: request.output.schema, strict: true } },
       }, request.signal);

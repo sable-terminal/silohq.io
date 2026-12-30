@@ -60,6 +60,7 @@ import { service as resolutionService } from '../../src/routes/resolution/index.
 import { bumpChangeEpochs } from '../../src/infra/keyspaces.infra.ts';
 import { embeddingsReply } from './embedding.helper.ts';
 import { connectRedis, type RedisStore } from '../../src/infra/redis.infra.ts';
+import { createClient as createRedisClient } from 'redis';
 import { loadRedisConfig } from '../../src/config/redis.config.ts';
 import { SourceSqlError, type AgentChannel } from '../../src/services/connect-runtime/agent.service.ts';
 import { inTx, uuidv7 } from '../db/harness.helper.ts';
@@ -2317,6 +2318,17 @@ describe('a harder question compiled as a chain of steps (spec 37.8, 26.10)', ()
   });
 });
 
+/** ENG-830: the model's own plan cache (D413) emptied, as after a day, a restart or anything it was shown changing. */
+async function flushRedisData(): Promise<void> {
+  const client = createRedisClient({ url: `${LOCAL.redisUrl}/1` });
+  await client.connect();
+  try {
+    for await (const keys of client.scanIterator({ MATCH: 'res:*:plan', COUNT: 500 })) if (keys.length > 0) await client.del(keys);
+  } finally {
+    await client.quit();
+  }
+}
+
 describe('the same question, the same plan (D413)', () => {
   const ask = (question: string) => cell.client('gateway').call(compileQuestion, { body: { question } }, keyed(root));
   const open = {
@@ -2346,6 +2358,28 @@ describe('the same question, the same plan (D413)', () => {
     const other = await ask('Which invoices are open today?');
     assert.equal(other.outcome, 'refusal', 'a different question is the model\'s again');
     assert.ok(modelRequests.length > before + 1);
+  });
+
+  test('ENG-830: the same words asked later answer from the plan kept for them: the same plan, though the model would now answer otherwise; more effort plans afresh', async () => {
+    modelReplies.length = 0;
+    const kept = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      'select compiled_manifest_id, uses from ontology.question_plans order by created_at')).rows as { compiled_manifest_id: string; uses: number }[]);
+    const first = kept.at(0);
+    assert.ok(first !== undefined, 'the first question\'s plan was kept with it');
+    // The model's own cache (D413) is gone, as after a day, a restart or anything it was shown changing.
+    await flushRedisData();
+    const before = modelRequests.length;
+    modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
+    const again = await ask('which invoices are open right now');
+    assert.equal(again.outcome, 'answer', 'the kept plan: case and the question mark do not make another question');
+    if (again.outcome !== 'answer') return;
+    assert.equal(again.planId, first.compiled_manifest_id, 'the same plan');
+    assert.equal(modelRequests.length, before, 'the model is not asked');
+    assert.equal((await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      'select uses from ontology.question_plans where compiled_manifest_id = $1', [first.compiled_manifest_id])).rows[0] as { uses: number })).uses, first.uses + 1);
+    const harder = await cell.client('gateway').call(compileQuestion, { body: { question: 'Which invoices are open right now?', effort: 'high' } }, keyed(root));
+    assert.equal(harder.outcome, 'refusal', 'asked with more effort, the model plans it afresh');
+    modelReplies.length = 0;
   });
 });
 

@@ -301,6 +301,7 @@ describe('a vocabulary call (spec 7.8, 62.1)', () => {
     assert.equal(sent.path, VERTEX_PATH);
     assert.equal(sent.headers.authorization, 'Bearer ya29.workload-token', 'workload identity from the metadata server');
     assert.equal(sent.body.generationConfig.temperature, 0);
+    assert.equal(sent.body.generationConfig.seed, 20_261_230, 'ENG-830: a fixed seed');
     assert.equal(sent.body.generationConfig.maxOutputTokens, 2048, 'the route\'s maximum when the caller names none');
     assert.equal(sent.body.generationConfig.responseMimeType, 'application/json');
     assert.equal(sent.body.generationConfig.responseJsonSchema.$schema, undefined);
@@ -395,6 +396,7 @@ describe('a vocabulary call (spec 7.8, 62.1)', () => {
     assert.equal(sent.body.model, 'open-weights-test');
     assert.equal(sent.body.max_tokens, 1024);
     assert.equal(sent.body.temperature, 0);
+    assert.equal(sent.body.seed, 20_261_230, 'ENG-830: a fixed seed');
     assert.deepEqual(sent.body.response_format.type, 'json_schema');
     assert.equal(sent.body.response_format.json_schema.name, 'Matches');
     assert.equal(sent.body.response_format.json_schema.strict, true);

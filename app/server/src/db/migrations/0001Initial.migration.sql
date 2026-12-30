@@ -11434,6 +11434,43 @@ select platform.enable_tenant_rls('ontology.plan_bindings');
 grant select, insert on ontology.plan_bindings to silo_app;
 grant select on ontology.plan_bindings to silo_report;
 
+-- ENG-830: Ask's plan memory. A question asked on its own is answered by the plan its first asking was checked into,
+-- for as long as the organisation's model and what the asker may see are the same: the same words on Monday and on
+-- Tuesday give the same answer. Keyed by a hash of the question as normalised with the model's version, the reader's
+-- access fingerprint and the effort asked for; never the words. Its values (the question's literals) are a plan
+-- binding, sealed as every binding is.
+create table ontology.question_plans (
+  id                       uuid primary key,
+  organisation_id          uuid not null references iam.organisations (id),
+  question_key             bytea not null check (octet_length(question_key) = 32),
+  compiled_manifest_id     uuid not null,
+  -- The sealed values the plan is asked with; null when it has none.
+  plan_binding_id          uuid,
+  ontology_version_id      uuid not null,
+  created_by_membership_id uuid,
+  uses                     integer not null default 1 check (uses >= 1),
+  created_at               timestamptz not null default now(),
+  last_used_at             timestamptz not null default now(),
+  unique (organisation_id, id),
+  unique (organisation_id, question_key),
+  constraint question_plans_manifest_fkey
+    foreign key (organisation_id, compiled_manifest_id) references ontology.compiled_manifests (organisation_id, id),
+  constraint question_plans_binding_fkey
+    foreign key (organisation_id, plan_binding_id) references ontology.plan_bindings (organisation_id, id),
+  constraint question_plans_created_by_fkey
+    foreign key (organisation_id, created_by_membership_id) references iam.memberships (organisation_id, id)
+);
+comment on table ontology.question_plans is
+  'Ask''s plan memory (ENG-830): a standalone question''s checked plan, reused while the model and the asker''s access are unchanged.';
+comment on column ontology.question_plans.question_key is
+  'sha256 of the normalised question with the ontology version, access fingerprint and effort: never the words.';
+create index question_plans_manifest on ontology.question_plans (organisation_id, compiled_manifest_id);
+create index question_plans_binding on ontology.question_plans (organisation_id, plan_binding_id) where plan_binding_id is not null;
+create index question_plans_created_by on ontology.question_plans (organisation_id, created_by_membership_id) where created_by_membership_id is not null;
+select platform.enable_tenant_rls('ontology.question_plans');
+grant select, insert, update on ontology.question_plans to silo_app;
+grant select on ontology.question_plans to silo_report;
+
 -- ============================================================================
 -- Domain: clone, workspace
 -- ============================================================================
