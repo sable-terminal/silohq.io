@@ -30,6 +30,7 @@ import { idFrom } from '../studio/kit.view.tsx';
 import { useWorkspace } from '../../shell/context.shell.tsx';
 import styles from './settings.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Marking = Output<'listMarkings'>['markings'][number];
 type ResourceType = 'object_type' | 'property' | 'link_type' | 'action_type' | 'connection' | 'silo';
@@ -202,6 +203,7 @@ function Clearances() {
 function Applied() {
   const say = useToast();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const markings = useQuery('listMarkings', {});
   const connections = useQuery('listConnections', { query: {} });
   const siloes = useQuery('listSiloes', { query: {} });
@@ -211,7 +213,7 @@ function Applied() {
   const [id, setId] = useState('');
   const [markingId, setMarkingId] = useState('');
   const current = useQuery('listResourceMarkings', id === '' ? null : { query: { type, id } });
-  const options = type === 'object_type' ? (vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))
+  const options = type === 'object_type' ? typeOptions(false)
     : type === 'property' ? (vocabulary?.objectTypes ?? []).flatMap((t) => t.properties.map((p) => ({ value: p.identityId, label: `${t.displayName}: ${p.displayName}` })))
       : type === 'link_type' ? (vocabulary?.linkTypes ?? []).map((l) => ({ value: l.id, label: l.forwardName }))
         : type === 'action_type' ? (actions.data?.actionTypes ?? []).map((a) => ({ value: a.id, label: a.displayName }))

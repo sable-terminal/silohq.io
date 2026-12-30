@@ -33,6 +33,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { EXPORT_FORMATS, type ExportFormat } from '../files/files.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Cron = Output<'readCron'>;
 type Body = Input<'createCron'>['body'];
@@ -101,6 +102,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
   const detectors = useQuery('listRecognitionDetectors', {}, { staleMs: 10 * 60_000 });
   const models = useQuery('listMlModels', { query: { filter: 'mine', limit: 200 } }, { staleMs: 5 * 60_000 });
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const create = useMutation('createCron', { invalidates: ['listCrons'] });
   const [name, setName] = useState('');
   const [subject, setSubject] = useState('');
@@ -328,7 +330,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
           {conditionKind === 'finding' ? (
             <div className={styles.split}>
               <SelectField label="Detector" value={detectorId} onChange={(e) => setDetectorId(e.target.value)} placeholder="Choose" options={(detectors.data?.detectors ?? []).map((d) => ({ value: d.id, label: d.name }))} />
-              <SelectField label="On" value={findingType} onChange={(e) => setFindingType(e.target.value)} placeholder="Choose a type" options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+              <SelectField label="On" value={findingType} onChange={(e) => setFindingType(e.target.value)} placeholder="Choose a type" options={typeOptions(true)} />
               <SelectField label="When it" value={findingOp} onChange={(e) => setFindingOp(e.target.value as typeof findingOp)} options={[
                 { value: 'raised', label: 'raises anything' }, { value: 'score_above', label: 'scores above' }, { value: 'recurred', label: 'finds something again' },
               ]} />

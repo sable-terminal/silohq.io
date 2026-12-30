@@ -30,6 +30,7 @@ import { usePageContext } from '../../shell/context.shell.tsx';
 import { formatNumber, plural } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Kind = Input<'readLineage'>['query']['kind'];
 type Graph = Output<'readLineage'>;
@@ -107,12 +108,13 @@ function GraphTable({ graph, label }: { graph: Graph; label: string }) {
 
 function RootPicker({ kind, refId, onPick }: { kind: Kind; refId: string; onPick: (kind: Kind, refId: string) => void }) {
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const connections = useQuery('listConnections', kind === 'connection' ? { query: { limit: 500 } } : null);
   const views = useQuery('listWorkspaceViews', kind === 'view' ? {} : null);
   const sets = useQuery('listOntologyObjectSets', kind === 'object_set' ? { query: { limit: 200 } } : null);
   const [text, setText] = useState(refId);
   const options = kind === 'connection' ? (connections.data?.connections ?? []).map((c) => ({ value: c.id, label: c.name }))
-    : kind === 'object_type_version' ? (vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))
+    : kind === 'object_type_version' ? typeOptions(false)
     : kind === 'view' ? (views.data?.views ?? []).map((v) => ({ value: v.id, label: v.name }))
     : kind === 'object_set' ? (sets.data?.objectSets ?? []).map((s) => ({ value: s.id, label: s.name }))
     : undefined;

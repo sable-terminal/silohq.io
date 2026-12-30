@@ -38,6 +38,7 @@ import { HELD, idFrom, NameDialog } from './kit.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { EffortSlider, useEffort } from '../ask/effort.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type App = Output<'listApps'>['apps'][number];
 type Filter = 'mine' | 'shared' | 'published' | 'archived';
@@ -248,6 +249,7 @@ function FromTemplate({ blank, onClose, onCreate, pending, error }: {
   blank: boolean; onClose: () => void; onCreate: (body: CreateBody) => Promise<{ ok: boolean }>; pending: boolean; error: unknown;
 }) {
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const templates = useQuery('listAppTemplates', {});
   const actions = useQuery('listActionTypes', { query: { status: 'confirmed' } });
   const preview = useMutation('previewApp', { refresh: false });
@@ -299,7 +301,7 @@ function FromTemplate({ blank, onClose, onCreate, pending, error }: {
             setGeoPropertyId('');
             setMeasurePropertyId('');
             preview.reset();
-          }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+          }} options={typeOptions(true)} />
           {objectTypeId !== '' && (needs('actionTypeId') || typeActions.length > 0) ? (
             <SelectField label={needs('actionTypeId') ? 'Action' : 'Action (optional)'} required={needs('actionTypeId')} value={actionTypeId} placeholder="None"
               onChange={(e) => setActionTypeId(e.target.value)} options={typeActions.map((a) => ({ value: a.id, label: a.displayName }))}

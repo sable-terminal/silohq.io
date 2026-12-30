@@ -33,6 +33,7 @@ import { formatBytes, plural } from '../../utils/format.util.ts';
 import styles from './clones.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Assets = Output<'listSpatialAssets'>;
 type Anchor = Assets['anchors'][number];
@@ -106,6 +107,7 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
 function AnchorDialog({ assets, open, onClose }: { assets: Assets; open: boolean; onClose: () => void }) {
   const say = useToast();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const anchor = useMutation('setSpatialAnchor', { invalidates: ['listSpatialAssets'] });
   const [target, setTarget] = useState('');
   const [typeId, setTypeId] = useState('');
@@ -139,7 +141,7 @@ function AnchorDialog({ assets, open, onClose }: { assets: Assets; open: boolean
         <RadioGroup name="anchor-mode" label="Which objects" value={mode} onChange={setMode} options={[{ value: 'object', label: 'One object' }, { value: 'rule', label: 'Every object a rule matches' }]} />
         {mode === 'object' ? <ObjectPicker label="Object" value={object} onChange={setObject} /> : (
           <>
-            <SelectField label="Of type" required value={typeId} onChange={(e) => setTypeId(e.target.value)} placeholder="Choose a type" options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+            <SelectField label="Of type" required value={typeId} onChange={(e) => setTypeId(e.target.value)} placeholder="Choose a type" options={typeOptions(true)} />
             <TextField label="Rule (CEL)" required value={rule} onChange={(e) => setRule(e.target.value)} spellCheck={false} placeholder={'self.zone == "North hall"'} />
           </>
         )}
@@ -166,6 +168,7 @@ function AnchorDialog({ assets, open, onClose }: { assets: Assets; open: boolean
 function DrawingAnchorDialog({ plan, onClose }: { plan: Plan; onClose: () => void }) {
   const say = useToast();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const anchor = useMutation('anchorSpatialPlanEntities', { invalidates: ['listSpatialAssets'] });
   const inserts = useQuery('listSpatialPlanEntities', { params: { planId: plan.id }, query: { kind: 'insert' } });
   const [typeId, setTypeId] = useState('');
@@ -189,7 +192,7 @@ function DrawingAnchorDialog({ plan, onClose }: { plan: Plan; onClose: () => voi
       description="Each object whose property equals what the drawing labels stands where the drawing puts that label.">
       <form className={styles.form} onSubmit={submit}>
         <SelectField label="Objects of type" required value={typeId} onChange={(e) => { setTypeId(e.target.value); setProperty(''); }} placeholder="Choose a type"
-          options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+          options={typeOptions(true)} />
         <SelectField label="Whose property" required value={property} onChange={(e) => setProperty(e.target.value)} placeholder={type === undefined ? 'Choose a type first' : 'Choose a property'}
           options={(type?.properties ?? []).map((p) => ({ value: p.apiName, label: p.displayName }))} />
         <RadioGroup name="drawing-from" label="Equals" value={from} onChange={setFrom} options={[
@@ -220,6 +223,7 @@ function DrawingAnchorDialog({ plan, onClose }: { plan: Plan; onClose: () => voi
 function ModelAnchorDialog({ model, onClose }: { model: Model; onClose: () => void }) {
   const say = useToast();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const anchor = useMutation('anchorAssetModelNodes', { invalidates: ['listSpatialAssets'] });
   const [typeId, setTypeId] = useState('');
   const [property, setProperty] = useState('');
@@ -236,7 +240,7 @@ function ModelAnchorDialog({ model, onClose }: { model: Model; onClose: () => vo
       description="Each object whose property equals what names a part of the model stands on that part.">
       <form className={styles.form} onSubmit={submit}>
         <SelectField label="Objects of type" required value={typeId} onChange={(e) => { setTypeId(e.target.value); setProperty(''); }} placeholder="Choose a type"
-          options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+          options={typeOptions(true)} />
         <SelectField label="Whose property" required value={property} onChange={(e) => setProperty(e.target.value)} placeholder={type === undefined ? 'Choose a type first' : 'Choose a property'}
           options={(type?.properties ?? []).map((p) => ({ value: p.apiName, label: p.displayName }))} />
         <RadioGroup name="model-from" label="Equals" value={from} onChange={setFrom} options={model.source === 'ifc'

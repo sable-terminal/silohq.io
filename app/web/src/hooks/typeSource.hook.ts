@@ -34,3 +34,12 @@ export function useTypeSources(vocabulary: Vocabulary | undefined): TypeSources 
   };
   return { sourcesOf, sameNamed, nameOf };
 }
+
+/**
+ * ENG-815: a type picker's options, a type sharing its name with another told apart by its systems ("Contracts · Quellbrook
+ * ERP", "Contracts · Ostrey business system"), as Explore names them; one name for one type stays as it is.
+ */
+export function useTypeOptions(vocabulary: Vocabulary | undefined): (plural?: boolean, types?: readonly ObjectType[]) => { value: string; label: string }[] {
+  const sources = useTypeSources(vocabulary);
+  return (plural = false, types = vocabulary?.objectTypes ?? []) => types.map((t) => ({ value: t.id, label: sources.nameOf(t, plural) }));
+}

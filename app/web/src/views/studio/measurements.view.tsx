@@ -27,6 +27,7 @@ import { DeviationView, type DeviationData } from './deviation.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { useAction } from '../../hooks/action.hook.ts';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Plan = Output<'listMeasurementPlans'>['plans'][number];
 type Doc = Input<'createMeasurementPlan'>['body']['document'];
@@ -111,6 +112,7 @@ function FeatureRow({ f, index, onChange, onRemove }: { f: Feature; index: numbe
 function PlanDialog({ plan, onClose }: { plan: Plan | undefined; onClose: () => void }) {
   const say = useToast();
   const vocabulary = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary.data);
   const plans = useQuery('listMeasurementPlans', { query: {} });
   const create = useMutation('createMeasurementPlan', { invalidates: ['listMeasurementPlans'] });
   const save = useMutation('saveMeasurementPlan', { invalidates: ['listMeasurementPlans', 'getMeasurementPlan'] });
@@ -150,7 +152,7 @@ function PlanDialog({ plan, onClose }: { plan: Plan | undefined; onClose: () => 
         <div className={styles.fields}>
           <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
           <SelectField label={kind === 'part' ? 'The part\'s type' : 'The assembly\'s type'} required value={typeId} placeholder="Choose a type" onChange={(e) => setTypeId(e.target.value)}
-            options={(vocabulary.data?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+            options={typeOptions(true)} />
           {plan === undefined ? <SelectField label="It measures" value={kind} onChange={(e) => setKind(e.target.value as Doc['kind'])}
             options={[{ value: 'part', label: 'A part: its features' }, { value: 'assembly', label: 'An assembly: two parts at their fasteners' }]} /> : null}
         </div>

@@ -29,6 +29,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { apiNameOf } from './words.view.ts';
 import styles from './ontology.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type ActionType = Output<'getActionType'>;
 type Status = ActionType['status'];
@@ -133,6 +134,7 @@ function ProposeDialog({ open, onClose }: { open: boolean; onClose: () => void }
 function PublishDialog({ action, open, onClose }: { action: ActionType; open: boolean; onClose: () => void }) {
   const say = useToast();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const connections = useQuery('listConnections', { query: { limit: 500 } });
   const publish = useMutation('publishActionTypeVersion', { invalidates: ['listActionTypes', 'getActionType'] });
   const c = action.current;
@@ -183,7 +185,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
       <form className={styles.form} onSubmit={submit}>
         <div className={styles.split}>
           <SelectField label="On objects of" required value={typeId} onChange={(e) => setTypeId(e.target.value)} placeholder="Choose a type"
-            options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))} />
+            options={typeOptions(false)} />
           <SelectField label="Risk" value={risk} onChange={(e) => setRisk(e.target.value as typeof risk)} options={(Object.keys(RISK) as (keyof typeof RISK)[]).map((k) => ({ value: k, label: RISK[k] }))} />
           <SelectField label="Undone" value={revert} onChange={(e) => setRevert(e.target.value as typeof revert)} options={(Object.keys(REVERT) as (keyof typeof REVERT)[]).map((k) => ({ value: k, label: REVERT[k] }))} />
         </div>
@@ -197,7 +199,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
                 {p.type === 'enumeration' ? <TextField label="Values" value={(p.enumValues ?? []).join(', ')} onChange={(e) => setParams(params.map((x, j) => (j === i ? { ...x, enumValues: e.target.value.split(',').map((v) => v.trim()).filter(Boolean) } : x)))} /> : null}
                 {p.type === 'object_reference' || p.type === 'object_set_reference' ? (
                   <SelectField label="Of type" value={p.objectTypeId ?? ''} onChange={(e) => setParams(params.map((x, j) => (j === i ? { ...x, objectTypeId: e.target.value } : x)))} placeholder="Choose a type"
-                    options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))} />
+                    options={typeOptions(false)} />
                 ) : null}
                 <Checkbox label="Required" checked={p.required ?? false} onChange={() => setParams(params.map((x, j) => (j === i ? { ...x, required: !(x.required ?? false) } : x)))} />
                 <Button size="sm" variant="ghost" onClick={() => setParams(params.filter((_, j) => j !== i))}>Remove</Button>

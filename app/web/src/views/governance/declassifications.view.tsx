@@ -28,6 +28,7 @@ import { formatNumber } from '../../utils/format.util.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import styles from './governance.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Declassification = Output<'readDeclassification'>;
 type ResourceType = Input<'requestDeclassification'>['body']['resource']['type'];
@@ -45,6 +46,7 @@ function RequestDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const say = useToast();
   const [, set] = useParams();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const markings = useQuery('listMarkings', {});
   const connections = useQuery('listConnections', { query: { limit: 500 } });
   const request = useMutation('requestDeclassification', { invalidates: ['listDeclassifications'] });
@@ -53,7 +55,7 @@ function RequestDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const [id, setId] = useState('');
   const [justification, setJustification] = useState('');
   const [downstream, setDownstream] = useState(true);
-  const options = type === 'object_type' ? (vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))
+  const options = type === 'object_type' ? typeOptions(false)
     : type === 'connection' ? (connections.data?.connections ?? []).map((c) => ({ value: c.id, label: c.name }))
     : undefined;
   const submit = async (event: FormEvent) => {

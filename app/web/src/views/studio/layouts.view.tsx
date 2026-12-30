@@ -32,6 +32,7 @@ import { AppEditor } from './appEditor.view.tsx';
 import { idFrom } from './kit.view.tsx';
 import styles from './studio.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 const editorHref = (appId: string) => hrefWith('/studio/layouts/', { edit: appId });
 
@@ -164,6 +165,7 @@ function NewLayout({ onClose, onCreate, pending, error, blocked }: {
   blocked: ReturnType<typeof useMutation>['blocked'];
 }) {
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const actions = useQuery('listActionTypes', { query: { status: 'confirmed' } });
   const preview = useMutation('previewApp', { refresh: false });
   const [objectTypeId, setObjectTypeId] = useState('');
@@ -193,7 +195,7 @@ function NewLayout({ onClose, onCreate, pending, error, blocked }: {
           setObjectTypeId(e.target.value);
           setActionTypeId('');
           preview.reset();
-        }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))} />
+        }} options={typeOptions(false)} />
         {objectTypeId !== '' ? (
           <SelectField label="With an Action button (optional)" value={actionTypeId} placeholder="None" onChange={(e) => {
             setActionTypeId(e.target.value);

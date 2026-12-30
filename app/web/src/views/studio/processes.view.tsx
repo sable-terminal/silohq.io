@@ -35,6 +35,7 @@ import { hrefWith } from '../../utils/href.util.ts';
 import { Directory, DOCUMENT_ACCESS, FILTERS, HELD, idFrom, NameDialog, NotFound, sharesFor } from './kit.view.tsx';
 import css from './process.view.module.css';
 import styles from './studio.view.module.css';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Doc = Output<'getProcess'>['document'];
 type Source = Doc['source'];
@@ -103,6 +104,7 @@ function NewProcess({ onClose }: { onClose: () => void }) {
 /** The source: which set or type, and which properties are the case, the activity and the time, or the state. */
 function SourceForm({ value, onChange }: { value: Source | undefined; onChange: (s: Source | undefined) => void }) {
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const sets = useQuery('listOntologyObjectSets', { query: {} });
   const kind = value?.kind ?? 'events';
   const type = value?.kind === 'changes' ? vocabulary?.objectTypes.find((t) => t.id === value.objectTypeId)
@@ -130,7 +132,7 @@ function SourceForm({ value, onChange }: { value: Source | undefined; onChange: 
       {value?.kind === 'changes' ? (
         <>
           <SelectField label="Object type" value={value.objectTypeId} onChange={(e) => onChange({ ...value, objectTypeId: e.target.value, propertyId: '' })}
-            options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+            options={typeOptions(true)} />
           {pick('State property', value.propertyId, (id) => onChange({ ...value, propertyId: id }))}
         </>
       ) : null}

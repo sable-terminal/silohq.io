@@ -43,6 +43,7 @@ import { PointCloudPreview } from './pointCloud.view.tsx';
 import { DicomViewer } from './dicom.view.tsx';
 import { RasterMap } from './rasterMap.view.tsx';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type MediaSet = Output<'getMediaSet'>;
 export type Item = Output<'listMediaItems'>['items'][number];
@@ -471,6 +472,7 @@ export function Viewer({ item, mayRemove, mayLink, onClose, onRemoved, onChanged
 function LinkRule({ set, onClose, onChanged }: { set: MediaSet; onClose: () => void; onChanged: () => void }) {
   const say = useToast();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const setRule = useMutation('setMediaLinkRule', { invalidates: ['getMediaSet'] });
   const apply = useMutation('applyMediaLinkRule', { invalidates: ['listMediaItems'] });
   const [typeId, setTypeId] = useState(set.linkRule?.objectTypeId ?? '');
@@ -490,7 +492,7 @@ function LinkRule({ set, onClose, onChanged }: { set: MediaSet; onClose: () => v
           <SelectField label="Objects" value={typeId} placeholder="Choose a type" onChange={(e) => {
             setTypeId(e.target.value);
             setPropertyId('');
-          }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+          }} options={typeOptions(true)} />
           <SelectField label="Whose" value={propertyId} placeholder="Choose a property" onChange={(e) => setPropertyId(e.target.value)} options={keyed.map((p) => ({ value: p.identityId, label: p.displayName }))} />
         </div>
         <TextField label="Matches the key in names like" className={styles.mono} value={pattern} maxLength={200} placeholder="pump-{key}*.jpg" onChange={(e) => setPattern(e.target.value)}

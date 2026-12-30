@@ -40,6 +40,7 @@ import { BRANCH_STATUS, FAILURE_FORM, UNITS_OF_TIME } from './words.view.ts';
 import styles from './scenarios.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
 import { ResponsesCompared } from './responses.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Scenario = Output<'readSimulationScenario'>;
 type Form = keyof typeof FAILURE_FORM;
@@ -152,6 +153,7 @@ function useCandidates(type: ObjectType | undefined, ontologyVersionId: string |
 function NewScenario({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const save = useMutation('saveSimulationScenario', { invalidates: ['listSimulationScenarios'] });
   const [name, setName] = useState('');
   const [typeId, setTypeId] = useState('');
@@ -191,7 +193,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
           setTypeId(e.target.value);
           setChosen([]);
           setFind('');
-        }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
+        }} options={typeOptions(true)} />
         {typeId !== '' ? (
           <fieldset className={styles.fieldset}>
             <legend>Which (up to 100)</legend>

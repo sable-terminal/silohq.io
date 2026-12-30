@@ -33,6 +33,7 @@ import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import styles from './connect.view.module.css';
 import { Tutorial } from '../tutorial.view.tsx';
+import { useTypeOptions } from '../../hooks/typeSource.hook.ts';
 
 type Hook = Output<'listWebhooks'>['webhooks'][number];
 type Filter = NonNullable<Input<'createWebhook'>['body']['filter']>;
@@ -132,6 +133,7 @@ function WebhookDialog({ editing, onClose, onMade }: { editing?: Hook | undefine
   const say = useToast();
   const held = useHeld();
   const { data: vocabulary } = useVocabulary();
+  const typeOptions = useTypeOptions(vocabulary);
   const catalogue = useQuery('listWebhookEvents', {}, { staleMs: 10 * 60_000 });
   const actionsPermit = usePermit('listActionTypes');
   const actions = useQuery('listActionTypes', actionsPermit.allowed === true ? { query: { status: 'confirmed', limit: 500 } } : null, { staleMs: 5 * 60_000 });
@@ -201,7 +203,7 @@ function WebhookDialog({ editing, onClose, onMade }: { editing?: Hook | undefine
           <Choices legend="Action types" chosen={actionIds} onChange={setActionIds}
             options={(actions.data?.actionTypes ?? []).map((a) => ({ value: a.id, label: a.displayName }))} />
           <Choices legend="On object types" chosen={typeIds} onChange={setTypeIds}
-            options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.displayName }))} />
+            options={typeOptions(false)} />
         </div>
         {/* Making or changing it: whichever was sent shows why it failed (D373). */}
         {(editing === undefined ? create.error : update.error) !== undefined && fieldError(mutation.error, 'endpointUrl') === undefined && fieldError(mutation.error, 'name') === undefined
