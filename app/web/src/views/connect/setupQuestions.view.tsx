@@ -73,6 +73,27 @@ function Link({ question, onAnswer, onSkip, pending }: {
   );
 }
 
+/** ENG-814: records that look like ones Silo already has from another system: the same kind of record, or not? */
+function Same({ question, onAnswer, onSkip, pending }: {
+  question: Extract<Question, { kind: 'same' }>; pending: boolean; onAnswer: (same: boolean) => void; onSkip: () => void;
+}) {
+  return (
+    <div className={styles.stack}>
+      <p>
+        Are these <strong>{question.type.typeName}</strong> the same kind of record as your <strong>{question.existing.typeName}</strong>
+        {' '}(from {question.existing.systems.join(' and ')})? If they are, {question.existing.typeName} are read from both from now on, the same one
+        in both counted once and where the two disagree shown side by side; {question.type.typeName} stay as they are too.
+      </p>
+      {question.evidence.length > 0 ? <ul className={styles.plainList}>{question.evidence.map((e, i) => <li key={i} className={styles.muted}>{e}</li>)}</ul> : null}
+      <div className={styles.row}>
+        <Button variant="primary" pending={pending} onClick={() => onAnswer(true)}>Yes, the same</Button>
+        <Button variant="secondary" pending={pending} onClick={() => onAnswer(false)}>No</Button>
+        <Button variant="ghost" onClick={onSkip}>Skip for now</Button>
+      </div>
+    </div>
+  );
+}
+
 function Names({ question, onAnswer, onSkip, pending }: {
   question: Extract<Question, { kind: 'names' }>; pending: boolean;
   onAnswer: (answer: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } }) => void; onSkip: () => void;
@@ -164,13 +185,14 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
   if (open.length === 0) return <LookForProblems name={name} answered={answered} />;
   const question = open[0]!;
   const total = answered + open.length;
-  const send = async (body: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } } | { codes: { code: string; meaning: string }[] } | { link: boolean }) => {
+  const send = async (body: { names?: { property: string; name: string }[]; record?: { singular: string; plural: string } } | { codes: { code: string; meaning: string }[] } | { link: boolean } | { same: boolean }) => {
     const out = await answer.run({ params: { connectionId, questionId: question.id }, body });
     if (!out.ok) return;
     setAnswered(answered + 1);
     say(out.data.outcome === 'applied'
       ? question.kind === 'codes' ? `${question.propertyName} reads as what its codes mean now`
         : question.kind === 'link' ? ('link' in body && body.link ? `${question.holder.typeName} and ${question.target.typeName} are linked now` : 'Left unlinked, as you said')
+          : question.kind === 'same' ? ('same' in body && body.same ? `${question.existing.typeName} are read from both systems now` : 'Kept apart, as you said')
           : `${question.record?.suggested.plural ?? question.typeName} have their names now`
       : 'Sent for review: a second person checks changes to this system, as its super admin asked');
   };
@@ -189,6 +211,8 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
           ? <Codes key={question.id} question={question} pending={answer.pending} onAnswer={(codes) => void send({ codes })} onSkip={() => setSkipped([...skipped, question.id])} />
           : question.kind === 'link'
             ? <Link key={question.id} question={question} pending={answer.pending} onAnswer={(holds) => void send({ link: holds })} onSkip={() => setSkipped([...skipped, question.id])} />
+            : question.kind === 'same'
+              ? <Same key={question.id} question={question} pending={answer.pending} onAnswer={(same) => void send({ same })} onSkip={() => setSkipped([...skipped, question.id])} />
             : <Names key={question.id} question={question} pending={answer.pending} onAnswer={(names) => void send(names)} onSkip={() => setSkipped([...skipped, question.id])} />}
         {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
       </div>

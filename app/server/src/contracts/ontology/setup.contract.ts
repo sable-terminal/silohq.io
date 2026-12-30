@@ -47,6 +47,20 @@ export const setupQuestion = z.discriminatedUnion('kind', [
     /** Why Silo thinks so, in words (how many of the values are the other's keys). */
     evidence: z.array(z.string()),
   }),
+  z.object({
+    /**
+     * ENG-814: records of this system that look like ones Silo already has from another (an acquired company's accounts and
+     * your customers: identifiers shared), which Silo would not join on its own because it changes a type in use. Yes:
+     * the existing type is fed by both systems from then on, matched on the identifier, each record of both kept; this
+     * system's own type stays.
+     */
+    kind: z.literal('same'),
+    id: z.string(),
+    type: z.object({ typeName: z.string(), table: z.string() }),
+    existing: z.object({ typeName: z.string(), systems: z.array(z.string()) }),
+    /** Why Silo thinks so, in words (how many identifiers are shared, compared how). */
+    evidence: z.array(z.string()),
+  }),
 ]);
 export type SetupQuestion = z.infer<typeof setupQuestion>;
 
@@ -77,8 +91,10 @@ export const answerSetupQuestion = defineContract({
     codes: z.array(z.strictObject({ code: z.string().min(1).max(40), meaning: z.string().trim().min(1).max(200) })).max(12).optional(),
     /** For a link question: whether the field does hold the other type's keys. */
     link: z.boolean().optional(),
-  }).refine((b) => [b.names !== undefined || b.record !== undefined, b.codes !== undefined, b.link !== undefined].filter(Boolean).length === 1,
-    'an answer gives names, codes or whether the link holds'),
+    /** ENG-814: for a same question: whether the two hold the same kind of record. */
+    same: z.boolean().optional(),
+  }).refine((b) => [b.names !== undefined || b.record !== undefined, b.codes !== undefined, b.link !== undefined, b.same !== undefined].filter(Boolean).length === 1,
+    'an answer gives names, codes, whether the link holds, or whether the two are the same'),
   response: z.object({ outcome: z.enum(['applied', 'awaiting_review']), proposalId: z.uuid() }),
   maxBodyBytes: 64 * 1024,
 });

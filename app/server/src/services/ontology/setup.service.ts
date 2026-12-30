@@ -23,7 +23,7 @@ import type { z } from 'zod';
 import type { Content, ObjectTypeEntry } from './content.service.ts';
 import { acting, demand, mainBranch, type Context, type OntologyDeps } from './deps.service.ts';
 import { applyTypeChange, confirmDecisions } from './derivation.service.ts';
-import { mergeProposal, rebaseBranch } from './versioning.service.ts';
+import { approveProposal, mergeProposal, rebaseBranch } from './versioning.service.ts';
 import { definitionOf } from './overlap.service.ts';
 import { patternMeaning, tieRoutes } from './relationshipMap.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
@@ -72,14 +72,21 @@ async function read(deps: OntologyDeps, ctx: Context, connectionId: string) {
     const connection = await connectionRepo.findById(db, connectionId);
     // D417: the links Silo left for a person (a few values, all another table's keys), still undecided, touching this system.
     const pending: { proposalId: string; branchId: string; decision: Extract<DecisionView, { kind: 'link_type' }> }[] = [];
+    // ENG-814: and the joins Silo would not make on its own (they change a type in use), this system's records joining a type.
+    const joins: { proposalId: string; branchId: string; decision: Extract<DecisionView, { kind: 'object_type' }> }[] = [];
     for (const p of (await ontologyProposalRepo.list(db, true, 200)).filter((x) => x.origin === 'derivation' && x.status === 'in_review')) {
       for (const d of (p.changes as unknown as { decisions?: DecisionView[] }).decisions ?? []) {
+        if (d.kind === 'object_type' && d.status === 'undecided' && d.evidence.some((e) => e.source === 'overlap')
+          && d.definition.contributingObjects.some((c) => c.connectionId === connectionId)) {
+          joins.push({ proposalId: p.id, branchId: p.branchId, decision: d });
+          continue;
+        }
         if (d.kind !== 'link_type' || d.status !== 'undecided') continue;
         if (!d.definition.routes.some((r) => r.connectionId === connectionId || r.referencedConnectionId === connectionId)) continue;
         pending.push({ proposalId: p.id, branchId: p.branchId, decision: d });
       }
     }
-    return { content, source, versionId: main.headVersionId!, aiReadsText: connection?.aiReadsText === true, pending };
+    return { content, source, versionId: main.headVersionId!, aiReadsText: connection?.aiReadsText === true, pending, joins };
   }, { readOnly: true });
 }
 
@@ -93,7 +100,7 @@ const mappingOf = (p: ObjectTypeEntry['properties'][number], connectionId: strin
 export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, connectionId: string)
   : Promise<{ questions: SetupQuestion[]; suggestions: 'suggested' | 'unavailable' | 'codes_off' }> {
   await demand(deps, ctx, 'ontology.propose');
-  const { content, source, versionId, aiReadsText, pending } = await read(deps, ctx, connectionId);
+  const { content, source, versionId, aiReadsText, pending, joins } = await read(deps, ctx, connectionId);
   const typed = typesOf(content, connectionId);
   // Keys and the fields links read (or would, once a person says so) are never codes to name.
   const routes = [...content.linkTypes.filter((l) => l.status === 'active').flatMap((l) => l.routes), ...pending.flatMap((x) => x.decision.definition.routes)];
@@ -192,6 +199,21 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
       evidence: decision.evidence.map((e) => e.detail).slice(0, 5),
     });
   }
+  // ENG-814: each join Silo would not make on its own, asked: are these the same kind of record?
+  const systemNames = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => new Map((await connectionRepo.list(db, 500)).map((c) => [c.id, c.name])), { readOnly: true });
+  for (const { decision } of joins) {
+    const existing = content.objectTypes.find((t) => t.status === 'active' && t.apiName === decision.apiName);
+    const mine = decision.definition.contributingObjects.find((c) => c.connectionId === connectionId);
+    const own = mine === undefined ? undefined : content.objectTypes.find((t) => t.status === 'active' && t.id !== existing?.id
+      && t.contributingObjects.some((c) => c.connectionId === connectionId && c.sourceObject === mine.sourceObject));
+    if (existing === undefined || mine === undefined) continue;
+    questions.push({
+      kind: 'same', id: `same.${decision.id}`,
+      type: { typeName: own?.pluralName ?? mine.sourceObject, table: mine.sourceObject },
+      existing: { typeName: existing.pluralName, systems: [...new Set(existing.contributingObjects.map((c) => systemNames.get(c.connectionId) ?? 'another system'))] },
+      evidence: decision.evidence.map((e) => e.detail).slice(0, 5),
+    });
+  }
   return { questions, suggestions: cached.naming === undefined ? 'unavailable' : !aiReadsText && coded.length > 0 ? 'codes_off' : 'suggested' };
 }
 
@@ -265,11 +287,25 @@ export async function settleProvenLinks(deps: OntologyDeps, ctx: Context, connec
 }
 
 export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, connectionId: string, questionId: string,
-  answer: { names?: { property: string; name: string }[] | undefined; record?: { singular: string; plural: string } | undefined; codes?: { code: string; meaning: string }[] | undefined; link?: boolean | undefined })
+  answer: { names?: { property: string; name: string }[] | undefined; record?: { singular: string; plural: string } | undefined; codes?: { code: string; meaning: string }[] | undefined; link?: boolean | undefined;
+    same?: boolean | undefined })
   : Promise<{ outcome: 'applied' | 'awaiting_review'; proposalId: string }> {
   await demand(deps, ctx, 'ontology.confirm');
   const [kind, typeId, propertyId] = questionId.split('.');
-  const { content, pending } = await read(deps, ctx, connectionId);
+  const { content, pending, joins } = await read(deps, ctx, connectionId);
+  if (kind === 'same') {
+    // ENG-814: the join, as the person decides it; it changes a type in use, so it also needs ontology.manage, which a
+    // person answering here may give (authors approve their own model changes, D375), else it waits for one who may.
+    if (answer.same === undefined) throw new AppError('validation', 'a same question is answered yes or no', { code: 'ontology.setup_answer_kind' });
+    const held = joins.find((x) => x.decision.id === typeId);
+    if (held === undefined) throw new AppError('not_found', 'no such question about this system', { code: 'ontology.setup_question_unknown' });
+    await rebaseBranch(deps, ctx, held.branchId, {}).catch(() => undefined);
+    let decided = (await confirmDecisions(deps, ctx, held.proposalId, [{ decisionId: held.decision.id, action: answer.same ? 'accept' : 'reject' }])).proposal;
+    if (decided.status !== 'approved' && answer.same) decided = await approveProposal(deps, ctx, decided.id, 'ontology.manage').catch(() => decided);
+    if (decided.status !== 'approved') return { outcome: 'awaiting_review', proposalId: decided.id };
+    const merged = await mergeProposal(deps, ctx, decided.id);
+    return { outcome: 'applied', proposalId: merged.proposal.id };
+  }
   if (kind === 'link') {
     // The decision is wherever it waits now (an answer moves the rest to a follow-up proposal); confirmed or refused as the
     // person, and merged, so it is audited and undoable, and waits for a second person where the system asks for one.

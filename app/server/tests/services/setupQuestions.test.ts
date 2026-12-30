@@ -30,6 +30,11 @@ const ORDERS = Array.from({ length: 30 }, (_, i) => ({ PO_NO: `45000${4101 + i}`
 // ENG-808: a sales system whose orders name their customer by a field of the customers' own key's name, every value found.
 const CUSTOMERS = Array.from({ length: 12 }, (_, i) => ({ CUSTOMER_ID: `C-${2001 + i}`, NAME: `Customer ${i + 1} Ltd` }));
 const SALES = Array.from({ length: 40 }, (_, i) => ({ SO_NO: `SO-${60001 + i}`, CUSTOMER_ID: `C-${2001 + (i * 7) % 12}`, VALUE: 1000 + i }));
+// ENG-814: a group's clients, keyed by its own id, their VAT numbers written with spaces; an acquired company's accounts,
+// six of them the group's clients, their VAT numbers written without.
+const vat = (n: number) => `GB${String(400000000 + n * 7919).slice(0, 3)} ${String(400000000 + n * 7919).slice(3, 7)} ${String(400000000 + n * 7919).slice(7, 9)}`;
+const CLIENTS = Array.from({ length: 20 }, (_, i) => ({ CLIENT_ID: `CL-${101 + i}`, NAME: `Client ${i + 1} Ltd`, VAT_NO: vat(i) }));
+const ACCOUNTS = Array.from({ length: 15 }, (_, i) => ({ ACCT_CODE: `AC-${501 + i}`, ACCOUNT_NAME: `CLIENT ${i + 1} LIMITED`, VAT_NUMBER: vat(i < 6 ? i : 100 + i).replace(/ /g, '') }));
 
 let api: Server;
 let cell: ConnectCell;
@@ -47,6 +52,8 @@ before(async () => {
     if (req.url?.startsWith('/EQUIP')) { res.end(JSON.stringify(EQUIP)); return; }
     if (req.url?.startsWith('/CUST')) { res.end(JSON.stringify(CUSTOMERS)); return; }
     if (req.url?.startsWith('/SORD')) { res.end(JSON.stringify(SALES)); return; }
+    if (req.url?.startsWith('/GCLIENT')) { res.end(JSON.stringify(CLIENTS)); return; }
+    if (req.url?.startsWith('/ACCT')) { res.end(JSON.stringify(ACCOUNTS)); return; }
     res.statusCode = 404;
     res.end('{}');
   });
@@ -203,5 +210,49 @@ describe('links the records prove (ENG-808, ENG-811)', () => {
     assert.equal(await linked(), true, 'the sales order names its customer');
     const listed = await gateway.call(listSetupQuestions, { params: { connectionId: connection.id } }, cell.as(root));
     assert.ok(!listed.questions.some((q) => q.kind === 'link' && q.holder.column === 'customer_id'), JSON.stringify(listed.questions.map((q) => q.kind)));
+  });
+});
+
+describe('the same kind of record in an acquired company (ENG-814)', () => {
+  test('accounts sharing six of the group\'s VAT numbers, written differently, are asked about once; yes, and the clients are read from both', async () => {
+    const f = (name: string, type = 'string') => ({ name: name.toLowerCase(), path: name, type, nullable: false });
+    const connect = async (slug: string, name: string, object: { name: string; path: string; key: string; fields: string[] }) => {
+      const connector = await gateway.call(createConnector, { body: { slug, name: slug, provider: 'Example', sourceRoute: 'visual' } }, keyed(root));
+      await gateway.call(createManifestVersion, { params: { connectorId: connector.id }, body: { document: doc({
+        schemaVersion: '1', identity: { name, provider: 'Example', version: '1.0.0' },
+        transport: { viaAgent: false, baseUrl: `http://127.0.0.1:${(api.address() as AddressInfo).port}` }, protocol: { kind: 'rest' }, params: [],
+        auth: { strategy: 'bearer', fields: [{ name: 'token', kind: 'secret', label: 'API token', role: 'token' }] },
+        objects: [{ name: object.name, identifier: [object.key], source: { kind: 'rest', request: { method: 'GET', path: object.path, query: {} }, records: { jsonata: '$' } }, fields: object.fields.map((x) => f(x)) }],
+      }) } }, keyed(root));
+      let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
+      await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
+      for (const move of ['probe', 'confirm', 'activate'] as const) {
+        if (move === 'confirm') await cell.passConformance(connection.id);
+        connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
+      }
+      assert.equal((await gateway.call(deriveAndApply, { body: { connectionId: connection.id } }, keyed(root))).outcome, 'applied');
+      return connection.id;
+    };
+    await connect('group', 'Group ERP', { name: 'clients', path: '/GCLIENT', key: 'client_id', fields: ['CLIENT_ID', 'NAME', 'VAT_NO'] });
+    const acquired = await connect('acquired', 'Acquired business system', { name: 'accounts', path: '/ACCT', key: 'acct_code', fields: ['ACCT_CODE', 'ACCOUNT_NAME', 'VAT_NUMBER'] });
+    // Not joined on its own: it changes the clients type in use. Asked once, with why.
+    const listed = await gateway.call(listSetupQuestions, { params: { connectionId: acquired } }, cell.as(root));
+    const same = listed.questions.find((q) => q.kind === 'same');
+    assert.ok(same !== undefined && same.kind === 'same', JSON.stringify(listed.questions.map((q) => q.kind)));
+    assert.equal(same.existing.typeName, 'Clients');
+    assert.match(same.evidence.join(' '), /^6 of 15 distinct accounts\.vat_number values are held in clients\.vat_no/i);
+    const answered = await gateway.call(answerSetupQuestion, { params: { connectionId: acquired, questionId: same.id }, body: { same: true } }, keyed(root));
+    assert.equal(answered.outcome, 'applied');
+    const clients = (await gateway.call(getManifest, { query: {} }, cell.as(root))).objectTypes.find((t) => t.apiName === 'clients')!;
+    assert.deepEqual(clients.contributingObjects.map((c) => c.sourceObject).sort(), ['accounts', 'clients']);
+    assert.equal(clients.resolutionClass, 'resolvable');
+    // Matched on the VAT number as compared, compacted; the account's own name gives the title; its code is kept.
+    const vatNo = clients.properties.find((p) => p.apiName === 'vat_no')!;
+    assert.match(clients.matchKeys.find((k) => k.propertyIdentityId === vatNo.identityId)?.normalisation ?? '', /lowerAscii/);
+    assert.ok(clients.properties.find((p) => p.identityId === clients.titlePropertyIdentityId)!.mappings.some((m) => m.sourceObject === 'accounts' && m.fieldPath === 'account_name'));
+    assert.ok(clients.properties.some((p) => p.mappings.some((m) => m.sourceObject === 'accounts' && m.fieldPath === 'acct_code')));
+    // Asked no more.
+    const again = await gateway.call(listSetupQuestions, { params: { connectionId: acquired } }, cell.as(root));
+    assert.ok(!again.questions.some((q) => q.kind === 'same'));
   });
 });

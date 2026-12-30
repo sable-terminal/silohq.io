@@ -47,6 +47,8 @@ export function distinctive(values: readonly string[]): boolean {
   return long / values.length >= 0.9;
 }
 
+/** ENG-814: identity names that pick out one company, person or product among millions, tested before generic codes. */
+const STRONG: ReadonlySet<string> = new Set(['email', 'reg_no', 'company_number', 'vat', 'vat_number', 'tax_id', 'tin', 'duns', 'lei', 'iban', 'ean', 'gtin', 'isbn']);
 /** Names that say a field identifies something outside the system that holds it. */
 const IDENTITY = /(^|_)(email|e_mail|registration|reg_no|reg_number|company_number|vat|vat_number|tax_id|tin|duns|lei|iban|sku|ean|gtin|isbn|external_id|code)($|_)/;
 const snake = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1_$2').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
@@ -92,7 +94,15 @@ export function candidatePairs(source: SourceSchema, content: Content): Pair[] {
       }
     }
   }
-  return pairs.slice(0, MAX_PAIRS);
+  // ENG-814: the identifiers most telling first (a VAT or company number, an email), then match keys, then codes: in a
+  // large estate generic codes (site_code, acct_code) filled the bound before the VAT numbers an acquisition shares.
+  const rank = (p: Pair): number => {
+    const t = token(p.property) ?? token(p.field);
+    if (t !== undefined && STRONG.has(t)) return 0;
+    if (p.type.matchKeys.some((k) => p.type.properties.find((x) => x.identityId === k.propertyIdentityId)?.apiName === p.property)) return 1;
+    return 2;
+  };
+  return pairs.map((p, i) => ({ p, i, r: rank(p) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.p).slice(0, MAX_PAIRS);
 }
 
 /**

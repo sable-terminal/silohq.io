@@ -1656,7 +1656,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'ontology.series_params', categories: ['validation'], message: '<property> names where its points are: points (connectionId, sourceObject, seriesField, timeField, valueField) and an optional unit' },
   { code: 'ontology.series_time_type', categories: ['validation'], message: '<property>\'s time field is a timestamp' },
   { code: 'ontology.series_value_type', categories: ['validation'], message: '<property>\'s value field is a number' },
-  { code: 'ontology.setup_answer_kind', categories: ['validation'], message: 'a link question is answered yes or no' },
+  { code: 'ontology.setup_answer_kind', categories: ['validation'], message: 'a same question is answered yes or no' },
   { code: 'ontology.setup_question_unknown', categories: ['not_found'], message: 'no such question about this system' },
   { code: 'ontology.shared_property_type', categories: ['validation'], message: '<apiName> must have the type of <sharedProperty>' },
   { code: 'ontology.shared_property_unknown', categories: ['validation'], message: 'no shared property <sharedProperty>' },

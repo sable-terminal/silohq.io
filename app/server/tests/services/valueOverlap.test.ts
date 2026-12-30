@@ -92,6 +92,20 @@ describe('value overlap (22.4)', () => {
     assert.equal(judgeOverlap(1_000, 12), undefined, 'a handful in a thousand is chance');
   });
 
+  test('ENG-814: the most telling identifiers are tested first, so generic codes never crowd out a VAT number', () => {
+    const property = (apiName: string, object: string) => ({ identityId: `${object}.${apiName}`, apiName, status: 'active', dataType: 'string', computedFunctionVersionId: null,
+      mappings: [{ connectionId: 'erp', sourceObject: object, fieldPath: apiName, valueMap: null, sourceTimeZone: null }] });
+    const type = (apiName: string, props: string[]) => ({ apiName, status: 'active', matchKeys: [], contributingObjects: [{ connectionId: 'erp', sourceObject: apiName }],
+      properties: props.map((x) => property(x, apiName)) });
+    // Thirty types with a code each come before the customers' VAT number.
+    const types = [...Array.from({ length: 30 }, (_, i) => type(`things_${i}`, ['code'])), type('customers', ['vat_no'])];
+    const pairs = candidatePairs({ connectionId: 'ostrey', connectionName: 'Ostrey', connectorVersion: '1.0.0', objects: [
+      { name: 'accounts', identifier: ['acct_code'], fields: [{ name: 'acct_code', type: 'string' }, { name: 'vat_number', type: 'string' }], relationships: [] },
+    ] } as never, { objectTypes: types, linkTypes: [], sharedProperties: [], interfaces: [], functions: [], metrics: [] } as never);
+    assert.equal(pairs[0]?.type.apiName, 'customers', 'the VAT number first');
+    assert.equal(pairs[0]?.field, 'vat_number');
+  });
+
   test('ENG-814: distinctive identifiers count from five shared, whatever their share, and are compared compacted', () => {
     // A company acquired shares some of its customers: 9 of 37 VAT numbers.
     assert.ok(judgeOverlap(37, 9, true)! >= 0.95);

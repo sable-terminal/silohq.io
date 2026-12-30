@@ -30823,6 +30823,18 @@ op GET /api/v1/ontology/connections/{connectionId}/questions listConnectionSetup
             field string!
             table string!
             typeName string!
+        |kind=same object!
+          evidence array!
+            [] string!
+          existing object!
+            systems array!
+              [] string!
+            typeName string!
+          id string!
+          kind const:%22same%22!
+          type object!
+            table string!
+            typeName string!
     suggestions string! enum=codes_off|suggested|unavailable
 op POST /api/v1/ontology/connections/{connectionId}/questions/{questionId}/answers answerConnectionSetupQuestion 200 model:write
   path.connectionId string:uuid!
@@ -30841,6 +30853,7 @@ op POST /api/v1/ontology/connections/{connectionId}/questions/{questionId}/answe
     record object
       plural string!
       singular string!
+    same boolean
   response object!
     outcome string! enum=applied|awaiting_review
     proposalId string:uuid!
