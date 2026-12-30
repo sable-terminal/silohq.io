@@ -16,7 +16,7 @@ import { nameFields, type fieldNaming } from '../../contracts/model-gateway/extr
 import type { SetupQuestion } from '../../contracts/ontology/setup.contract.ts';
 import { inTransaction } from '../../infra/postgres.infra.ts';
 import { connectionRepo } from '../../repos/connect/index.repo.ts';
-import { ontologyProposalRepo } from '../../repos/ontology/index.repo.ts';
+import { ontologyProposalRepo, relationshipPatternRepo } from '../../repos/ontology/index.repo.ts';
 import type { DecisionView } from '../../contracts/ontology/proposal.contract.ts';
 import { AppError } from '../../utils/errors.util.ts';
 import type { z } from 'zod';
@@ -25,6 +25,7 @@ import { acting, demand, mainBranch, type Context, type OntologyDeps } from './d
 import { applyTypeChange, confirmDecisions } from './derivation.service.ts';
 import { mergeProposal, rebaseBranch } from './versioning.service.ts';
 import { definitionOf } from './overlap.service.ts';
+import { patternMeaning, tieRoutes } from './relationshipMap.service.ts';
 import { createSourceSchemas } from './sourceSchema.service.ts';
 import { readContent } from './store.service.ts';
 
@@ -194,6 +195,75 @@ export async function listSetupQuestions(deps: OntologyDeps, ctx: Context, conne
   return { questions, suggestions: cached.naming === undefined ? 'unavailable' : !aiReadsText && coded.length > 0 ? 'codes_off' : 'suggested' };
 }
 
+/** ENG-811: links just merged tied to their patterns on the map now, not at the next background pass; a failure only waits for that pass. */
+async function tieNow(deps: OntologyDeps, ctx: Context): Promise<void> {
+  await inTransaction(deps.databases.pool('control'), ctx.request, (db) => tieRoutes(db, ctx.request.organisationId!)).catch((error: unknown) => {
+    deps.logger.warn('links just made could not be tied to the map; the next pass ties them', {
+      event: 'ontology.routes_untied', reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+    });
+  });
+}
+
+/** ENG-808: the confidence at which Silo itself takes a link when it makes a system's types (derivation's AUTO_CONFIDENT). */
+const PROVEN = 0.85;
+/** ENG-808: the fewest values tested, every one found, that proves a named key whose values are few. */
+const MOST_FEW = 5;
+
+/**
+ * ENG-808: the links Silo left for a person when it made a system's types (D417), because then it had only their names to go
+ * on, settled by Silo once the background tests prove them: the same route on the map validated or confirmed, its meaning
+ * established (names that stand, how its records behave, a lesson), never contradicted, at the confidence derivation itself
+ * accepts a link at. A person is then never asked what the records already showed (found in the ENG-804 trial: a sales
+ * order's customer_id, its values all customers' keys, asked about). One the records contradict, or still unproven, waits for
+ * them as before. Run in the background tests, as the person who connected the system; each settled as theirs would be
+ * (confirmed, merged, audited, undoable), and waiting for a second person where the system asks for one.
+ */
+export async function settleProvenLinks(deps: OntologyDeps, ctx: Context, connectionId: string): Promise<number> {
+  const { content, pending } = await read(deps, ctx, connectionId);
+  if (pending.length === 0) return 0;
+  const patterns = await inTransaction(deps.databases.pool('control'), ctx.request,
+    (db) => relationshipPatternRepo.listWithStatement(db, { connectionId }, 2_000), { readOnly: true });
+  const sourceOf = (typeApiName: string, connection: string) => content.objectTypes.find((t) => t.apiName === typeApiName)
+    ?.contributingObjects.find((c) => c.connectionId === connection)?.sourceObject;
+  const proven = (d: (typeof pending)[number]['decision']) => d.definition.routes.length === 1 && d.definition.routes.every((r) => {
+    const targetConnection = r.referencedConnectionId ?? r.connectionId;
+    const targetObject = r.referencedObject ?? sourceOf(d.definition.from, targetConnection);
+    const p = patterns.find((x) => x.holderConnectionId === r.connectionId && x.holderObject === r.sourceObject && x.holderField === r.foreignKeyField
+      && x.targetConnectionId === targetConnection && x.targetObject === targetObject && x.targetField === r.referencedField);
+    if (p === undefined || (p.state !== 'validated' && p.state !== 'confirmed')) return false;
+    const meaning = patternMeaning(p);
+    if (!meaning.established || meaning.authority === 'none') return false;
+    // A key with few values (ten suppliers on the orders) is proven by every one of them found, as a person joining at a
+    // glance would take it, where the names stand on their own; the AI's reading alone needs derivation's confidence.
+    const allFound = p.tested >= MOST_FEW && p.matched === p.tested && meaning.authority !== 'ai';
+    return Number(p.confidence) >= PROVEN || allFound;
+  });
+  const byProposal = new Map<string, { branchId: string; ids: string[] }>();
+  for (const held of pending.filter((x) => proven(x.decision))) {
+    const entry = byProposal.get(held.proposalId) ?? { branchId: held.branchId, ids: [] };
+    entry.ids.push(held.decision.id);
+    byProposal.set(held.proposalId, entry);
+  }
+  let settled = 0;
+  for (const [proposalId, { branchId, ids }] of byProposal) {
+    try {
+      // The proposal's branch began at main as it was then: brought up to date first, as a person's answer is.
+      await rebaseBranch(deps, ctx, branchId, {}).catch(() => undefined);
+      const decided = await confirmDecisions(deps, ctx, proposalId, ids.map((decisionId) => ({ decisionId, action: 'accept' as const })));
+      if (decided.proposal.status !== 'approved') continue;
+      await mergeProposal(deps, ctx, decided.proposal.id);
+      settled += ids.length;
+      await tieNow(deps, ctx);
+    } catch (error) {
+      deps.logger.warn('links proven by their records could not be settled; they wait for a person', {
+        event: 'ontology.proven_links_unsettled', resourceType: 'ontology_proposal', resourceId: proposalId,
+        reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+      });
+    }
+  }
+  return settled;
+}
+
 export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, connectionId: string, questionId: string,
   answer: { names?: { property: string; name: string }[] | undefined; record?: { singular: string; plural: string } | undefined; codes?: { code: string; meaning: string }[] | undefined; link?: boolean | undefined })
   : Promise<{ outcome: 'applied' | 'awaiting_review'; proposalId: string }> {
@@ -211,6 +281,8 @@ export async function answerSetupQuestion(deps: OntologyDeps, ctx: Context, conn
     const decided = await confirmDecisions(deps, ctx, held.proposalId, [{ decisionId: held.decision.id, action: answer.link ? 'accept' : 'reject' }]);
     if (decided.proposal.status !== 'approved') return { outcome: 'awaiting_review', proposalId: decided.proposal.id };
     const merged = await mergeProposal(deps, ctx, decided.proposal.id);
+    // ENG-811: the link the person made is the map's pattern followed at once, so the system's page stops counting it as waiting.
+    await tieNow(deps, ctx);
     return { outcome: 'applied', proposalId: merged.proposal.id };
   }
   const type = content.objectTypes.find((t) => t.id === typeId && t.status === 'active');

@@ -818,7 +818,7 @@ export function testPriority(p: { stale: boolean; confidence: number; tested: nu
  * Each inferred route in main tied to its pattern on the map, where it was not yet: a link applied after discovery is the
  * map's pattern followed through the ontology, never a second, unrelated link.
  */
-async function tieRoutes(db: Queryable, organisationId: string): Promise<void> {
+export async function tieRoutes(db: Queryable, organisationId: string): Promise<void> {
   const main = await ontologyBranchRepo.findMain(db);
   if (main?.headVersionId === null || main?.headVersionId === undefined) return;
   const content = await readContent(db, organisationId, main.headVersionId);
@@ -869,7 +869,8 @@ async function followUpReadings(deps: OntologyDeps, ctx: Context, connectionId: 
 }
 
 /** The background job: each link the connection holds or is referred to by, still to be tested, tested now. */
-export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
+export function relationshipTestsJob(deps: OntologyDeps,
+  settle?: (deps: OntologyDeps, ctx: Context, connectionId: string) => Promise<number>): JobHandler {
   return {
     kind: RELATIONSHIP_TESTS,
     notify: false,
@@ -932,6 +933,13 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
       if (done > 0) await applyLessons(deps, ctx).catch((error: unknown) => deps.logger.warn('what Silo learned could not be applied', {
         event: 'ontology.lessons_unapplied', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
       }));
+      // ENG-808: links left for a person when the types were made, on their names alone, settled where these tests proved them.
+      const settled = done > 0 && settle !== undefined ? await settle(deps, ctx, connectionId).catch((error: unknown) => {
+        deps.logger.warn('proven links could not be settled', {
+          event: 'ontology.proven_links_unsettled', resourceType: 'connection', resourceId: connectionId, reason: error instanceof Error ? error.message.slice(0, 200) : 'failed',
+        });
+        return 0;
+      }) : 0;
       // ENG-790: how the records of links still waiting behave (and of those only the AI's reading settles), read first.
       const failedWhole: ReadingsDone = { read: 0, failed: 1, remaining: 0 };
       const behaviour = await readLinkBehaviour(deps, ctx).catch((error: unknown) => {
@@ -950,7 +958,7 @@ export function relationshipTestsJob(deps: OntologyDeps): JobHandler {
       });
       // ENG-799: readings that failed, or were left for another pass, are read later without waiting on another connection.
       await followUpReadings(deps, ctx, connectionId, subject?.tries ?? 0, behaviour, meanings);
-      return { connectionId, tested: done, answered };
+      return { connectionId, tested: done, answered, settled };
     },
   };
 }

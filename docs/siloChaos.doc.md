@@ -1383,6 +1383,28 @@ whole numbers fall within any run of record numbers.
   Sakila's one join not found holds no value in any record, so nothing could show it. The realistic, held-out and third
   estates are unchanged (39 of 42, 28 of 35, 22 of 29, wrong as before): their references are codes, not whole numbers.
 
+### Links the records prove are settled, not asked about (stage 23, ENG-808, ENG-811)
+
+Found by the ENG-804 trial (30 December 2026), twelve systems of an invented manufacturer connected through Connect
+several. When a system's types are made, a link whose only evidence is its name (`sales_orders.customer_id` and
+`customers.customer_id`, confidence 0.5) is left for a person as a setup question (D417). A second later the background
+tests validated each from the records (36 of 36 values found), but nothing carried that back: the links stayed questions,
+and Ask could not follow a sales order to its customer.
+
+- **Settled by Silo** (`setup.settleProvenLinks`, run by the background tests as the person who connected the system).
+  A held link decision is accepted and merged where its route's pattern is validated or confirmed, its meaning
+  established on an authority other than Silo's AI alone (names that stand, behaviour, a lesson, a person), never
+  contradicted, and either at derivation's own AUTO_CONFIDENT (0.85) or, for a key with few values, every value tested
+  found (at least 5: ten suppliers on the purchase orders). Unproven or contradicted ones still wait for the person.
+- **Tied at once** (`tieRoutes`, ENG-811). A link merged from a person's answer or settled by Silo is tied to its pattern
+  straight away, so the system's page stops counting it as a question.
+- **Measured on 30 December 2026** (Quellbrook, 12 systems, 80 true keys between them; AI unreachable throughout):
+
+  | | Links made by Silo alone | Wrong | After the person's yes/no answers |
+  |---|---|---|---|
+  | Before (first organisation) | 69 of 80 | 0 | |
+  | After (fresh organisation) | 71 of 80 (and the 2 with few values once the threshold for few values was added) | 0 | 79 of 80 after 19 answers |
+
 ### Where it lives
 
 The map, the engine and discovery are the ontology service's (`services/ontology/relationshipMap.service.ts`,
@@ -1417,6 +1439,7 @@ Each stage is an ENG item under ENG-636, built and tested in order.
 | 20. Learning from a few questions (ENG-800) | Learn continuously | The five questions whose answers teach most, asked at setup; lessons about names and systems applied to the rest as readings, listed and forgettable | CH-108 targets |
 | 21. As accurate as a person building the pipeline (ENG-801) | Validate deterministically | Copied details, two fields claiming one record, date stamps, detail words and dates as databases write them; public sample databases as estates, their own keys the answer | CH-108 targets; no FDE (Tommy, 27 Dec) |
 | 22. Whole numbers named for a role (ENG-802) | Discover probabilistically | Whole-number fields named as references collected with the kinds their values fit; Silo's AI chooses by name; tested as named, its meaning waiting for a person unless its records check it | CH-108 targets (found) |
+| 23. Links the records prove are settled (ENG-808, ENG-811) | Validate and settle | A link left for a person on its name alone is accepted by Silo once the background tests prove it from the records; tied to the map at once | CH-31 (fewer questions) |
 
 ## What stays open
 

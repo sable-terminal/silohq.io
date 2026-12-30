@@ -19,6 +19,7 @@ import {
 import { jobWorker } from '../../services/jobs/jobs.service.ts';
 import { typesJob } from '../../services/ontology/derivation.service.ts';
 import { relationshipTestsJob } from '../../services/ontology/relationshipMap.service.ts';
+import { settleProvenLinks } from '../../services/ontology/setup.service.ts';
 import {
   abandonBranch, approveProposal, confirmDecisions, getBranch, getBranchChanges, getProposal, listBranches, listProposals, mergeProposal,
   deriveAndApply, openBranch, proposeOwnElement, rebaseBranch, rejectProposal, startDerivation, startDeriveAndApply, submitProposal, withdrawProposal,
@@ -52,7 +53,7 @@ export function createOntologyService(options: {
       };
       // C.H.A.O.S (D441): links found are tested in the background, as the person who connected the system (CH-23).
       const tests = jobWorker({ databases: deps.databases, services: deps.services, logger: deps.logger }, {
-        service: 'ontology', handlers: [relationshipTestsJob(ontologyDeps), typesJob(ontologyDeps)], concurrency: 2,
+        service: 'ontology', handlers: [relationshipTestsJob(ontologyDeps, settleProvenLinks), typesJob(ontologyDeps)], concurrency: 2,
       });
       ontologyDeps.wakeJobs = () => tests.wake();
       const c = ontologyController(ontologyDeps);
