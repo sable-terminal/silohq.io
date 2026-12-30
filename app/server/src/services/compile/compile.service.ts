@@ -942,10 +942,17 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         } else {
           const bindingId = Object.keys(parameters).length > 0 ? uuidv7() : null;
           if (bindingId !== null) await keepBinding(deps, ctx, bindingId, planId, parameters);
-          await inTransaction(deps.databases.pool('control'), ctx.request, (db) => questionPlanRepo.remember(db, {
-            id: uuidv7(), organisationId: ctx.request.organisationId!, questionKey: memoryKey, compiledManifestId: planId, planBindingId: bindingId,
-            ontologyVersionId: versionId, createdByMembershipId: ctx.request.membershipId ?? null,
-          }));
+          // Asked at high effort, the plan made is kept for the same words at every effort: asking harder is how a person
+          // replaces a kept plan that answered wrongly.
+          const keys = effort === 'high' ? (['high', 'medium', 'low'] as const).map((e) => questionKey(ctx.request.organisationId!, input.question, versionId, access, e)) : [memoryKey];
+          await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+            for (const key of keys) {
+              await questionPlanRepo.remember(db, {
+                id: uuidv7(), organisationId: ctx.request.organisationId!, questionKey: key, compiledManifestId: planId, planBindingId: bindingId,
+                ontologyVersionId: versionId, createdByMembershipId: ctx.request.membershipId ?? null,
+              });
+            }
+          });
         }
       } catch (error) {
         deps.logger.failure('a question\'s plan could not be kept for asking again', error, { event: 'compile.plan_memory_failed', resourceId: planId });
@@ -974,13 +981,15 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
 
   // ENG-830: a question asked on its own (no thread before it, nothing open, no choice or correction, no AI agent) is
   // answered by the plan its first asking was checked into, while the organisation's model, what the asker may see and the
-  // effort asked for are the same: the same words on Monday and Tuesday give the same answer. Asking again with more
-  // effort, or rephrasing, plans it afresh and keeps that instead.
+  // effort asked for are the same: the same words on Monday and Tuesday give the same answer. Asked at high effort, or
+  // rephrased, it is planned afresh, and that plan is kept instead.
   const memoryKey = deps.keepPlans !== false && input.priorPlanIds.length === 0 && (input.conversation ?? []).length === 0 && input.open === undefined
     && input.chosen === undefined && input.aiAgent === undefined && input.repair === undefined && input.rephraseOf === undefined
     && input.focus === undefined && (input.intents !== true || input.replies === true)
     ? questionKey(ctx.request.organisationId!, input.question, versionId, access, effort) : undefined;
-  if (memoryKey !== undefined && empty === undefined) {
+  // At high effort it is always planned afresh (and the plan kept for every effort): how a kept plan that answered wrongly
+  // is replaced.
+  if (memoryKey !== undefined && empty === undefined && effort !== 'high') {
     const kept = await recall(deps, ctx, memoryKey, versionId);
     if (kept !== undefined) {
       const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened: false } };

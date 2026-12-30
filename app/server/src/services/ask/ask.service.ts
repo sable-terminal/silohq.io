@@ -722,13 +722,14 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     ...(computes ? { computes: true, blocks } : {}),
   };
   const first: CompileOutcome = await deps.engine.compile(request, caller);
-  // ENG-827: a document asked for. This turn says what is being written; then each part is asked as a turn of its own,
-  // answered and checked as any question is, and the document is written from their answers (writeDocument). A part that
-  // asks for a document again is not answered as one.
+  // ENG-827: a document asked for. Each part is asked first as a turn of its own, answered and checked as any question is
+  // (the person sees Silo still asking meanwhile); then this turn says what was written, and the document is made from the
+  // parts' answers. A part that asks for a document again is not answered as one.
   const document = first.outcome === 'document' && part !== true ? first : undefined;
+  const sections = document === undefined ? undefined : await askParts(deps, ctx, threadId, input, document, at);
   const compiled: CompileOutcome = first.outcome !== 'document' ? first
     : part === true ? { outcome: 'refusal', reason: 'no_plan', narrowing: 'ask this part as one question about your records' }
-      : { outcome: 'reply', text: documentReply(first), tokensCharged: first.tokensCharged, rephraseUncharged: first.rephraseUncharged };
+      : { outcome: 'reply', text: documentReply(first, sections!), tokensCharged: first.tokensCharged, rephraseUncharged: first.rephraseUncharged };
   // ENG-625: worked out, checked, and written again where the model can put it right; its own charge key each time.
   const computed = compiled.outcome === 'computation'
     ? await workOut(deps, caller, compiled, (repair) => deps.engine.compile({ ...request, chargeKey: `${chargeKey}.${repair.attempt}`, repair }, caller), at)
@@ -939,27 +940,30 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
       }),
     };
   });
-  if (document === undefined) return recorded;
-  await writeDocument(deps, ctx, threadId, input, recorded.turn.sequence, document);
+  if (document === undefined || sections === undefined) return recorded;
+  await makeDocument(deps, me, ctx.correlationId, threadId, recorded.turn.sequence, document.title, sections);
   return { ...recorded, turn: { ...recorded.turn, made: (await inTransaction(pool, me.request, (db) => madeAt(db, threadId), { readOnly: true })).get(recorded.turn.sequence) ?? null } };
 }
 
-/** ENG-827: what the turn asking for a document says: what is being written, and from what. */
-function documentReply(d: { title: string; parts: { heading: string }[] }): string {
-  return `Writing "${d.title}" beside the conversation from ${d.parts.length} questions, each asked and answered from your records below: `
-    + `${d.parts.map((p) => p.heading).join('; ')}. A part Silo cannot answer is said in it, never filled in.`;
+type Section = { heading: string; answer?: { sequence: number; manifestId: string }; unanswered?: string };
+
+/** ENG-827: what the turn asking for a document says: what was written, from which questions, and what could not be answered. */
+function documentReply(d: { title: string; parts: { heading: string }[] }, sections: readonly Section[]): string {
+  const unanswered = sections.filter((s) => s.answer === undefined).length;
+  return `Wrote "${d.title}" beside the conversation from ${d.parts.length} questions, each asked and answered from your records above: `
+    + `${d.parts.map((p) => p.heading).join('; ')}.${unanswered === 0 ? '' : ` ${unanswered === 1 ? 'One part' : `${unanswered} parts`} could not be answered from your records, and the document says so in its place, never filling it in.`}`;
 }
 
 /**
- * ENG-827: each part of a document asked as a question of its own (a turn of the thread, answered and checked as any is),
- * then the document written beside the conversation from their answers, each part under its heading; a part that was not
- * answered says why in its place.
+ * ENG-827: each part of a document asked as a question of its own (a turn of the thread, answered and checked as any is);
+ * the document is then written beside the conversation from their answers, each part under its heading, and a part that
+ * was not answered says why in its place.
  */
-async function writeDocument(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, sequence: number,
-  d: { title: string; parts: { heading: string; question: string }[] }): Promise<void> {
-  const me = member(ctx);
-  const sections: { heading: string; answer?: { sequence: number; manifestId: string }; unanswered?: string }[] = [];
+async function askParts(deps: AskDeps, ctx: Context, threadId: string, input: AskInput, d: { title: string; parts: { heading: string; question: string }[] },
+  at: (stage: AskStage) => Promise<void>): Promise<Section[]> {
+  const sections: Section[] = [];
   for (const [i, p] of d.parts.entries()) {
+    await at('reading');
     try {
       const asked = await ask(deps, { ...ctx, idempotencyKey: `${ctx.idempotencyKey ?? threadId}.part${i + 1}` }, threadId, {
         question: p.question, tool: 'answer', advanced: input.advanced, ...(input.effort === undefined ? {} : { effort: input.effort }),
@@ -971,12 +975,16 @@ async function writeDocument(deps: AskDeps, ctx: Context, threadId: string, inpu
         ? { heading: p.heading, answer: { sequence: t.sequence, manifestId: t.manifestId } }
         : { heading: p.heading, unanswered: `Silo could not answer this part from your records${why}.` });
     } catch (error) {
+      if (isAbort(error)) throw error;
       deps.logger.failure('a part of a document Ask was writing could not be asked', error, { event: 'ask.document_part_failed', resourceId: threadId });
       sections.push({ heading: p.heading, unanswered: 'Silo could not ask this part just now.' });
     }
   }
-  await makeDocument(deps, me, ctx.correlationId, threadId, sequence, d.title, sections);
+  return sections;
 }
+
+/** A job cancelled while a document's parts were asked stops there, as any question stops. */
+const isAbort = (error: unknown): boolean => error instanceof Error && (error.name === 'AbortError' || /aborted|cancel/i.test(error.message));
 
 /**
  * The explanation and navigation tools (36.4): about a subject named by reference, answered

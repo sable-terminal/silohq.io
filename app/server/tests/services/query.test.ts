@@ -2022,15 +2022,15 @@ describe('what Ask makes (D418)', () => {
     const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Write a brief for the new manager: open invoices and the weather at the depot' } }, keyed(root));
     modelReplies.length = 0;
     assert.equal(asked.turn.outcome, 'reply', JSON.stringify(asked.turn).slice(0, 400));
-    assert.match(asked.turn.reply ?? '', /^Writing "Invoices brief for the new manager" beside the conversation from 2 questions/);
+    assert.match(asked.turn.reply ?? '', /^Wrote "Invoices brief for the new manager" beside the conversation from 2 questions, each asked and answered from your records above: Open invoices; Weather at the depot\. One part could not be answered/);
     assert.ok(asked.turn.made !== null, 'the document is made at the turn that asked for it');
     const { turns } = await client.call(getThread, { params: { threadId: thread.id } }, cell.as(root));
-    assert.deepEqual(turns.map((t) => [t.sequence, t.outcome]), [[1, 'reply'], [2, 'answer'], [3, 'refusal']], 'each part a turn of its own');
-    assert.equal(turns[1]!.question, 'Which invoices are open this year?');
+    assert.deepEqual(turns.map((t) => [t.sequence, t.outcome]), [[1, 'answer'], [2, 'refusal'], [3, 'reply']], 'each part a turn of its own, asked first; then what was written');
+    assert.equal(turns[0]!.question, 'Which invoices are open this year?');
     const doc = await client.call(readAskArtifact, { params: { artifactId: asked.turn.made!.artifactId } }, cell.as(root));
     assert.equal(doc.title, 'Invoices brief for the new manager');
     const shown = doc.blocks.map((b) => (b.kind === 'answer' ? `answer ${b.sequence}` : `${b.style}: ${b.text}`));
-    assert.deepEqual(shown.slice(0, 3), ['heading: Open invoices', 'answer 2', 'heading: Weather at the depot']);
+    assert.deepEqual(shown.slice(0, 3), ['heading: Open invoices', 'answer 1', 'heading: Weather at the depot']);
     assert.match(shown[3]!, /^paragraph: Silo could not answer this part from your records/, 'said, never filled in');
     assert.equal(shown.length, 4);
   });
@@ -2408,6 +2408,16 @@ describe('the same question, the same plan (D413)', () => {
       'select uses from ontology.question_plans where compiled_manifest_id = $1', [first.compiled_manifest_id])).rows[0] as { uses: number })).uses, first.uses + 1);
     const harder = await cell.client('gateway').call(compileQuestion, { body: { question: 'Which invoices are open right now?', effort: 'high' } }, keyed(root));
     assert.equal(harder.outcome, 'refusal', 'asked with more effort, the model plans it afresh');
+    // A plan made at high effort replaces the kept one for every effort: how a wrong kept plan is put right.
+    modelReplies.length = 0;
+    await flushRedisData();
+    modelReplies.push({ outcome: 'plan', plan: { nodes: [{ objectType: 'invoice', filters: [{ property: 'status', op: 'eq', value: 'paid' }] }], select: [{ node: 0, property: 'invoice_id' }], sort: [] } });
+    const corrected = await cell.client('gateway').call(compileQuestion, { body: { question: 'Which invoices are open right now?', effort: 'high' } }, keyed(root));
+    assert.equal(corrected.outcome, 'answer');
+    const now = await ask('Which invoices are open right now?');
+    assert.equal(now.outcome, 'answer');
+    if (now.outcome !== 'answer' || corrected.outcome !== 'answer') return;
+    assert.equal(now.planId, corrected.planId, 'asked again at medium effort: the plan made at high effort');
     modelReplies.length = 0;
   });
 });
