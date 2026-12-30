@@ -9,7 +9,7 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useState } from 'react';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
@@ -130,10 +130,14 @@ function Directory() {
 type Candidate = { id: string; title: string };
 
 /** The objects of a type to choose from: its first 200, by title, read as the person. */
-function useCandidates(type: ObjectType | undefined, ontologyVersionId: string | undefined) {
+function useCandidates(type: ObjectType | undefined, ontologyVersionId: string | undefined, find = '') {
   const title = type?.properties.find((p) => p.identityId === type.titleProperty);
+  // ENG-812: a type with more objects than one page shows is searched by its title, so any of them can be chosen.
+  const wanted = find.trim();
+  const filters = wanted === '' || title === undefined ? [] : [{ property: title.identityId, op: 'contains' as const, value: { param: 'find' } }];
   const read = useQuery('runStructuredPlan', type === undefined || ontologyVersionId === undefined ? null : {
-    body: { plan: { schemaVersion: '1', ontologyVersionId, nodes: [{ objectTypeId: type.id, filters: [] }], select: title === undefined ? [] : [{ node: 0, property: title.identityId }], limit: 200 }, parameters: {} },
+    body: { plan: { schemaVersion: '1', ontologyVersionId, nodes: [{ objectTypeId: type.id, filters }], select: title === undefined ? [] : [{ node: 0, property: title.identityId }], limit: 200 },
+      parameters: filters.length === 0 ? {} : { find: wanted } },
   });
   const out = read.data;
   const candidates: Candidate[] | undefined = out === undefined || out.outcome !== 'answer' ? undefined : out.result.page.objects.map((o) => ({
@@ -159,7 +163,11 @@ function NewScenario({ onClose }: { onClose: () => void }) {
   const [mode, setMode] = useState<'deterministic' | 'probabilistic'>('deterministic');
   const [hops, setHops] = useState('4');
   const type = vocabulary?.objectTypes.find((t) => t.id === typeId);
-  const { read, candidates, refusal } = useCandidates(type, vocabulary?.ontologyVersionId);
+  const [find, setFind] = useState('');
+  const searched = useDeferredValue(find);
+  const { read, candidates, refusal } = useCandidates(type, vocabulary?.ontologyVersionId, searched);
+  // Those chosen stay chosen, and named, while another search shows others.
+  const [titles, setTitles] = useState<Record<string, string>>({});
   const d = { value: Number(amount), unit };
   return (
     <Dialog open onClose={onClose} title="New scenario" size="lg" busy={save.pending}
@@ -182,15 +190,21 @@ function NewScenario({ onClose }: { onClose: () => void }) {
         <SelectField label="What fails" required value={typeId} placeholder="Choose an object type" onChange={(e) => {
           setTypeId(e.target.value);
           setChosen([]);
+          setFind('');
         }} options={(vocabulary?.objectTypes ?? []).map((t) => ({ value: t.id, label: t.pluralName }))} />
         {typeId !== '' ? (
           <fieldset className={styles.fieldset}>
             <legend>Which (up to 100)</legend>
+            <TextField label="Find" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Part of its name or number"
+              hint={chosen.length > 0 ? `${plural(chosen.length, 'chosen')}${chosen.some((id) => !(candidates ?? []).some((c) => c.id === id)) ? `: ${chosen.map((id) => titles[id] ?? id.slice(0, 8)).join(', ')}` : ''}` : 'Shows the first 200; type to find any of them.'} />
             {refusal !== undefined ? <p className={styles.muted}>{refusal}</p> : read.error !== undefined ? <ErrorMessage error={read.error} onRetry={read.refetch} />
-              : candidates === undefined ? <Loading label="Reading its objects" block={false} /> : candidates.length === 0 ? <EmptyNote>No objects you may see.</EmptyNote> : (
+              : candidates === undefined ? <Loading label="Reading its objects" block={false} /> : candidates.length === 0 ? <EmptyNote>{searched.trim() === '' ? 'No objects you may see.' : 'None of them has that in its name.'}</EmptyNote> : (
                 <div className={styles.checks}>{candidates.map((c) => (
                   <Checkbox key={c.id} label={c.title} checked={chosen.includes(c.id)} disabled={!chosen.includes(c.id) && chosen.length >= 100}
-                    onChange={(e) => setChosen(e.target.checked ? [...chosen, c.id].slice(0, 100) : chosen.filter((x) => x !== c.id))} />
+                    onChange={(e) => {
+                      setTitles({ ...titles, [c.id]: c.title });
+                      setChosen(e.target.checked ? [...chosen, c.id].slice(0, 100) : chosen.filter((x) => x !== c.id));
+                    }} />
                 ))}</div>
               )}
           </fieldset>
