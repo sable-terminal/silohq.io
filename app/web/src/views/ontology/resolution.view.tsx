@@ -133,9 +133,9 @@ function AuthorityEvidence({ proposal: b }: { proposal: Extract<ResolutionPropos
     <Section title="Why" description={`Decided on: ${BASIS[b.evidence.basis]}. ${plural(b.evidence.disputed, 'disagreement')} among ${plural(b.evidence.shared, 'object')} held in more than one system.`}>
       <DataTable label="Each system" rows={b.evidence.systems} rowKey={(x) => x.connectionId} dense columns={[
         { id: 'system', header: 'System', primary: true, cell: (x) => <>{name(x.connectionId)}{x.connectionId === b.winningConnectionId ? <> <Badge tone="accent">proposed</Badge></> : null}{x.home ? <> <Badge>made from</Badge></> : null}</> },
-        { id: 'holds', header: 'Disagreements it holds', align: 'end', cell: (x) => formatNumber(x.holds) },
-        { id: 'written', header: 'Written as the rest', align: 'end', cell: (x) => (b.evidence.compared === 0 ? '—' : pct(x.writtenAsTheRest, x.holds)) },
-        { id: 'agrees', header: 'Agrees with a third', align: 'end', cell: (x) => formatNumber(x.agreesWithOthers) },
+        { id: 'holds', header: 'Disagreements', align: 'end', cell: (x) => formatNumber(x.holds) },
+        { id: 'written', header: 'As the rest', align: 'end', cell: (x) => (b.evidence.compared === 0 ? '—' : pct(x.writtenAsTheRest, x.holds)) },
+        { id: 'agrees', header: 'With a third', align: 'end', cell: (x) => formatNumber(x.agreesWithOthers) },
       ]} />
       <p className={styles.muted}>Approving it says this system decides the value wherever they disagree; each object still shows what every system holds. It can be revoked under Which system wins.</p>
     </Section>
