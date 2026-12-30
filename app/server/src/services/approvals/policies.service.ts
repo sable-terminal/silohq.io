@@ -50,7 +50,8 @@ function refusedByDatabase(error: unknown): never {
     throw new AppError('validation', 'the marking condition names a marking this organisation does not have', { code: 'approval_policy.marking_unknown' });
   }
   if (mapped.details['sqlstate'] === '23514') {
-    throw new AppError('validation', 'the policy breaks a rule the database holds (a physical policy needs two approvers; a scope_admin policy needs an admin)', { code: 'approval_policy.invalid' });
+    // ENG-809: the rule it broke, in the words of the form that made it.
+    throw new AppError('validation', 'no one could approve under this policy: for "An administrator of the scope", someone must hold an active role on the organisation or on a team the system belongs to; a policy for physical changes needs at least two approvals', { code: 'approval_policy.invalid' });
   }
   throw error;
 }

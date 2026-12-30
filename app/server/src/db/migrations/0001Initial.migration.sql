@@ -19228,18 +19228,19 @@ begin
       select s.path into v_path from iam.scopes s
       where s.organisation_id = new.organisation_id and s.id = v_scope_id;
     end if;
+    -- ENG-809: an assignment on the whole organisation (no scope) reaches every scope.
     if not exists (
          select 1
          from iam.role_assignments ra
-         join iam.scopes s on s.organisation_id = ra.organisation_id and s.id = ra.on_scope_id
+         left join iam.scopes s on s.organisation_id = ra.organisation_id and s.id = ra.on_scope_id
          join iam.memberships m on m.organisation_id = ra.organisation_id and m.id = ra.membership_id
          where ra.organisation_id = new.organisation_id
            and ra.revoked_at is null
            and ra.silenced_at is null
            and (ra.expires_at is null or ra.expires_at > now())
            and m.status = 'active'
-           and s.archived_at is null
-           and (v_path is null or s.path operator(public.@>) v_path)) then
+           and (ra.on_scope_id is null
+                or (s.archived_at is null and (v_path is null or s.path operator(public.@>) v_path)))) then
       raise exception 'a scope_admin policy needs an admin in a scope reaching the connection'
         using errcode = 'check_violation';
     end if;
