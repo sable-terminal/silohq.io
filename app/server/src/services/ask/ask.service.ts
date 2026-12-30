@@ -769,7 +769,9 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   const sealedComputation = computed !== undefined && sealed !== null
     ? await deps.vault.seal({ organisationId: me.organisationId, threadId, turnId, question: JSON.stringify(computed.kept), column: 'computation' }) : null;
   // D418: an answer opens as a thing of its own beside the conversation, its words sealed before the turn is recorded.
-  const artifact = answered && replacing === undefined ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
+  // ENG-827: a document's part is shown in the document, not as a thing of its own beside the conversation.
+  const artifact = answered && replacing === undefined && part !== true
+    ? await prepareForAnswer(deps, me, compiled.outcome === 'plan' ? compiled.subject : undefined, input.question) : undefined;
   const recorded = await inTransaction(pool, me.request, async (db) => {
     const thread = await ownThread(db, me, threadId, true);
     await withdrawn(db, reserved);

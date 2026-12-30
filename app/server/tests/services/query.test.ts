@@ -2045,6 +2045,8 @@ describe('what Ask makes (D418)', () => {
     const { turns } = await client.call(getThread, { params: { threadId: thread.id } }, cell.as(root));
     assert.deepEqual(turns.map((t) => [t.sequence, t.outcome]), [[1, 'answer'], [2, 'refusal'], [3, 'reply']], 'each part a turn of its own, asked first; then what was written');
     assert.equal(turns[0]!.question, 'Which invoices are open this year?');
+    const { artifacts } = await client.call(listAskArtifacts, { params: { threadId: thread.id } }, cell.as(root));
+    assert.deepEqual(artifacts.map((a) => a.id), [asked.turn.made!.artifactId], 'the document alone beside the conversation: its parts are in it');
     const doc = await client.call(readAskArtifact, { params: { artifactId: asked.turn.made!.artifactId } }, cell.as(root));
     assert.equal(doc.title, 'Invoices brief for the new manager');
     const shown = doc.blocks.map((b) => (b.kind === 'answer' ? `answer ${b.sequence}` : `${b.style}: ${b.text}`));
