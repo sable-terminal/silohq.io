@@ -6,6 +6,7 @@
 // those changes (the simulation service prices them). Nothing is estimated here.
 
 import Link from 'next/link';
+import { useEffect, useState } from 'react';
 import { Button } from '../../components/button.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
 import { Time } from '../../components/time.component.tsx';
@@ -37,7 +38,11 @@ const VERDICT_WORDS = { better: 'better', worse: 'worse', unchanged: 'no change'
  * worked out with a response says why.
  */
 export function ResponsesCompared({ scenarioId }: { scenarioId: string }) {
-  const compared = useQuery('compareSimulationResponses', { params: { scenarioId } });
+  // ENG-821: read again every few seconds while a response is being simulated, until it is.
+  const [walking, setWalking] = useState(false);
+  const compared = useQuery('compareSimulationResponses', { params: { scenarioId } }, walking ? { refreshMs: 3_000 } : {});
+  const anyWalking = compared.data?.responses.some((r) => r.simulating) === true;
+  useEffect(() => setWalking(anyWalking), [anyWalking]);
   const simulate = useMutation('openSimulationBranch', { invalidates: ['compareSimulationResponses', 'readSimulationBranch', 'listSimulationBranches'] });
   const say = useToast();
   const c = compared.data;
@@ -95,7 +100,7 @@ export function ResponsesCompared({ scenarioId }: { scenarioId: string }) {
                 <th scope="row">{row.label}</th>
                 {disruptionCell(c.baseline, 'baseline', row.label, row.of)}
                 {c.responses.map((r) => (r.disruption === null
-                  ? <td key={r.branchId} className={styles.muted}>{row.label === 'Reached' ? 'Not simulated' : ''}</td>
+                  ? <td key={r.branchId} className={styles.muted} {...(r.simulating && row.label === 'Reached' ? { role: 'status' } : {})}>{row.label !== 'Reached' ? '' : r.simulating ? 'Being simulated…' : 'Not simulated'}</td>
                   : disruptionCell(r.disruption, r.branchId, row.label, row.of)))}
               </tr>
             ))}

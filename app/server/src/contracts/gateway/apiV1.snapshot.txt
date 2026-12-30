@@ -46455,6 +46455,7 @@ op GET /api/v1/simulation/scenarios/{scenarioId}/responses compareSimulationResp
             unpriced string!?
             verdict string!?
             withResponse number!?
+        simulating boolean!
         staged integer!
         status string! enum=closed|open|partially_promoted|promoted
     scenarioId string:uuid!

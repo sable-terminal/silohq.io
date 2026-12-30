@@ -176,6 +176,11 @@ export const responseComparison = z.object({
     notPriced: z.array(z.object({ stagedActionId: z.uuid(), reason: z.string() })),
     /** Its latest opening; null where it has not been opened (simulated) yet. */
     disruption: disruptionView.nullable(),
+    /**
+     * ENG-821: an opening of it is being simulated now (opened, and walking; it finishes if the page is left): the
+     * comparison says so, and is read again, rather than saying it was never simulated.
+     */
+    simulating: z.boolean(),
     /** One per metric above, in its order. */
     prices: z.array(z.object({
       metricId: z.uuid(),

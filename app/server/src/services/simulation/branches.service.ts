@@ -754,10 +754,13 @@ export async function compareResponses(deps: SimulationDeps, ctx: Context, scena
     const branches = (await scenarioBranchRepo.listForScenario(db, scenarioId)).filter((b) => b.createdBy === who.membershipId && b.status !== 'closed');
     const latest = new Map<string, string | undefined>();
     for (const b of branches) latest.set(b.id, (await simulationRunRepo.latestForBranch(db, b.id))?.id);
+    // ENG-821: an opening still walking, newer than the latest finished.
+    const simulating = new Set<string>();
+    for (const b of branches) if (await simulationRunRepo.runningForBranch(db, b.id)) simulating.add(b.id);
     const staged = new Map<string, StagedAction[]>();
     for (const b of branches) staged.set(b.id, (await stagedActionRepo.listForBranch(db, b.id)).filter((x) => x.promotedActionId === null));
     return {
-      scenario, branches, latest, staged, graphVersion: Number(await graphStateRepo.current(db, who.organisationId)),
+      scenario, branches, latest, staged, simulating, graphVersion: Number(await graphStateRepo.current(db, who.organisationId)),
       baseline: (await simulationRunRepo.latestForScenario(db, scenario.id))?.id,
     };
   }, { readOnly: true });
@@ -854,6 +857,7 @@ export async function compareResponses(deps: SimulationDeps, ctx: Context, scena
     view.responses.push({
       branchId: r.branch.id, name: r.branch.name, label: `Scenario branch: ${r.branch.name}`, status: r.branch.status as ResponseComparison['responses'][number]['status'],
       staged: r.staged, notPriced: r.notPriced, disruption: runId === undefined ? null : disruptionOf(await readRun(deps, ctx, runId), read.graphVersion), prices,
+      simulating: read.simulating.has(r.branch.id),
     });
   }
 

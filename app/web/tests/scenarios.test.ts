@@ -135,6 +135,10 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     await table.getByRole('columnheader', { name: 'No response' }).waitFor();
     const reached = table.getByRole('row', { name: /^Reached/ });
     const cells = async () => (await reached.getByRole('cell').allInnerTexts()).map((t) => t.trim());
+    // ENG-821: the opening its branch page began may still be walking when the page is left: the comparison says it is
+    // being simulated, and shows what it reaches once done, never "Not simulated".
+    await reached.getByRole('cell').nth(1).filter({ hasText: /^(\d+|Being simulated…)$/ }).waitFor();
+    await reached.getByRole('cell').nth(1).filter({ hasText: /^\d+$/ }).waitFor({ timeout: 60_000 });
     const [baseline, switched, held] = await cells();
     assert.match(baseline!, /^\d+$/, 'the scenario\'s own latest run, counted');
     // Its branch page opened Switch suppliers; nothing is staged, so it reaches what the scenario does.

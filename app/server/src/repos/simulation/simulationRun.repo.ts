@@ -50,6 +50,15 @@ export const simulationRunRepo = {
     return rows[0] as SimulationRun | undefined;
   },
 
+  /** ENG-821: whether an opening of the branch is running now, begun after its latest completed one (an hour at most: one stuck longer is not counted). */
+  async runningForBranch(db: Queryable, branchId: string): Promise<boolean> {
+    const { rows } = await db.query(
+      `select 1 from simulation.simulation_runs r where r.branch_id = $1 and r.status = 'running' and r.started_at > now() - interval '1 hour'
+         and r.started_at > coalesce((select max(started_at) from simulation.simulation_runs c where c.branch_id = $1 and c.status = 'completed'), '-infinity')
+       limit 1`, [branchId]);
+    return rows.length > 0;
+  },
+
   /** A scenario's latest completed run of its own (not a branch's). */
   async latestForScenario(db: Queryable, scenarioId: string): Promise<SimulationRun | undefined> {
     const { rows } = await db.query(
