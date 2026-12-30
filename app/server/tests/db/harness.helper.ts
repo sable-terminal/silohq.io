@@ -297,6 +297,11 @@ export async function createHarness(options: { keep?: { name: string; reuse: boo
         connectionString: urlFor(ADMIN_URL, database === 'cell' ? cell : directory, login, PASSWORD),
         ...connectionDefaults,
       });
+      // ENG-822: a connection lost while idle is said on its next query, never the end of the process (npm run try keeps
+      // these for its whole life: one dropped connection stopped both local Silos).
+      client.on('error', (error: Error) => {
+        console.warn(`a ${login} connection to the test database was lost: ${error.message}`);
+      });
       await client.connect();
       // The migration logins act as the migration role, as the runner does.
       if (login === 'test_migrate') await client.query('set role silo_migrate');
