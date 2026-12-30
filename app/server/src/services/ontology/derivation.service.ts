@@ -68,8 +68,12 @@ const snake = (name: string): string => {
 const words = (name: string): string => name.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_\-.]+/g, ' ').trim();
 const title = (name: string): string => words(name).replace(/\b\w/g, (c) => c.toUpperCase());
 /** ENG-779: a type's name in one case whatever its source wrote ("Work Order" beside "Purchase order"): sentence case, acronyms kept. */
-const ACRONYMS = /^(id|po|sku|vat|url|api|uk|us|eu|crm|erp|hr|it|kpi|sla|rma|gl|ap|ar)$/i;
-const sentence = (name: string): string => name.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').map((w, i) => (ACRONYMS.test(w) || (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w.toUpperCase()
+// ENG-806: and the ones operations systems use (a bill of materials, a nonconformance, a goods received note).
+const ACRONYMS = /^(id|po|sku|vat|url|api|uk|us|eu|crm|erp|hr|it|kpi|sla|rma|gl|ap|ar|bom|ncr|grn|rfq|ecn|eco|coc|oem|wip|sop|mro)$/i;
+/** ENG-806: an acronym for the many (KPIs, POs, IDs): never a word of its own ("its", "us"). */
+const PLURAL_ACRONYM = /^(id|po|sku|kpi|sla|rma|bom|ncr|grn|rfq|ecn|eco|coc|oem|sop)s$/i;
+const sentence = (name: string): string => name.replace(/_+/g, ' ').replace(/\s+/g, ' ').trim().split(' ').map((w, i) => (PLURAL_ACRONYM.test(w) ? `${w.slice(0, -1).toUpperCase()}s`
+  : ACRONYMS.test(w) || (w.length > 1 && w === w.toUpperCase() && /[A-Z]/.test(w)) ? w.toUpperCase()
   : i === 0 ? w.charAt(0).toUpperCase() + w.slice(1).toLowerCase() : w.toLowerCase())).join(' ');
 /**
  * Words whose plural is not made with -s (7 Dec 2026: a system's "people" became the type People, linked as "has peoples";
@@ -98,6 +102,7 @@ const singular = (display: string): string => lastWord(display, (w) => {
   const lower = w.toLowerCase();
   if (UNCOUNTED.has(lower) || IRREGULAR[lower] !== undefined) return w;
   if (ONE_OF[lower] !== undefined) return likeCase(w, ONE_OF[lower]!);
+  if (PLURAL_ACRONYM.test(w)) return w.slice(0, -1);
   return /[^aeiou]ies$/i.test(w) ? `${w.slice(0, -3)}y`
     : /(ss|us|is)$/i.test(w) ? w : /(sses|ches|shes|xes|zes|uses)$/i.test(w) ? w.slice(0, -2) : /s$/i.test(w) ? w.slice(0, -1) : w;
 });
@@ -257,7 +262,7 @@ function proposeObjectType(source: SourceSchema, o: SourceObject, apiName: strin
     properties: o.fields.map((f) => {
       const m = meanings.get(f.name);
       return {
-        apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? title(f.name), description: undefined, dataType: dataTypeOf(f),
+        apiName: propertyOf.get(f.name)!, displayName: aliases?.get(f.name) ?? sentence(title(f.name)), description: undefined, dataType: dataTypeOf(f),
         // D401: an amount beside a currency is money in it; D409: a date read from text says how it is written.
         typeParams: m?.kind === 'date' ? { written: m.written }
           : currencyField !== undefined && MONEY_NAMES.test(f.name) && (PROPOSED_TYPE[f.type] === 'decimal' || PROPOSED_TYPE[f.type] === 'integer')
@@ -882,14 +887,17 @@ async function deriveAndApplyNow(deps: OntologyDeps, ctx: Context, connectionId:
     } else if (own !== undefined && own.kind === 'object_type') {
       // Called and told apart as the person said, where they said.
       const choice = chosen.get(object);
-      const named = choice?.displayName !== undefined && choice.displayName !== own.definition.displayName;
+      // ENG-806: the same name in another case or number (the connector's "Po Approvals" for Silo's "PO approval", as a
+      // person or Connect several accepts what was offered) is not a new name: Silo's, sentence case with acronyms kept, stands.
+      const named = choice?.displayName !== undefined && choice.displayName !== own.definition.displayName
+        && sentence(singular(choice.displayName)).toLowerCase() !== own.definition.displayName.toLowerCase();
       const keyed = choice?.identifier?.length === 1 && own.definition.contributingObjects.some((c) => c.sourceObject === object && c.identifierFieldPath !== choice.identifier![0]);
       const readFrom = choice?.readFrom;
       const points = readFrom !== undefined && own.definition.properties.some((p) => p.mappings.some((m) => m.sourceObject === object && m.fieldPath === readFrom.field));
       inputs.push(named || keyed || points ? {
         decisionId: own.id, action: 'correct', objectType: {
           ...own.definition,
-          ...(named ? { displayName: choice.displayName!, pluralName: pluralOf(choice.displayName!) } : {}),
+          ...(named ? { displayName: choice.displayName!, pluralName: pluralOf(singular(choice.displayName!)) } : {}),
           contributingObjects: own.definition.contributingObjects.map((c) => (keyed && c.sourceObject === object ? { ...c, identifierFieldPath: choice!.identifier![0]! } : c)),
           // D401: the record each row was read from, opened from the row.
           properties: own.definition.properties.map((p) => (points && p.mappings.some((m) => m.sourceObject === object && m.fieldPath === readFrom!.field)
@@ -1037,7 +1045,7 @@ export async function derivePersonal(deps: OntologyDeps, ctx: Context, connectio
     if (d.kind !== 'object_type' || d.evidence.some((e) => e.source === 'overlap')) return [];
     const named = fresh.length === 1 && d.definition.displayName !== displayName;
     return [named
-      ? { decisionId: d.id, action: 'correct', objectType: { ...d.definition, displayName, pluralName: pluralOf(displayName) } }
+      ? { decisionId: d.id, action: 'correct', objectType: { ...d.definition, displayName, pluralName: pluralOf(singular(displayName)) } }
       : { decisionId: d.id, action: 'accept' }];
   });
   const decided = await confirmDecisions(deps, ctx, proposal.id, inputs, true);
