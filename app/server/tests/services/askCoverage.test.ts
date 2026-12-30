@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import type { QueryPlan } from '../../src/contracts/planner/plan.contract.ts';
-import { appliedComparisons, calculationNode, leftOut, listed, named, rooted, withHoppedNodes } from '../../src/services/compile/modelPlan.service.ts';
+import { alternatives, appliedComparisons, calculationNode, leftOut, listed, named, namesIn, rooted, withHoppedNodes } from '../../src/services/compile/modelPlan.service.ts';
 import { sameWords } from '../../src/services/executor/execute.service.ts';
 import { difficultyOf } from '../../src/services/compile/difficulty.service.ts';
 
@@ -138,6 +138,25 @@ describe('plans put the way their questions ask (ENG-783)', () => {
       aggregate: { groupBy: [{ node: 1, property: 'inspector' }], measures: [{ fn: 'count', node: 0, as: 'n' }] },
     };
     assert.equal(rooted(plan as never), plan);
+  });
+  test('a name the question gives is used by the plan, or it goes back once (ENG-804)', () => {
+    assert.deepEqual(namesIn('Which customer orders are at risk if Brackley Forgings can\'t deliver next week?'), ['Brackley Forgings']);
+    assert.deepEqual(namesIn('What if Rotherham Assembly is out for a week, and Bath Spa too?'), ['Rotherham Assembly', 'Bath Spa']);
+    assert.deepEqual(namesIn('Which Ostrey accounts are in Quellbrook ERP? Which Purchase orders are late?'), [], 'one capitalised word, an opening word, an acronym: no name');
+    const p = { schemaVersion: '1', ontologyVersionId: 'v', nodes: [{ objectTypeId: 't', filters: [] }], hops: [], select: [], sort: [], extract: [], distinct: [] } as unknown as QueryPlan;
+    assert.deepEqual(leftOut('Which orders are at risk if Brackley Forgings slips?', p, {})?.names, ['Brackley Forgings']);
+    assert.equal(leftOut('Which orders are at risk if Brackley Forgings slips?', p, { p1: 'Brackley Forgings Ltd' }), undefined);
+  });
+  test('a lone alternative is that node required; one on the root is dropped; a group of two stands (ENG-823)', () => {
+    const plan = {
+      nodes: [{ objectType: 'purchase_orders', anyOf: 1 }, { objectType: 'supplier_approvals', anyOf: 2, filters: [{ property: 'kind', op: 'in', value: ['ISO 9001', 'insurance'] }] },
+        { objectType: 'inspections', anyOf: 3 }, { objectType: 'certificates', anyOf: 3 }],
+      hops: [{ from: 0, to: 1, link: 'po_approvals' }, { from: 0, to: 2, link: 'po_inspections' }, { from: 0, to: 3, link: 'po_certificates' }],
+    };
+    const out = alternatives(plan as never);
+    assert.deepEqual(out.nodes.map((n) => [n.anyOf ?? null, n.required ?? null]), [[null, null], [null, true], [3, null], [3, null]]);
+    const none = { nodes: [{ objectType: 'orders' }] };
+    assert.equal(alternatives(none as never), none);
   });
   test('a link from a type to itself, turned, goes the other way', () => {
     const out = rooted({ nodes: [{ objectType: 'site' }, { objectType: 'site' }], hops: [{ from: 0, to: 1, link: 'site_site', along: 'forward' }],

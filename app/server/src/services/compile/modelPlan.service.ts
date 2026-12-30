@@ -308,7 +308,7 @@ export const INSTRUCTIONS = [
   // ENG-783: "customers never invoiced" listed every customer.
   'To keep only records that have no linked record ("customers never invoiced", "suppliers without a contract", "vehicles with no service job in the last 180 days"), hop to that link\'s node, give it any condition or period the question puts on the linked records, and set excluded on it. Select, group and measure nothing on an excluded node.',
   // ENG-823: "orders ready to ship whose inspection is not signed off, or built to an older revision, or whose material's certificate is missing" was refused as outside the vocabulary.
-  'To keep records meeting any one of several conditions on different linked records ("orders whose inspection is not signed off, or whose material has no certificate"), give each condition its own node hopped from nodes[0], each with its conditions (and nodes beneath it where the condition is further away), and set the same anyOf number on each: a record is kept where any of them holds. Select a name from each so the answer says which held. A condition on nodes[0] itself stays a filter on nodes[0]; to have it as one of the alternatives, hop from nodes[0] along a link joining its type to itself only where one exists, else ask the question as two. Never call a question with alternatives outside the vocabulary.',
+  'To keep records meeting any one of several conditions on different linked records ("orders whose inspection is not signed off, or whose material has no certificate"), give each condition its own node hopped from nodes[0], each with its conditions (and nodes beneath it where the condition is further away), and set the same anyOf number on each, two or more nodes to a number: a record is kept where any of them holds. Select a name from each so the answer says which held. Alternative values of one property ("ISO 9001 or insurance", "open or on hold") are one filter with in, never anyOf. A condition on nodes[0] itself stays a filter on nodes[0]. Never call a question with alternatives outside the vocabulary.',
   'Every number in the question (more than 10 days, over 5,000, the top 3) is used in the plan: as a filter\'s value, a calculation\'s number, a period\'s count or the limit.',
   // ENG-776: "open pipeline by stage" included won and lost.
   'Open, live, current or outstanding records (open opportunities, the open pipeline, live orders) exclude the closed values a property lists (won, lost, closed, cancelled, completed): filter them out with ne or in.',
@@ -644,6 +644,27 @@ function routeNamed(link: LinkAccess, named: string): LinkAccess['routes'][numbe
  * purchase_orders_po_lines): the node added as the link's other end, where the link is named and that end is one type.
  * Only the next node in order, so nothing the plan says is moved; anything else stays for translate to refuse.
  */
+/**
+ * ENG-823: alternatives as the plan can hold them: a number given to one node alone is that node required (a record is
+ * kept where it holds), and one on the root or on a node not reached from it is dropped, so a plan the model meant is
+ * never refused for its grouping.
+ */
+export function alternatives(plan: z.infer<typeof modelPlanSchema>): z.infer<typeof modelPlanSchema> {
+  if (!plan.nodes.some((n) => n.anyOf !== undefined)) return plan;
+  const fromRoot = new Set((plan.hops ?? []).filter((h) => h.from === 0).map((h) => h.to));
+  const sizes = new Map<number, number>();
+  plan.nodes.forEach((n, i) => { if (n.anyOf !== undefined && i > 0 && fromRoot.has(i) && n.required !== true && n.excluded !== true) sizes.set(n.anyOf, (sizes.get(n.anyOf) ?? 0) + 1); });
+  return {
+    ...plan,
+    nodes: plan.nodes.map((n, i) => {
+      if (n.anyOf === undefined) return n;
+      const { anyOf, ...rest } = n;
+      if (i === 0 || !fromRoot.has(i) || n.required === true || n.excluded === true) return rest;
+      return (sizes.get(anyOf) ?? 0) >= 2 ? n : { ...rest, required: true };
+    }),
+  };
+}
+
 export function withHoppedNodes(plan: z.infer<typeof modelPlanSchema>, access: ReaderAccess): z.infer<typeof modelPlanSchema> {
   const nodes = [...plan.nodes];
   for (const h of plan.hops ?? []) {
@@ -688,7 +709,22 @@ function asComparisons(plan: z.infer<typeof modelPlanSchema>, access: ReaderAcce
  * the limit. A year is covered by a period or a date. And a question that says never, without or no needs a plan that
  * says so (a node excluded, ne, not in, is_null); numbers are checked strictly, negation once (a positive value may say it).
  */
-export function leftOut(question: string, plan: QueryPlan, parameters: PlanParameters): { numbers: string[]; negation: boolean; unused: string[]; share: boolean; unasked: string[] } | undefined {
+/** Words a question starts with, never part of a name it gives. */
+const OPENERS = new Set(['which', 'what', 'who', 'whose', 'how', 'where', 'when', 'why', 'before', 'after', 'show', 'list', 'find', 'for', 'is', 'are', 'do', 'does', 'did',
+  'the', 'a', 'an', 'in', 'on', 'if', 'at', 'of', 'and', 'or', 'from', 'by', 'give', 'tell', 'compare', 'draft', 'write', 'prepare', 'summarise', 'summarize', 'can', 'could', 'please']);
+
+/** ENG-804: names the question gives (two or more capitalised words: a company, a site, a person), less any opening word. */
+export function namesIn(question: string): string[] {
+  const out: string[] = [];
+  for (const m of question.matchAll(/\b[A-Z][a-z]+(?:[ -][A-Z][a-z]+)+\b/g)) {
+    const words = m[0].split(/[ -]/);
+    while (words.length > 0 && OPENERS.has(words[0]!.toLowerCase())) words.shift();
+    if (words.length >= 2) out.push(words.join(' '));
+  }
+  return [...new Set(out)];
+}
+
+export function leftOut(question: string, plan: QueryPlan, parameters: PlanParameters): { numbers: string[]; negation: boolean; unused: string[]; share: boolean; unasked: string[]; names: string[] } | undefined {
   const text = JSON.stringify({ parameters, limit: plan.limit ?? null, calculate: plan.calculate ?? [], periods: plan.nodes.map((n) => n.period ?? null), history: plan.history ?? null, asOf: plan.asOf ?? null });
   const said = [...question.matchAll(/(?<![\w-])\d[\d,]*(?:\.\d+)?(?![\w-])/g)].map((m) => m[0].replace(/,/g, ''));
   const numbers = said.filter((n) => {
@@ -714,7 +750,12 @@ export function leftOut(question: string, plan: QueryPlan, parameters: PlanParam
   // A share or ratio the question never asks for (a total value divided by a total quantity) answers another question.
   const asksRatio = asksShare || /\b(ratio|per|average|each|rate|share)\b/i.test(question);
   const unasked = asksRatio ? [] : (plan.aggregate?.shares ?? []).map((sh) => sh.name ?? sh.as);
-  return numbers.length === 0 && !negation && unused.length === 0 && !share && unasked.length === 0 ? undefined : { numbers, negation, unused, share, unasked };
+  // ENG-804: a name the question gives (a supplier, a site) that no filter uses: "orders at risk if Brackley Forgings
+  // can't deliver" planned over every supplier's orders. Matched by its first word, in any case, among the parameters.
+  const values = JSON.stringify(parameters).toLowerCase();
+  const names = namesIn(question).filter((n) => !values.includes(n.split(' ')[0]!.toLowerCase()));
+  return numbers.length === 0 && !negation && unused.length === 0 && !share && unasked.length === 0 && names.length === 0 ? undefined
+    : { numbers, negation, unused, share, unasked, names };
 }
 
 /**
@@ -785,7 +826,7 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
     return { clarification: { about: output.about, question: 'Which did you mean?', options: options.slice(0, 20) } };
   }
 
-  const m = named(listed(rooted(asComparisons(withHoppedNodes(output.plan, access), access))), access, wording);
+  const m = named(listed(rooted(alternatives(asComparisons(withHoppedNodes(output.plan, access), access)))), access, wording);
   const parameters: PlanParameters = {};
   let next = 1;
   const param = (value: z.infer<typeof literal> | z.infer<typeof literal>[]) => {

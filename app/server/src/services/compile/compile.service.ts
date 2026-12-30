@@ -947,6 +947,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         missing.unused.length > 0 ? `the plan works out ${missing.unused.join(', ')} and then does not use it: filter on it (eq true for a comparison, or gt a number), measure, group or sort by it` : null,
         missing.share ? 'the question asks for a share or percentage: count the part with a measure whose where holds its condition, count the whole, and add a share of the part per the whole' : null,
         missing.unasked.length > 0 ? `the plan works out ${missing.unasked.join(', ')}, a share the question does not ask for: answer what it asks (a value per record, such as quantity times unit price, is a calculation measured with sum)` : null,
+        missing.names.length > 0 ? `the plan does not use ${missing.names.map((n) => `"${n}"`).join(', ')} from the question: filter the node whose records it names by their name or title (contains, where the question gives part of it)` : null,
       ].filter((x): x is string => x !== null).join('; ');
       const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
         what.slice(0, 600), strongestRole, false, effort);
