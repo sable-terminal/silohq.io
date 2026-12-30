@@ -2440,6 +2440,27 @@ describe('the same question, the same plan (D413)', () => {
     assert.equal(now.planId, corrected.planId, 'asked again at medium effort: the plan made at high effort');
     modelReplies.length = 0;
   });
+
+  test('ENG-833: a document asked for is kept with its question as plans are: asked again, the same parts, the model not asked', async () => {
+    // As Ask asks (a conversation that may reply or write a document), with nothing before it.
+    const askAsAsk = (question: string) => cell.client('ask').call(compileQuestion, { body: { question, replies: true } }, keyed(root));
+    modelReplies.length = 0;
+    const parts = [{ heading: 'Open invoices', question: 'Which invoices are open this year?' }, { heading: 'Paid invoices', question: 'Which invoices are paid?' }];
+    modelReplies.push({ outcome: 'document', title: 'Invoices brief', parts });
+    const first = await askAsAsk('Write an invoices brief: open and paid invoices');
+    assert.equal(first.outcome, 'document', JSON.stringify(first).slice(0, 300));
+    await flushRedisData();
+    const before = modelRequests.length;
+    const again = await askAsAsk('Write an invoices brief: open and paid invoices');
+    assert.equal(again.outcome, 'document');
+    if (again.outcome !== 'document') return;
+    assert.deepEqual(again.parts, parts, 'the same parts');
+    assert.equal(modelRequests.length, before, 'the model is not asked');
+    const kept = await inTx(cell.app, { orgId: cell.org }, async () => (await cell.app.query(
+      `select kind, sealed is not null as sealed, uses from ontology.question_plans where kind = 'document'`)).rows as { kind: string; sealed: boolean; uses: number }[]);
+    assert.deepEqual(kept.map((k) => [k.kind, k.sealed, k.uses]), [['document', true, 2]], 'kept sealed, used twice');
+    modelReplies.length = 0;
+  });
 });
 
 describe('counted by period (D417)', () => {

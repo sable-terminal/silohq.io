@@ -11443,9 +11443,15 @@ create table ontology.question_plans (
   id                       uuid primary key,
   organisation_id          uuid not null references iam.organisations (id),
   question_key             bytea not null check (octet_length(question_key) = 32),
-  compiled_manifest_id     uuid not null,
+  -- ENG-833: a question answered by a plan, a computation (worked out in code, ENG-625) or a document of several (ENG-827).
+  kind                     text not null default 'plan' check (kind in ('plan', 'computation', 'document')),
+  -- A plan's compiled manifest; null for a computation or a document.
+  compiled_manifest_id     uuid,
   -- The sealed values the plan is asked with; null when it has none.
   plan_binding_id          uuid,
+  -- A computation's or a document's outcome as compile gave it (it may hold the question's own values), sealed under the
+  -- organisation's data key and bound to the organisation and the question's key; null for a plan.
+  sealed                   bytea,
   ontology_version_id      uuid not null,
   created_by_membership_id uuid,
   uses                     integer not null default 1 check (uses >= 1),
@@ -11453,6 +11459,8 @@ create table ontology.question_plans (
   last_used_at             timestamptz not null default now(),
   unique (organisation_id, id),
   unique (organisation_id, question_key),
+  check ((kind = 'plan') = (compiled_manifest_id is not null)),
+  check ((kind = 'plan') = (sealed is null)),
   constraint question_plans_manifest_fkey
     foreign key (organisation_id, compiled_manifest_id) references ontology.compiled_manifests (organisation_id, id),
   constraint question_plans_binding_fkey
@@ -11461,7 +11469,7 @@ create table ontology.question_plans (
     foreign key (organisation_id, created_by_membership_id) references iam.memberships (organisation_id, id)
 );
 comment on table ontology.question_plans is
-  'Ask''s plan memory (ENG-830): a standalone question''s checked plan, reused while the model and the asker''s access are unchanged.';
+  'Ask''s plan memory (ENG-830, ENG-833): a standalone question''s checked plan, computation or document, reused while the model and the asker''s access are unchanged.';
 comment on column ontology.question_plans.question_key is
   'sha256 of the normalised question with the ontology version, access fingerprint and effort: never the words.';
 create index question_plans_manifest on ontology.question_plans (organisation_id, compiled_manifest_id);

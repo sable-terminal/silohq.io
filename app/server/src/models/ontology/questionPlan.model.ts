@@ -4,8 +4,8 @@
 import type { TableSpec } from '../table.model.ts';
 
 /**
- * Ask's plan memory (ENG-830): a standalone question's checked plan, reused while the model and the
- * asker's access are unchanged.
+ * Ask's plan memory (ENG-830, ENG-833): a standalone question's checked plan, computation or
+ * document, reused while the model and the asker's access are unchanged.
  */
 export interface QuestionPlan {
   id: string;
@@ -15,8 +15,10 @@ export interface QuestionPlan {
    * never the words.
    */
   questionKey: Buffer;
-  compiledManifestId: string;
+  kind: 'plan' | 'computation' | 'document';
+  compiledManifestId: string | null;
   planBindingId: string | null;
+  sealed: Buffer | null;
   ontologyVersionId: string;
   createdByMembershipId: string | null;
   uses: number;
@@ -29,8 +31,10 @@ export interface NewQuestionPlan {
   id: string;
   organisationId: string;
   questionKey: Buffer;
-  compiledManifestId: string;
+  kind?: 'plan' | 'computation' | 'document';
+  compiledManifestId?: string | null;
   planBindingId?: string | null;
+  sealed?: Buffer | null;
   ontologyVersionId: string;
   createdByMembershipId?: string | null;
   uses?: number;
@@ -41,8 +45,10 @@ export interface NewQuestionPlan {
 /** What a service may change. Keys, frozen columns and timestamps never change. */
 export type QuestionPlanChanges = Partial<Pick<QuestionPlan,
   'questionKey'
+  | 'kind'
   | 'compiledManifestId'
   | 'planBindingId'
+  | 'sealed'
   | 'ontologyVersionId'
   | 'createdByMembershipId'
   | 'uses'
@@ -57,8 +63,10 @@ export const questionPlanTable: TableSpec<QuestionPlan> = {
     id: '"id"',
     organisationId: '"organisation_id"',
     questionKey: '"question_key"',
+    kind: '"kind"',
     compiledManifestId: '"compiled_manifest_id"',
     planBindingId: '"plan_binding_id"',
+    sealed: '"sealed"',
     ontologyVersionId: '"ontology_version_id"',
     createdByMembershipId: '"created_by_membership_id"',
     uses: '"uses"',
@@ -70,8 +78,10 @@ export const questionPlanTable: TableSpec<QuestionPlan> = {
     '"id"',
     '"organisation_id" as "organisationId"',
     '"question_key" as "questionKey"',
+    '"kind"',
     '"compiled_manifest_id" as "compiledManifestId"',
     '"plan_binding_id" as "planBindingId"',
+    '"sealed"',
     '"ontology_version_id" as "ontologyVersionId"',
     '"created_by_membership_id" as "createdByMembershipId"',
     '"uses"',

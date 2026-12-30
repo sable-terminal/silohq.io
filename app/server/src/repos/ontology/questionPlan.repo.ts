@@ -40,13 +40,14 @@ export const questionPlanRepo = {
    * rephrased) replaces it.
    */
   async remember(db: Queryable, row: Pick<QuestionPlan, 'id' | 'organisationId' | 'questionKey' | 'compiledManifestId' | 'planBindingId'
-    | 'ontologyVersionId' | 'createdByMembershipId'>): Promise<void> {
+    | 'ontologyVersionId' | 'createdByMembershipId'> & { kind?: QuestionPlan['kind']; sealed?: Buffer | null }): Promise<void> {
     await db.query(
-      `insert into ontology.question_plans (id, organisation_id, question_key, compiled_manifest_id, plan_binding_id, ontology_version_id,
-         created_by_membership_id) values ($1, $2, $3, $4, $5, $6, $7)
-       on conflict (organisation_id, question_key) do update set compiled_manifest_id = excluded.compiled_manifest_id,
-         plan_binding_id = excluded.plan_binding_id, ontology_version_id = excluded.ontology_version_id, uses = 1, last_used_at = now()`,
-      [row.id, row.organisationId, row.questionKey, row.compiledManifestId, row.planBindingId, row.ontologyVersionId, row.createdByMembershipId]);
+      `insert into ontology.question_plans (id, organisation_id, question_key, kind, compiled_manifest_id, plan_binding_id, sealed, ontology_version_id,
+         created_by_membership_id) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+       on conflict (organisation_id, question_key) do update set kind = excluded.kind, compiled_manifest_id = excluded.compiled_manifest_id,
+         plan_binding_id = excluded.plan_binding_id, sealed = excluded.sealed, ontology_version_id = excluded.ontology_version_id, uses = 1, last_used_at = now()`,
+      [row.id, row.organisationId, row.questionKey, row.kind ?? 'plan', row.compiledManifestId, row.planBindingId, row.sealed ?? null, row.ontologyVersionId,
+        row.createdByMembershipId]);
   },
 
   /** ENG-830: a kept plan used again: counted, and when. */

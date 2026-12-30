@@ -32,7 +32,7 @@ import { duration } from '../../contracts/simulation/graph.contract.ts';
 import { FAILURE_FORMS, statedFailure } from '../../contracts/simulation/scenario.contract.ts';
 import type { MetricView, OntologyManifest } from '../../contracts/ontology/manifest.contract.ts';
 import { callModel, outputSpec, parseOutput } from '../../contracts/model-gateway/call.contract.ts';
-import type { Computation } from '../../contracts/workspace/compute.contract.ts';
+import { computation as computationSchema, type Computation } from '../../contracts/workspace/compute.contract.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
 import {
   ADVANCED_HOPS, explainPlan, EXTRACT_TYPES, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
@@ -704,21 +704,42 @@ export function questionKey(organisationId: string, question: string, versionId:
   return sha256(JSON.stringify({ organisationId, question: normalisedQuestion(question), versionId, access: access.fingerprint, own, effort }));
 }
 
-/** ENG-830: the plan kept for a question, with its values, where it is still of this version and readable; else nothing. */
-async function recall(deps: CompileDeps, ctx: HandlerContext, key: Buffer, versionId: string)
-  : Promise<{ id: string; planId: string; plan: QueryPlan; parameters: PlanParameters } | undefined> {
+/** ENG-833: where a kept computation or document is bound: the organisation and the question's key. */
+const keptBinding = (organisationId: string, key: Buffer) => ({ table: 'ontology.question_plans', organisation_id: organisationId, question_key: key.toString('hex') });
+
+/** ENG-833: a computation's or document's outcome sealed for keeping with its question. */
+async function sealKept(deps: CompileDeps, ctx: HandlerContext, key: Buffer, value: unknown): Promise<Buffer> {
+  const out = await deps.services.call(sealRecordValues, {
+    body: { items: [{ binding: keptBinding(ctx.request.organisationId!, key), value: Buffer.from(JSON.stringify(value)).toString('base64') }] },
+  }, opts(ctx));
+  return Buffer.from(out.items[0]!, 'base64');
+}
+
+type Kept = { kind: 'plan'; id: string; planId: string; plan: QueryPlan; parameters: PlanParameters } | { kind: 'computation' | 'document'; id: string; value: unknown };
+
+/** ENG-830, ENG-833: what was kept for a question (a plan with its values, a computation or a document), where it is still of this version and readable; else nothing. */
+async function recall(deps: CompileDeps, ctx: HandlerContext, key: Buffer, versionId: string): Promise<Kept | undefined> {
   try {
     const row = await inTransaction(deps.databases.pool('control'), ctx.request,
       (db) => questionPlanRepo.findByQuestionKey(db, { organisationId: ctx.request.organisationId!, questionKey: key }), { readOnly: true });
     if (row === undefined || row.ontologyVersionId !== versionId) return undefined;
-    const manifest = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => compiledManifestRepo.findById(db, row.compiledManifestId), { readOnly: true });
+    if (row.kind !== 'plan') {
+      if (row.sealed === null) return undefined;
+      const opened = await deps.services.call(openRecordValues, {
+        body: { items: [{ binding: keptBinding(ctx.request.organisationId!, key), sealed: row.sealed.toString('base64') }] },
+      }, opts(ctx));
+      return { kind: row.kind, id: row.id, value: JSON.parse(Buffer.from(opened.items[0]!, 'base64').toString('utf8')) as unknown };
+    }
+    if (row.compiledManifestId === null) return undefined;
+    const manifestId = row.compiledManifestId;
+    const manifest = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => compiledManifestRepo.findById(db, manifestId), { readOnly: true });
     const parsed = manifest === undefined ? undefined : queryPlan.safeParse(manifest.manifest);
     if (parsed === undefined || !parsed.success) return undefined;
-    const parameters = row.planBindingId === null ? {} : await boundParameters(deps, ctx, row.compiledManifestId, row.planBindingId);
+    const parameters = row.planBindingId === null ? {} : await boundParameters(deps, ctx, manifestId, row.planBindingId);
     if ('code' in parameters && 'reason' in parameters) return undefined;
-    return { id: row.id, planId: row.compiledManifestId, plan: parsed.data, parameters: parameters as PlanParameters };
+    return { kind: 'plan', id: row.id, planId: manifestId, plan: parsed.data, parameters: parameters as PlanParameters };
   } catch (error) {
-    deps.logger.failure('a question\'s kept plan could not be read; it is planned afresh', error, { event: 'compile.plan_memory_unreadable' });
+    deps.logger.failure('a question\'s kept answer could not be read; it is planned afresh', error, { event: 'compile.plan_memory_unreadable' });
     return undefined;
   }
 }
@@ -837,6 +858,40 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     }
   };
 
+  // ENG-830: a question asked on its own (no thread before it, nothing open, no choice or correction, no AI agent) is
+  // answered by the plan its first asking was checked into, while the organisation's model, what the asker may see and the
+  // effort asked for are the same: the same words on Monday and Tuesday give the same answer. Asked at high effort, or
+  // rephrased, it is planned afresh, and that plan is kept instead. ENG-833: a computation (and a computation written again
+  // after a failed check) or a document is kept the same way.
+  const onItsOwn = deps.keepPlans !== false && input.priorPlanIds.length === 0 && (input.conversation ?? []).length === 0 && input.open === undefined
+    && input.chosen === undefined && input.aiAgent === undefined && input.rephraseOf === undefined
+    && input.focus === undefined && (input.intents !== true || input.replies === true);
+  const writeKey = onItsOwn ? questionKey(ctx.request.organisationId!, input.question, versionId, access, effort) : undefined;
+  const memoryKey = input.repair === undefined ? writeKey : undefined;
+  /** ENG-833: the answer came from what was kept: not kept again. */
+  let recalledAnswer = false;
+  // The keys a new answer is kept under: its own effort's; at high effort, every effort's.
+  const keysToWrite = (): Buffer[] => (writeKey === undefined ? [] : effort === 'high'
+    ? (['high', 'medium', 'low'] as const).map((e) => questionKey(ctx.request.organisationId!, input.question, versionId, access, e)) : [writeKey]);
+  // ENG-833: a computation's or document's outcome kept for the question, sealed and bound to the question's key.
+  const keepOther = async (kind: 'computation' | 'document', value: unknown): Promise<void> => {
+    try {
+      const rows: { key: Buffer; sealed: Buffer }[] = [];
+      for (const key of keysToWrite()) rows.push({ key, sealed: await sealKept(deps, ctx, key, value) });
+      if (rows.length === 0) return;
+      await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
+        for (const r of rows) {
+          await questionPlanRepo.remember(db, {
+            id: uuidv7(), organisationId: ctx.request.organisationId!, questionKey: r.key, kind, compiledManifestId: null, planBindingId: null, sealed: r.sealed,
+            ontologyVersionId: versionId, createdByMembershipId: ctx.request.membershipId ?? null,
+          });
+        }
+      });
+    } catch (error) {
+      deps.logger.failure('a question\'s answer could not be kept for asking again', error, { event: 'compile.plan_memory_failed' });
+    }
+  };
+
   // D386: a reply in words, charged as a compile: no plan, nothing read from any system.
   const replied = async (text: string): Promise<CompileOutcome> => {
     const charged = await chargeFor(uuidv7(), 'standard');
@@ -870,6 +925,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const charged = await chargeFor(uuidv7(), 'standard');
     if (isRefusal(charged)) return refused(charged);
     await event('compile_reply_returned', { length: d.parts.length });
+    if (!recalledAnswer) await keepOther('document', { title: d.title, parts: d.parts });
     return { outcome: 'document', title: d.title, parts: d.parts, charge: charged, compileClass: 'standard' };
   };
 
@@ -895,16 +951,17 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
 
   // ENG-625: a question that needs working out: the computation written (or written again after a failure), charged as an
   // advanced compile, returned for the caller to run as the asker.
-  const computed = async (needs: string | undefined): Promise<CompileOutcome> => {
+  const computed = async (needs: string | undefined, kept?: Awaited<ReturnType<typeof writeComputation>>): Promise<CompileOutcome> => {
     if (!talk.computes) {
       return refused(input.aiAgent !== undefined
         ? { code: 'compile.ai_agent_tool', reason: 'this AI agent answers from plans only, and this needs working out', remedy: 'ask it in a thread without the agent' }
         : { code: 'compile.not_a_question', reason: 'that needs working out beyond a query: ask it in Ask' });
     }
-    const written = await writeComputation(deps, ctx, {
+    const written = kept ?? await writeComputation(deps, ctx, {
       question: input.question, access: narrowing?.access ?? access, needs, conversation: talk.conversation, blocks: input.blocks ?? [], repair: input.repair, effort,
     });
     if (isRefusal(written)) return refused(written);
+    if (kept === undefined) await keepOther('computation', { computation: written.computation, draft: written.draft });
     const charged = await chargeFor(uuidv7(), 'advanced');
     if (isRefusal(charged)) return refused(charged);
     await event('compile_computation_returned', {
@@ -962,7 +1019,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
           if (bindingId !== null) await keepBinding(deps, ctx, bindingId, planId, parameters);
           // Asked at high effort, the plan made is kept for the same words at every effort: asking harder is how a person
           // replaces a kept plan that answered wrongly.
-          const keys = effort === 'high' ? (['high', 'medium', 'low'] as const).map((e) => questionKey(ctx.request.organisationId!, input.question, versionId, access, e)) : [memoryKey];
+          const keys = keysToWrite();
           await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
             for (const key of keys) {
               await questionPlanRepo.remember(db, {
@@ -997,21 +1054,32 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     return { outcome: 'answer', planId, plan, parameters, compileClass, charge: charged, result: ran.result, ...noted, ...how.narrowedTo, ...named };
   };
 
-  // ENG-830: a question asked on its own (no thread before it, nothing open, no choice or correction, no AI agent) is
-  // answered by the plan its first asking was checked into, while the organisation's model, what the asker may see and the
-  // effort asked for are the same: the same words on Monday and Tuesday give the same answer. Asked at high effort, or
-  // rephrased, it is planned afresh, and that plan is kept instead.
-  const memoryKey = deps.keepPlans !== false && input.priorPlanIds.length === 0 && (input.conversation ?? []).length === 0 && input.open === undefined
-    && input.chosen === undefined && input.aiAgent === undefined && input.repair === undefined && input.rephraseOf === undefined
-    && input.focus === undefined && (input.intents !== true || input.replies === true)
-    ? questionKey(ctx.request.organisationId!, input.question, versionId, access, effort) : undefined;
   // At high effort it is always planned afresh (and the plan kept for every effort): how a kept plan that answered wrongly
   // is replaced.
   if (memoryKey !== undefined && empty === undefined && effort !== 'high') {
     const kept = await recall(deps, ctx, memoryKey, versionId);
-    if (kept !== undefined) {
+    if (kept !== undefined && kept.kind === 'plan') {
       const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened: false } };
       return answerWith(kept.plan, kept.parameters, { replacing: {}, widened: false, narrowedTo, recalled: { id: kept.id, planId: kept.planId } });
+    }
+    // ENG-833: a computation or a document kept for the question, as it was written.
+    const used = async (id: string) => inTransaction(deps.databases.pool('control'), ctx.request, (db) => questionPlanRepo.used(db, id)).catch(() => undefined);
+    if (kept !== undefined && kept.kind === 'computation' && talk.computes) {
+      const value = kept.value as { computation?: unknown; draft?: unknown };
+      const parsed = computationSchema.safeParse(value.computation);
+      if (parsed.success && value.draft !== null && typeof value.draft === 'object') {
+        recalledAnswer = true;
+        await used(kept.id);
+        return computed(undefined, { computation: parsed.data, draft: value.draft as never });
+      }
+    }
+    if (kept !== undefined && kept.kind === 'document' && talk.replies) {
+      const parsed = documentOutcome.omit({ outcome: true }).safeParse(kept.value);
+      if (parsed.success) {
+        recalledAnswer = true;
+        await used(kept.id);
+        return documented(parsed.data, true);
+      }
     }
   }
 
