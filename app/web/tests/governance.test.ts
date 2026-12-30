@@ -123,6 +123,8 @@ describe('Governance in a browser (spec 33.2)', { skip }, () => {
     const diff = pane.getByRole('table', { name: 'What it writes' });
     await diff.waitFor();
     const row = diff.getByRole('row').filter({ hasText: 'c2' });
+    // The field is named from the vocabulary, which may still be reading as the pane opens.
+    await row.getByRole('cell', { name: 'Score', exact: true }).waitFor();
     const cells = await row.getByRole('cell').allInnerTexts();
     // Walkthrough, 6 Dec 2026: the change and the field in words, not "update partial" and "score".
     assert.deepEqual(cells.slice(-4), ['Change', 'Score', '20', '77'], cells.join(' | '));
