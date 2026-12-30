@@ -19,7 +19,8 @@ export interface Bindings {
 }
 
 export const TEMPLATE_CATALOGUE: readonly { name: TemplateName; description: string; requires: ('objectTypeId' | 'actionTypeId' | 'geoPropertyId' | 'measurePropertyId')[] }[] = [
-  { name: 'inbox_detail', description: 'A list of a type, the selected object\'s view, and an Action button.', requires: ['objectTypeId', 'actionTypeId'] },
+  // ENG-813: a list and the chosen record's view are useful over a type with no Action yet; its button comes with one.
+  { name: 'inbox_detail', description: 'A list of a type and the selected object\'s view, with an Action button where you choose one.', requires: ['objectTypeId'] },
   { name: 'triage_queue', description: 'A filtered set, an approval inbox and an Action form.', requires: ['objectTypeId', 'actionTypeId'] },
   { name: 'monitor', description: 'Metrics, a chart and an exceptions table over a type.', requires: ['objectTypeId'] },
   { name: 'map_list', description: 'A map and a list of a located type.', requires: ['objectTypeId', 'geoPropertyId'] },
@@ -50,8 +51,10 @@ export function instantiate(name: TemplateName, bindings: Bindings, manifest: On
         ...common, variables,
         pages: [{ id: 'inbox', title: type.pluralName, widgets: [
           { id: 'list', kind: 'objectTable', source: 'items', columns, grid: [1, 1, 8, 8], emits: { selectionChanged: 'picked' } },
-          { id: 'detail', kind: 'objectViewEmbed', source: 'picked', grid: [9, 1, 4, 7] },
-          { id: 'act', kind: 'actionButton', actionTypeId: bindings.actionTypeId!, params: { target: 'picked' }, label: 'Act', grid: [9, 8, 4, 1] },
+          { id: 'detail', kind: 'objectViewEmbed', source: 'picked', grid: [9, 1, 4, bindings.actionTypeId === undefined ? 8 : 7] },
+          ...(bindings.actionTypeId === undefined ? [] : [
+            { id: 'act', kind: 'actionButton' as const, actionTypeId: bindings.actionTypeId, params: { target: 'picked' }, label: 'Act', grid: [9, 8, 4, 1] as [number, number, number, number] },
+          ]),
         ] }],
       };
     case 'triage_queue':

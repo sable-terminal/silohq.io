@@ -211,6 +211,13 @@ describe('templates (spec 35.9)', () => {
       const definition = instantiate(name, bindings, manifest);
       assert.deepEqual(validate(definition, manifest, facts).findings, [], name);
     }
-    assert.throws(() => instantiate('inbox_detail', { objectTypeId: PUMP }, manifest), { code: 'studio.template_binding' });
+    assert.throws(() => instantiate('triage_queue', { objectTypeId: PUMP }, manifest), { code: 'studio.template_binding' });
+  });
+
+  test('ENG-813: a list and the chosen record\'s view need no Action; its button comes with one', () => {
+    const without = instantiate('inbox_detail', { objectTypeId: PUMP }, manifest);
+    assert.deepEqual(validate(without, manifest, facts).findings, []);
+    assert.equal(without.pages[0]!.widgets.some((w) => w.kind === 'actionButton'), false);
+    assert.equal(instantiate('inbox_detail', { objectTypeId: PUMP, actionTypeId: ACT }, manifest).pages[0]!.widgets.some((w) => w.kind === 'actionButton'), true);
   });
 });
