@@ -10,10 +10,11 @@ import Link from 'next/link';
 import type { Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { NAMED_AT_MOST, ObjectName } from '../../components/objectName.component.tsx';
+import { ObjectName } from '../../components/objectName.component.tsx';
 import { DataTable } from '../../components/table.component.tsx';
 import { Time } from '../../components/time.component.tsx';
 import { useQuery } from '../../data/query.data.ts';
+import { useObjectTitles } from '../../hooks/objectTitles.hook.ts';
 import { useVocabulary } from '../../hooks/vocabulary.hook.ts';
 import { objectHref } from '../../navigation/links.navigation.ts';
 import { formatNumber, plural } from '../../utils/format.util.ts';
@@ -44,6 +45,8 @@ export function RunView({ run }: { run: Run }) {
   const confirmed = useQuery('listSimulationEdges', { query: { status: 'confirmed' } }, { staleMs: 60_000 });
   const edges = new Map((confirmed.data?.edges ?? []).map((e) => [e.id, e]));
   const said = (r: Result) => pathWords(r, edges, typeName);
+  // ENG-816: every reached object named, however many, read together per type; a title two share told apart.
+  const titles = useObjectTitles(run.reached);
   const hard = run.reached.filter((r) => !r.viaSoftEdge);
   const soft = run.reached.filter((r) => r.viaSoftEdge);
   return (
@@ -58,8 +61,14 @@ export function RunView({ run }: { run: Run }) {
       {run.statement !== null ? <p className={styles.muted} role="note">{run.statement}</p> : null}
       {run.inferred && run.inferenceStatement !== null ? <p className={styles.muted} role="note">{run.inferenceStatement}</p> : null}
       {run.withheld > 0 ? <p className={styles.muted}>{plural(run.withheld, 'result')} of a type you may not see, so not shown.</p> : null}
-      {hard.length > 0 ? <Results caption="Reached through hard dependencies only" results={hard} typeName={typeName} said={said} /> : null}
-      {soft.length > 0 ? <Results caption="Reached through a soft dependency: they continue, degraded" results={soft} typeName={typeName} said={said} /> : null}
+      {run.setAside.length > 0 ? (
+        <p className={styles.muted} role="note">
+          Set aside as already finished, so nothing can hold them up: {run.setAside.map((a) => `${formatNumber(a.count)} ${(lookup?.typeName(a.objectTypeId, a.count !== 1) ?? typeName(a.objectTypeId))} (${a.values.slice(0, 4).map((v) => `${formatNumber(v.count)} ${v.value}`).join(', ')}${a.values.length > 4 ? ', …' : ''})`).join('; ')}.
+          {' '}To walk them too, make a copy of the scenario with Include records already finished.
+        </p>
+      ) : null}
+      {hard.length > 0 ? <Results caption="Reached through hard dependencies only" results={hard} typeName={typeName} said={said} titles={titles} /> : null}
+      {soft.length > 0 ? <Results caption="Reached through a soft dependency: they continue, degraded" results={soft} typeName={typeName} said={said} titles={titles} /> : null}
       {run.status === 'completed' && run.reached.length === 0 && run.stopped.length === 0 ? <p className={styles.muted}>Nothing downstream is reached through confirmed edges.</p> : null}
       {run.stopped.length > 0 ? (
         <DataTable label="Where the walk stopped" rows={run.stopped} rowKey={(s) => `${s.objectId ?? ''}:${s.stop?.edgeId ?? ''}:${s.stop?.hop ?? ''}:${pathOf(s)}`} columns={[
@@ -72,13 +81,15 @@ export function RunView({ run }: { run: Run }) {
   );
 }
 
-function Results({ caption, results, typeName, said }: { caption: string; results: Result[]; typeName: (id: string | null) => string; said: (r: Result) => string }) {
+function Results({ caption, results, typeName, said, titles }: {
+  caption: string; results: Result[]; typeName: (id: string | null) => string; said: (r: Result) => string; titles: ReadonlyMap<string, string> | undefined;
+}) {
   const probabilistic = results.some((r) => r.probability !== null);
   return (
     <DataTable label={caption} rows={results} rowKey={(r) => `${r.objectId ?? ''}:${pathOf(r)}`} columns={[
       { id: 'type', header: 'Kind', cell: (r) => typeName(r.objectTypeId) },
       { id: 'object', header: 'Object', primary: true, cell: (r) => (r.objectId !== null && r.objectTypeId !== null
-        ? <ObjectName objectTypeId={r.objectTypeId} objectId={r.objectId} typeName={typeName(r.objectTypeId)} named={results.length <= NAMED_AT_MOST} /> : typeName(r.objectTypeId)) },
+        ? <ObjectName objectTypeId={r.objectTypeId} objectId={r.objectId} typeName={typeName(r.objectTypeId)} named={false} known={titles?.get(r.objectId)} /> : typeName(r.objectTypeId)) },
       { id: 'effect', header: 'Effect', cell: (r) => `${r.effect === 'constrained' && r.shortfall !== null ? `constrained: ${percent(r.shortfall)} of demand unmet per ${r.period ?? 'period'}` : r.effect ?? '—'}${r.unavailableFor !== null ? `, out for ${duration(r.unavailableFor)}` : ''}` },
       { id: 'delay', header: 'Delay', cell: (r) => (
         <>{r.effect === 'fails' ? '—' : duration(r.delay)}{r.spread !== null && r.spread.p10 !== null ? <span className={styles.muted}> (10–90%: {duration(r.spread.p10)} to {duration(r.spread.p90)})</span> : null}</>

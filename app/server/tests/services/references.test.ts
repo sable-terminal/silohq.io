@@ -9,6 +9,7 @@ import { readObjectView } from '../../src/contracts/executor/objectView.contract
 import { runObjectSet, type QueryResult } from '../../src/contracts/executor/result.contract.ts';
 import type { QueryPlanInput } from '../../src/contracts/planner/plan.contract.ts';
 import { service as compileService } from '../../src/routes/compile/index.route.ts';
+import { tellApart } from '../../src/services/executor/references.service.ts';
 import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 
 let r: RecognitionCell;
@@ -91,5 +92,17 @@ describe('answers name what they point at (D388)', () => {
     const order = v.objectTypes.find((t) => t.id === r.type('order').id)!;
     assert.equal(order.properties.find((p) => p.identityId === r.prop('order', 'supplier_id'))?.pointsAt, r.type('supplier').id);
     assert.equal(order.properties.find((p) => p.apiName === 'id')?.pointsAt, undefined, 'its own key names itself, not another');
+  });
+});
+
+describe('titles told apart where they repeat (ENG-816)', () => {
+  test('three presses each called "press 1" are named with the key each is pointed at by; one object under two keys keeps its title', () => {
+    const named = tellApart(
+      { 'AST-1': 'press 1', 'AST-2': 'press 1', 'AST-3': 'press 2', 'AST-4': 'press 1', 'erp-9': 'Acme Ltd', 'crm-9': 'Acme Ltd' },
+      { 'AST-1': 'a', 'AST-2': 'b', 'AST-3': 'c', 'AST-4': 'd', 'erp-9': 'x', 'crm-9': 'x' },
+    );
+    assert.deepEqual(named, {
+      'AST-1': 'press 1 (AST-1)', 'AST-2': 'press 1 (AST-2)', 'AST-3': 'press 2', 'AST-4': 'press 1 (AST-4)', 'erp-9': 'Acme Ltd', 'crm-9': 'Acme Ltd',
+    });
   });
 });

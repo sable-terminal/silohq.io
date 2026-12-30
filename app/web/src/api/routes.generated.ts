@@ -637,6 +637,7 @@ export const ROUTES = {
   mergeOntologyProposal: { method: 'POST', path: '/api/v1/ontology/proposals/:proposalId/merge', keyed: true, session: 'complete', access: { permission: 'ontology.merge' }, writes: true },
   moveDashboardTile: { method: 'PUT', path: '/api/v1/workspace/dashboard/tiles/:tileId', keyed: false, session: 'complete', access: 'own', writes: true },
   nameFdeEngagementOwner: { method: 'PUT', path: '/api/v1/fde/engagements/:engagementId/owner', keyed: false, session: 'complete', access: { permission: 'fde.engage' }, writes: true },
+  nameOntologyObjects: { method: 'POST', path: '/api/v1/ontology/object-names', keyed: false, session: 'complete', access: { permission: 'ontology.view' }, writes: false, timeoutMs: 130000 },
   narrateResult: { method: 'POST', path: '/api/v1/results/:queryId/narratives', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 180000 },
   observeSimulationLeadTimes: { method: 'POST', path: '/api/v1/simulation/edges/:edgeId/observations', keyed: false, session: 'complete', access: { permission: 'graph.propose' }, writes: true },
   offerDataSiloShare: { method: 'POST', path: '/api/v1/data-silo/shares', keyed: false, session: 'complete', access: 'service', writes: true, timeoutMs: 60000 },
@@ -1772,6 +1773,7 @@ export interface Routes {
   mergeOntologyProposal: typeof m22.mergeOntologyProposal;
   moveDashboardTile: typeof m42.moveDashboardTile;
   nameFdeEngagementOwner: typeof m14.nameFdeEngagementOwner;
+  nameOntologyObjects: typeof m22.nameOntologyObjects;
   narrateResult: typeof m24.narrateResult;
   observeSimulationLeadTimes: typeof m33.observeSimulationLeadTimes;
   offerDataSiloShare: typeof m11.offerDataSiloShareRoute;

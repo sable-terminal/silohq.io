@@ -135,7 +135,7 @@ export const AREAS: readonly Area[] = [
         purpose: 'What-if and failure scenarios over your dependency graph.',
         does: ['Run deterministic or Monte Carlo scenarios', 'Compare runs', 'Share and copy scenarios'],
         keywords: ['simulation', 'what if', 'monte carlo', 'failure'],
-        routes: ['listSimulationScenarios', 'readSimulationScenario', 'saveSimulationScenario', 'runSimulationScenario', 'readSimulationRun', 'readLatestSimulationRun', 'listSimulationRuns',
+        routes: ['listSimulationScenarios', 'readSimulationScenario', 'saveSimulationScenario', 'runSimulationScenario', 'readSimulationRun', 'nameOntologyObjects', 'readLatestSimulationRun', 'listSimulationRuns',
           'compareSimulationRuns', 'copySimulationScenario', 'shareSimulationScenario', 'listSimulationScenarioShares', 'revokeSimulationScenarioShare', 'listObjectSimulationScenarios'],
       },
       {

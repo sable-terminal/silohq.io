@@ -281,6 +281,24 @@ export const runOntologyObjectSet = definePublicRoute({
   reply: (output) => output,
 });
 
+/**
+ * ENG-816: the titles of many objects of one type in one read (a scenario's reached objects, any long list), as the
+ * person: an explicit set of their Silo ids, kept from the type's population under the reader's access, so a list of
+ * hundreds is named by a read per type, never one read per object. What the reader may not see is not named. Each
+ * object's records come with it, so a title two objects share can be told apart by their references.
+ */
+export const nameOntologyObjects = definePublicRoute({
+  name: 'nameOntologyObjects', reads: true, method: 'POST', path: '/ontology/object-names', session: 'complete', permission: view,
+  /** select: the properties read for each (its title, and what tells it apart); only what is asked for is read. */
+  body: z.strictObject({ objectTypeId: z.uuid(), ids: z.array(z.uuid()).min(1).max(1_000), select: z.array(z.uuid()).min(1).max(10) }),
+  response: runObjectSet.response,
+  forwards: runObjectSet,
+  call: (input) => ({ body: {
+    definition: { kind: 'explicit' as const, objectTypeId: input.body.objectTypeId, ids: input.body.ids }, select: input.body.select, trigger: 'structured' as const, references: true,
+  } }),
+  reply: (output) => output,
+});
+
 export const archiveOntologyObjectSet = definePublicRoute({
   name: 'archiveOntologyObjectSet', method: 'POST', path: '/ontology/object-sets/:objectSetId/archive', session: 'complete',
   permission: { permission: 'object_set.save' },
@@ -412,7 +430,7 @@ export const retestOntologyRelationships = definePublicRoute({
 });
 
 export const ONTOLOGY_ROUTES = [
-  runOntologyObjectSet,
+  runOntologyObjectSet, nameOntologyObjects,
   setOntologyFieldAlias, removeOntologyFieldAlias, listOntologyFieldAliases,
   readOntology, listOntologyPropertyMappings, readOntologyVersion, listOntologyVersions, listOntologyBranches, openOntologyBranch, readOntologyBranch,
   readOntologyBranchChanges, rebaseOntologyBranch, abandonOntologyBranch, putOntologyObjectType, putOntologyLinkType,

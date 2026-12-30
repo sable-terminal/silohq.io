@@ -97,7 +97,22 @@ export async function lookupTitles(manifest: Manifest & { version: { id: string 
       : (o.records ?? []).filter((r) => r.connectionId === target.identifier!.connectionId && r.sourceObject === target.identifier!.sourceObject && wanted.has(r.reference)).map((r) => r.reference);
     for (const k of keys) { titles[k] = name; ids[k] = o.id; }
   }
-  return Object.keys(titles).length === 0 ? undefined : { objectTypeId: target.type.id, titles, ids };
+  return Object.keys(titles).length === 0 ? undefined : { objectTypeId: target.type.id, titles: tellApart(titles, ids), ids };
+}
+
+/**
+ * ENG-816: one title held by different objects among those named (three presses at three sites, each "press 1") told
+ * apart by the key each is pointed at by ("press 1 (AST-0012)"), so a count by asset never reads "press 1, press 1". Two
+ * keys of one object (its records in two systems) are one object, so its title stands.
+ */
+export function tellApart(titles: Readonly<Record<string, string>>, ids: Readonly<Record<string, string>>): Record<string, string> {
+  const holders = new Map<string, Set<string>>();
+  for (const [k, title] of Object.entries(titles)) {
+    const held = holders.get(title) ?? new Set<string>();
+    held.add(ids[k] ?? k);
+    holders.set(title, held);
+  }
+  return Object.fromEntries(Object.entries(titles).map(([k, title]) => [k, (holders.get(title)?.size ?? 0) > 1 && title !== k ? `${title} (${k})` : title]));
 }
 
 /**
