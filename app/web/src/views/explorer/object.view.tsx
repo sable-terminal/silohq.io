@@ -79,8 +79,10 @@ function PropertyRow({ property: p, object }: { property: Property; object: { ob
   // Their own model: a calculation or set of theirs, worked out for them alone.
   const { lookup } = useVocabulary();
   const yours = lookup?.types.get(object.objectTypeId)?.properties.find((x) => x.identityId === p.identityId)?.yours === true;
-  // ENG-832: one value written differently in each system (spacing, a key's own normalisation) agrees; each writing is still shown.
-  const writings = !disputed && p.value !== null && p.value !== undefined && new Set(p.readings.filter((r) => r.value !== null).map((r) => describe(r.value, p.dataType))).size > 1;
+  // ENG-832: one value written differently in each system (spacing, a key's own normalisation) agrees; each writing is still
+  // shown. ENG-831: a value a field authority decided over systems that differ shows what each holds.
+  const differ = !disputed && p.value !== null && p.value !== undefined && new Set(p.readings.filter((r) => r.value !== null).map((r) => describe(r.value, p.dataType))).size > 1;
+  const writings = differ && p.state === 'agreed';
   return (
     <tr className={disputed ? styles.disputed : undefined}>
       <th scope="row">{p.displayName}{yours ? <Badge tone="accent" title="Your own: worked out for you alone, from what you see">yours</Badge>
@@ -93,8 +95,9 @@ function PropertyRow({ property: p, object }: { property: Property; object: { ob
           : p.reference !== undefined ? <Link href={objectHref({ objectTypeId: p.reference.objectTypeId, objectId: p.reference.objectId }) as never}>{p.reference.title}</Link>
           : describe(p.value, p.dataType)}
         {p.effect !== 'allow' ? <> <Badge tone="warn">{p.effect === 'mask' ? 'masked' : 'redacted'}</Badge></> : null}
-        {writings ? <p className={styles.muted}>The same in each system, written differently:</p> : null}
-        {disputed || writings ? (
+        {writings ? <p className={styles.muted}>The same in each system, written differently:</p>
+          : differ ? <p className={styles.muted}>What each system holds:</p> : null}
+        {disputed || differ ? (
           <ul className={styles.readings}>
             {p.readings.map((r) => (
               <li key={`${r.connectionId}:${r.fieldPath}`}>{describe(r.value, p.dataType)} <span className={styles.muted}>in {from(r)}, read <Time value={r.readAt} /></span></li>
