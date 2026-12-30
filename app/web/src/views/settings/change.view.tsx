@@ -60,7 +60,12 @@ export function ApprovalRouting() {
       <QueryView query={policies} what="Approval policies" isEmpty={() => live.length === 0} empty={<Tutorial of="settings.routing" icon="check" title="No routing policies" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>New policy</Button>}>Changes are approved as their Action type says.</Tutorial>}>
         {() => (
           <DataTable label="Approval policies" rows={live} rowKey={(p) => p.id} columns={[
-            { id: 'where', header: 'For', primary: true, cell: (p) => `${connectionName(p.connectionId)}${p.scopeId !== null ? `, in ${people.scopeName(p.scopeId)}` : ''}` },
+            { id: 'where', header: 'For', primary: true, cell: (p) => {
+              // ENG-824: where several cover the same changes, the strictest decides each one (spec 44.3): said, not left to guess.
+              const alongside = live.filter((q) => q.connectionId === p.connectionId && q.scopeId === p.scopeId).length;
+              return <>{`${connectionName(p.connectionId)}${p.scopeId !== null ? `, in ${people.scopeName(p.scopeId)}` : ''}`}
+                {alongside > 1 ? <span className={styles.muted}>{` One of ${alongside} for the same changes: the strictest decides each change.`}</span> : null}</>;
+            } },
             { id: 'how', header: 'Approved by', cell: (p) => `${plural(p.approvalsRequired, 'approval')}: ${QUALIFICATION[p.approverQualification].toLowerCase()}${p.qualifyingRoleId !== null ? ` (${roles.data?.roles.find((r) => r.id === p.qualifyingRoleId)?.name ?? 'a role'})` : ''}${p.sequential ? ', in order' : ''}` },
             { id: 'when', header: 'When', cell: (p) => [p.riskClassCondition !== null ? `risk ${p.riskClassCondition.join(' or ')}` : undefined, p.rowThreshold !== null ? `over ${p.rowThreshold} rows` : undefined,
               p.valueCondition !== null ? `values meet ${p.valueCondition}` : undefined].filter(Boolean).join('; ') || 'Always' },
@@ -69,7 +74,7 @@ export function ApprovalRouting() {
           ]} />
         )}
       </QueryView>
-      {editing !== undefined ? <PolicyDialog policy={editing === 'new' ? undefined : editing} onClose={() => setEditing(undefined)} /> : null}
+      {editing !== undefined ? <PolicyDialog policy={editing === 'new' ? undefined : editing} live={live} connectionName={connectionName} onClose={() => setEditing(undefined)} /> : null}
       <Dialog open={floorOpen} onClose={() => setFloorOpen(false)} title="The floor" size="sm" busy={floor.pending} description="No policy may ask for less than this.">
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
@@ -94,7 +99,11 @@ export function ApprovalRouting() {
   );
 }
 
-function PolicyDialog({ policy, onClose }: { policy: Policy | undefined; onClose: () => void }) {
+function PolicyDialog({ policy: given, live, connectionName, onClose }: {
+  policy: Policy | undefined; live: readonly Policy[]; connectionName: (id: string | null) => string; onClose: () => void;
+}) {
+  // ENG-824: a new policy for changes another already covers may replace it instead, as most people mean.
+  const [policy, setPolicy] = useState(given);
   const say = useToast();
   const connections = useQuery('listConnections', { query: {} });
   const scopes = useQuery('listScopes', { query: {} });
@@ -117,6 +126,7 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | undefined; onClose
     valueCondition: f.valueCondition.trim() === '' ? null : f.valueCondition.trim(),
   };
   const pending = create.pending || supersede.pending;
+  const covering = policy === undefined ? live.filter((q) => q.connectionId === body.connectionId && q.scopeId === body.scopeId) : [];
   return (
     <Dialog open onClose={onClose} title={policy === undefined ? 'New approval policy' : 'Replace the policy'} size="lg" busy={pending}
       description={policy === undefined ? undefined : 'The new policy takes its place; the old one stays in the record of what applied when.'}>
@@ -132,6 +142,12 @@ function PolicyDialog({ policy, onClose }: { policy: Policy | undefined; onClose
           <SelectField label="For changes to" value={f.connectionId} onChange={(e) => setF({ ...f, connectionId: e.target.value })} options={[{ value: '', label: 'Every connection' }, ...(connections.data?.connections ?? []).map((c) => ({ value: c.id, label: c.name }))]} />
           <SelectField label="Proposed in" value={f.scopeId} onChange={(e) => setF({ ...f, scopeId: e.target.value })} options={[{ value: '', label: 'Any scope' }, ...(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
         </div>
+        {covering.length > 0 ? (
+          <Banner tone="warn" title={`${connectionName(body.connectionId)} already has ${covering.length === 1 ? 'a policy' : `${covering.length} policies`}`}
+            action={covering.length === 1 ? <Button size="sm" onClick={() => setPolicy(covering[0])}>Replace it instead</Button> : undefined}>
+            This one would apply beside {covering.length === 1 ? 'it' : 'them'}, and the strictest decides each change. To change who approves, replace {covering.length === 1 ? 'it' : 'one of them'} instead.
+          </Banner>
+        ) : null}
         <div className={styles.fields}>
           <TextField label="Approvals needed" type="number" min={1} value={f.approvalsRequired} onChange={(e) => setF({ ...f, approvalsRequired: e.target.value })} />
           <SelectField label="By" value={f.approverQualification} onChange={(e) => setF({ ...f, approverQualification: e.target.value as Qualification })} options={(Object.keys(QUALIFICATION) as Qualification[]).map((q) => ({ value: q, label: QUALIFICATION[q] }))} />
