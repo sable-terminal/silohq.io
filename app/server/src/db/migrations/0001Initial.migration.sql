@@ -6675,6 +6675,82 @@ grant select, insert, update on connect.connections to silo_app;
 grant select on connect.connections to silo_report;
 
 -- ===========================================================================
+-- ENG-818: whether each connected system is answering, checked every few minutes by a light read (one record of one
+-- object, as the service), so Silo says within minutes that a system stopped answering, not at the weekly re-check.
+-- connection_reach: the latest check of each connection, and the run of failed checks it is in. connection_outages: each
+-- time a system was found not answering (two failed checks in a row, the second soon after the first), until a check
+-- answered again; its owner is told once per outage.
+-- ===========================================================================
+create table connect.connection_outages (
+  id              uuid primary key,
+  organisation_id uuid not null references iam.organisations (id),
+  connection_id   uuid not null,
+  -- The first failed check of the run that made it.
+  started_at      timestamptz not null,
+  -- When the second failed check in a row said it was not answering.
+  declared_at     timestamptz not null,
+  -- The first check that answered again; null while it is not answering.
+  ended_at        timestamptz,
+  -- How the read failed, as the error's code (source.unavailable, timeout): never a value from the system.
+  reason          text not null check (length(reason) between 1 and 200),
+  created_at      timestamptz not null default now(),
+  unique (organisation_id, id),
+  foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  check (declared_at >= started_at),
+  check (ended_at is null or ended_at >= declared_at)
+);
+comment on table connect.connection_outages is
+  'ENG-818: each time a connected system was found not answering, from its first failed check to the first that answered again.';
+create index connection_outages_by_connection on connect.connection_outages (organisation_id, connection_id, started_at desc);
+create unique index connection_outages_open on connect.connection_outages (organisation_id, connection_id) where ended_at is null;
+select platform.enable_tenant_rls('connect.connection_outages');
+grant select, insert, update on connect.connection_outages to silo_app;
+grant select on connect.connection_outages to silo_report;
+
+create table connect.connection_reach (
+  organisation_id uuid not null references iam.organisations (id),
+  connection_id   uuid not null,
+  checked_at      timestamptz not null,
+  -- Failed checks in a row; 0 after one that answered.
+  failures        integer not null default 0 check (failures >= 0),
+  -- The first failed check of the current run; null while it answers.
+  failing_since   timestamptz,
+  reason          text check (reason is null or length(reason) between 1 and 200),
+  -- The outage the current run declared, once it did.
+  outage_id       uuid,
+  primary key (organisation_id, connection_id),
+  foreign key (organisation_id, connection_id) references connect.connections (organisation_id, id),
+  foreign key (organisation_id, outage_id) references connect.connection_outages (organisation_id, id),
+  check ((failures = 0) = (failing_since is null)),
+  check ((failures = 0) = (reason is null)),
+  check (outage_id is null or failures > 0)
+);
+comment on table connect.connection_reach is
+  'ENG-818: the latest light check of each connection (one record of one object, read as the service), and the run of failed checks it is in.';
+create index connection_reach_outage on connect.connection_reach (organisation_id, outage_id) where outage_id is not null;
+select platform.enable_tenant_rls('connect.connection_reach');
+grant select, insert, update on connect.connection_reach to silo_app;
+grant select on connect.connection_reach to silo_report;
+
+-- ENG-818: active connections signed in once for everyone whose check is due, across organisations, identifiers only:
+-- never checked, checked longer ago than the interval, or failing once and checked longer ago than the retry.
+create function connect.connections_due_for_reach_check(p_interval interval, p_retry interval, p_limit integer)
+returns table (organisation_id uuid, connection_id uuid)
+language sql stable security definer
+set search_path = pg_catalog
+as $$
+  select c.organisation_id, c.id from connect.connections c
+  left join connect.connection_reach r on r.organisation_id = c.organisation_id and r.connection_id = c.id
+  where c.status = 'active' and c.sign_in = 'shared'
+    and (r.checked_at is null
+         or r.checked_at < now() - p_interval
+         or (r.failures = 1 and r.checked_at < now() - p_retry))
+  order by r.checked_at nulls first, c.id
+  limit p_limit
+$$;
+grant execute on function connect.connections_due_for_reach_check(interval, interval, integer) to silo_app;
+
+-- ===========================================================================
 -- connect.connection_credentials: sealed secrets of a connection or an OAuth client
 -- (ch 15.2, 15.5, 61). The chapter 15 and chapter 61 definitions, merged.
 -- ===========================================================================
@@ -14581,6 +14657,8 @@ create table workspace.notifications (
   -- ENG-775: someone asked that a connection be given to a team or the whole organisation (super admins are told), and
   -- what a super admin decided (the asker is told).
   connection_access_request_id uuid,
+  -- ENG-818: a system the recipient owns stopped answering.
+  connection_outage_id     uuid,
   kind                     text not null check (kind in ('cron_notify', 'cron_escalate', 'approval_waiting',
                                                          'finding_new', 'scenario_run_complete',
                                                          'operator_access_waiting', 'operator_access_emergency',
@@ -14593,7 +14671,8 @@ create table workspace.notifications (
                                                          'compute_allowance_reached', 'data_silo_view_removed',
                                                          'data_silo_stream_paused', 'developer_budget_reached',
                                                          'developer_budget_yours', 'standing_answer_used', 'compliance_review',
-                                                         'connection_access_requested', 'connection_access_decided')),
+                                                         'connection_access_requested', 'connection_access_decided',
+                                                         'connection_not_answering')),
   channel                  text not null default 'in_app' check (channel in ('in_app', 'email', 'mobile_push')),
   created_at               timestamptz not null default now(),
   delivered_at             timestamptz,
@@ -14611,12 +14690,13 @@ create table workspace.notifications (
   foreign key (organisation_id, pipeline_join_link_id) references workspace.pipeline_join_links (organisation_id, id),
   foreign key (organisation_id, standing_name_answer_id) references ontology.standing_name_answers (organisation_id, id),
   foreign key (organisation_id, connection_access_request_id) references iam.connection_access_requests (organisation_id, id),
+  foreign key (organisation_id, connection_outage_id) references connect.connection_outages (organisation_id, id),
   check (num_nonnulls(automation_run_action_id, approval_chain_id, finding_id, simulation_run_id, operator_access_session_id, receipt_id,
                       action_event_subscription_id, object_view_layout_id, ontology_element_id, pipeline_run_id,
                       support_ticket_message_id, use_case_question_id, background_job_id, pipeline_update_id,
                       pipeline_join_link_id, storage_allowance_warning_id, compute_allowance_warning_id,
                       data_silo_view_id, data_silo_stream_batch_id, developer_budget_warning_id, standing_name_answer_id,
-                      fde_escalation_id, connection_access_request_id) = 1),
+                      fde_escalation_id, connection_access_request_id, connection_outage_id) = 1),
   check ((support_ticket_id is not null) = (support_ticket_message_id is not null)),
   check (case kind
            when 'cron_notify'           then automation_run_action_id is not null
@@ -14652,6 +14732,7 @@ create table workspace.notifications (
            when 'compliance_review' then fde_escalation_id is not null
            when 'connection_access_requested' then connection_access_request_id is not null
            when 'connection_access_decided' then connection_access_request_id is not null
+           when 'connection_not_answering' then connection_outage_id is not null
          end),
   check ((acknowledge_due_at is not null) = (kind = 'cron_escalate')),
   check (acknowledged_at is null or kind = 'cron_escalate'),
@@ -14696,6 +14777,11 @@ create unique index notifications_once_connection_access_request
   where connection_access_request_id is not null;
 create index notifications_connection_access_request on workspace.notifications (organisation_id, connection_access_request_id)
   where connection_access_request_id is not null;
+create unique index notifications_once_connection_outage
+  on workspace.notifications (organisation_id, recipient_membership_id, kind, channel, connection_outage_id)
+  where connection_outage_id is not null;
+create index notifications_connection_outage on workspace.notifications (organisation_id, connection_outage_id)
+  where connection_outage_id is not null;
 create index notifications_support_message on workspace.notifications (organisation_id, support_ticket_message_id)
   where support_ticket_message_id is not null;
 create index notifications_support_ticket on workspace.notifications (organisation_id, support_ticket_id) where support_ticket_id is not null;

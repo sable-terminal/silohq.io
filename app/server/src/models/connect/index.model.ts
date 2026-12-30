@@ -11,6 +11,8 @@ export * from './changeStreamSubscription.model.ts';
 export * from './conformanceRun.model.ts';
 export * from './connection.model.ts';
 export * from './connectionCredential.model.ts';
+export * from './connectionOutage.model.ts';
+export * from './connectionReach.model.ts';
 export * from './connector.model.ts';
 export * from './connectorBatch.model.ts';
 export * from './connectorBatchItem.model.ts';

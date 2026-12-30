@@ -141,7 +141,7 @@ before(async () => {
   await cell.start(createConnectRuntimeService(), 'connect-runtime', 'test_app');
   await cell.start(conformanceService, 'conformance', 'test_app');
   await cell.start(meteringStub, 'metering', 'test_app', { DURABLE_BUS: 'jetstream', NATS_DURABLE_URL: 'nats://127.0.0.1:1' });
-  await cell.start(createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 }, runTimeoutMs: 120_000, pollMs: 100 }),
+  await cell.start(createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 }, reach: { everySeconds: 0 }, runTimeoutMs: 120_000, pollMs: 100 }),
     'connector-maintenance', 'test_app');
   gateway = cell.client('gateway');
   runtime = cell.client('connect-runtime');
@@ -452,7 +452,7 @@ describe('the weekly re-check (spec 17.3)', () => {
       `select id from connect.connections where status = 'active' and id in (select connection_id from connect.probe_runs where stage = 'recheck' and status = 'completed')`));
     for (const r of rows) assert.ok(!ids.includes(r.id as string), 'a connection re-checked this week is not due');
 
-    const worker = await cell.start(createConnectorMaintenanceService({ weekly: { intervalMs: 200, concurrency: 1 }, runTimeoutMs: 120_000, pollMs: 100 }),
+    const worker = await cell.start(createConnectorMaintenanceService({ weekly: { intervalMs: 200, concurrency: 1 }, reach: { everySeconds: 0 }, runTimeoutMs: 120_000, pollMs: 100 }),
       'connector-maintenance', 'test_app');
     try {
       let weekly: { status: string; findings: { trigger: string } } | undefined;

@@ -92,7 +92,7 @@ before(async () => {
     // Write enablement's and Reliability's inputs (51.7, 51.11), started before the orchestrator that calls them;
     // the weekly re-check's first pass runs before any connection exists.
     { definition: conformanceService, name: 'conformance' },
-    { definition: createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 } }), name: 'connector-maintenance' },
+    { definition: createConnectorMaintenanceService({ weekly: { intervalMs: 3_600_000 }, reach: { everySeconds: 0 } }), name: 'connector-maintenance' },
     { definition: createChangeStreamService({ tickMs: 3_600_000 }), name: 'change-stream',
       env: { REDIS_STATE_URL: `${LOCAL.redisUrl}/2`, NATS_LIVE_URL: LOCAL.natsUrl } },
     { definition: createWorkspaceService(), name: 'workspace' },

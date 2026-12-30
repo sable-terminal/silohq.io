@@ -11035,6 +11035,9 @@ op GET /api/v1/connect/connections listConnections 200 connections:read
         lastHealthyAt string:date-time!?
         manifestId string!
         name string!
+        notAnswering object!?
+          reason string!
+          since string!
         owningMembershipId string!
         owningScopeId string!
         parameters object!
@@ -11130,6 +11133,9 @@ op GET /api/v1/connect/connections/{connectionId} getConnection 200 connections:
     lastHealthyAt string:date-time!?
     manifestId string!
     name string!
+    notAnswering object?
+      reason string!
+      since string!
     owningMembershipId string!
     owningScopeId string!
     parameters object!
@@ -28422,6 +28428,7 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         channel string! enum=email|in_app|mobile_push
         computeAllowanceWarningId string!?
         connectionAccessRequestId string!?
+        connectionOutageId string!?
         createdAt string:date-time!
         dataSiloStreamBatchId string!?
         dataSiloViewId string!?
@@ -28431,7 +28438,7 @@ op GET /api/v1/notifications listNotifications 200 workspace:read
         findingId string!?
         id string!
         jobKind string?
-        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+        kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|connection_not_answering|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
         objectViewLayoutId string!?
         ontologyElementId string!?
         operatorAccessSessionId string!?
@@ -28461,6 +28468,7 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       channel string! enum=email|in_app|mobile_push
       computeAllowanceWarningId string!?
       connectionAccessRequestId string!?
+      connectionOutageId string!?
       createdAt string:date-time!
       dataSiloStreamBatchId string!?
       dataSiloViewId string!?
@@ -28470,7 +28478,7 @@ op GET /api/v1/notifications/{notificationId} readNotification 200 workspace:rea
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|connection_not_answering|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28500,6 +28508,7 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       channel string! enum=email|in_app|mobile_push
       computeAllowanceWarningId string!?
       connectionAccessRequestId string!?
+      connectionOutageId string!?
       createdAt string:date-time!
       dataSiloStreamBatchId string!?
       dataSiloViewId string!?
@@ -28509,7 +28518,7 @@ op POST /api/v1/notifications/{notificationId}/acknowledgement acknowledgeNotifi
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|connection_not_answering|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?
@@ -28539,6 +28548,7 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       channel string! enum=email|in_app|mobile_push
       computeAllowanceWarningId string!?
       connectionAccessRequestId string!?
+      connectionOutageId string!?
       createdAt string:date-time!
       dataSiloStreamBatchId string!?
       dataSiloViewId string!?
@@ -28548,7 +28558,7 @@ op POST /api/v1/notifications/{notificationId}/read markNotificationRead 200 wor
       findingId string!?
       id string!
       jobKind string?
-      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
+      kind string! enum=action_completed|action_event_dead_lettered|approval_waiting|compliance_review|compute_allowance_reached|connection_access_decided|connection_access_requested|connection_not_answering|cron_escalate|cron_notify|data_silo_stream_paused|data_silo_view_removed|developer_budget_reached|developer_budget_yours|element_deprecated|element_retiring|finding_new|job_finished|object_view_layout_invalidated|operator_access_emergency|operator_access_waiting|pipeline_join_devalidated|pipeline_run_failed|pipeline_update_blocked|pipeline_update_waiting|pipeline_updated|relationship_devalidated|scenario_run_complete|standing_answer_used|storage_allowance_reached|support_replied|use_case_question
       objectViewLayoutId string!?
       ontologyElementId string!?
       operatorAccessSessionId string!?

@@ -35,6 +35,7 @@ export interface Notification {
   standingNameAnswerId: string | null;
   fdeEscalationId: string | null;
   connectionAccessRequestId: string | null;
+  connectionOutageId: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -66,7 +67,8 @@ export interface Notification {
     | 'standing_answer_used'
     | 'compliance_review'
     | 'connection_access_requested'
-    | 'connection_access_decided';
+    | 'connection_access_decided'
+    | 'connection_not_answering';
   channel: 'in_app' | 'email' | 'mobile_push';
   /** When the item was raised. */
   createdAt: string;
@@ -107,6 +109,7 @@ export interface NewNotification {
   standingNameAnswerId?: string | null;
   fdeEscalationId?: string | null;
   connectionAccessRequestId?: string | null;
+  connectionOutageId?: string | null;
   kind:
     | 'cron_notify'
     | 'cron_escalate'
@@ -138,7 +141,8 @@ export interface NewNotification {
     | 'standing_answer_used'
     | 'compliance_review'
     | 'connection_access_requested'
-    | 'connection_access_decided';
+    | 'connection_access_decided'
+    | 'connection_not_answering';
   channel?: 'in_app' | 'email' | 'mobile_push';
   createdAt?: string;
   deliveredAt?: string | null;
@@ -183,6 +187,7 @@ export const notificationTable: TableSpec<Notification> = {
     standingNameAnswerId: '"standing_name_answer_id"',
     fdeEscalationId: '"fde_escalation_id"',
     connectionAccessRequestId: '"connection_access_request_id"',
+    connectionOutageId: '"connection_outage_id"',
     kind: '"kind"',
     channel: '"channel"',
     createdAt: '"created_at"',
@@ -220,6 +225,7 @@ export const notificationTable: TableSpec<Notification> = {
     '"standing_name_answer_id" as "standingNameAnswerId"',
     '"fde_escalation_id" as "fdeEscalationId"',
     '"connection_access_request_id" as "connectionAccessRequestId"',
+    '"connection_outage_id" as "connectionOutageId"',
     '"kind"',
     '"channel"',
     '"created_at" as "createdAt"',

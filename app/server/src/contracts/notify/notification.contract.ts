@@ -54,6 +54,8 @@ export const NOTIFICATION_KINDS = [
   // ENG-775: someone asked that a connection be given to a team or the whole organisation (its super admins are told), and
   // what a super admin decided (the asker is told); by policy.
   'connection_access_requested', 'connection_access_decided',
+  // ENG-818: a system the recipient owns stopped answering (two light checks in a row); by connector-maintenance.
+  'connection_not_answering',
 ] as const;
 
 /** jobKind: for a finished job, what kind of work it was, so the notice can say what finished whatever its age (8 Dec 2026). */
@@ -86,6 +88,7 @@ const source = z.union([
   z.strictObject({ standingNameAnswerId: z.uuid() }),
   z.strictObject({ fdeEscalationId: z.uuid() }),
   z.strictObject({ connectionAccessRequestId: z.uuid() }),
+  z.strictObject({ connectionOutageId: z.uuid() }),
 ]);
 
 export const raiseNotification = defineContract({

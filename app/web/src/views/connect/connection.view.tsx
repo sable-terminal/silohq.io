@@ -254,6 +254,14 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
       {connection.status === 'revoked' ? (
         <Banner tone="danger" title="Revoked">Its credentials were destroyed and it serves nothing. Its history stays.</Banner>
       ) : null}
+      {connection.status === 'active' && connection.notAnswering != null ? (
+        // ENG-818: found within minutes by Silo's light checks; what is built on it may show figures from before.
+        <Banner tone="danger" title="Not answering" urgent
+          action={<LinkButton size="sm" href={`/governance/lineage/?kind=connection&ref=${connection.id}&tab=downstream` as never}>What is built on it</LinkButton>}>
+          {connection.name} has not answered Silo since <Time value={connection.notAnswering.since} exact /> ({connection.notAnswering.reason}). Answers,
+          apps and checks that read it may show figures from before then. Silo checks it again every few minutes and says here when it answers.
+        </Banner>
+      ) : null}
       {!settingUp(connection) && (connection.status === 'active' || connection.status === 'verified') && connection.trustTier === 'private' && setup !== undefined && /-draft\.\d+$/.test(setup.version)
         ? <ReadAgain connection={connection} provider={connection.provider} /> : null}
       {settingUp(connection) ? <SetupSteps connection={connection} setup={setup} /> : connection.status === 'active' ? <Live connection={connection} setup={setup} /> : next !== undefined && next.move !== 'halt' ? (

@@ -1,4 +1,4 @@
-// connector-maintenance (catalogue; spec 17.3 to 17.5): the weekly re-check, drift detection
+// connector-maintenance (catalogue; spec 17.3 to 17.5): the weekly re-check, whether each system answers (ENG-818), drift detection
 // and self-heal. Tests through conformance, observes through connect-runtime, charges repairs
 // through metering, decisions through policy; records in connect.probe_runs (stage recheck)
 // and connect.heal_proposals.
@@ -14,9 +14,13 @@ import { createHeals } from '../../services/connector-maintenance/heals.service.
 import { createRechecks } from '../../services/connector-maintenance/recheck.service.ts';
 import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { WEEKLY_DEFAULTS, weeklyRecheckWorker, type WeeklySettings } from '../../workers/connector-maintenance/weekly.worker.ts';
+import { REACH_DEFAULTS, reachWorker, type ReachSettings } from '../../workers/connector-maintenance/reach.worker.ts';
+import { createReach } from '../../services/connector-maintenance/reach.service.ts';
 
 export interface MaintenanceOptions {
   weekly?: Partial<WeeklySettings>;
+  /** ENG-818: the light check of whether each system answers; everySeconds 0 turns it off. */
+  reach?: Partial<ReachSettings>;
   /** How long a re-check or a sandbox waits for its conformance run. */
   runTimeoutMs?: number;
   pollMs?: number;
@@ -48,7 +52,8 @@ export function createConnectorMaintenanceService(options: MaintenanceOptions = 
           route(listRechecks, c.listRechecks), route(listHealProposals, c.listHealProposals), route(getHealProposal, c.getHealProposal),
           route(decideHealProposal, c.decideHealProposal),
         ],
-        workers: [worker, weeklyRecheckWorker(deps.databases, rechecks, deps.logger, { ...WEEKLY_DEFAULTS, ...options.weekly })],
+        workers: [worker, weeklyRecheckWorker(deps.databases, rechecks, deps.logger, { ...WEEKLY_DEFAULTS, ...options.weekly }),
+          reachWorker(deps.databases, createReach(maintenance), deps.logger, { ...REACH_DEFAULTS, ...options.reach })],
         close: async () => {
           stopping.abort();
           await rechecks.close();

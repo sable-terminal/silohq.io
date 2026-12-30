@@ -129,6 +129,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   compliance_review: 'A regulatory requirement of what the AI engineer builds waits for you, as compliance officer',
   connection_access_requested: 'Someone asked that a connected system be given to more people: it waits for you',
   connection_access_decided: 'A super admin decided who may use a system you connected',
+  connection_not_answering: 'A system you connected has stopped answering: what is built on it may be out of date',
 };
 
 /** A notification by email: what it is about and a link to it in the product, nothing more. */

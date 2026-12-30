@@ -11,6 +11,8 @@ export * from './changeStreamSubscription.repo.ts';
 export * from './conformanceRun.repo.ts';
 export * from './connection.repo.ts';
 export * from './connectionCredential.repo.ts';
+export * from './connectionOutage.repo.ts';
+export * from './connectionReach.repo.ts';
 export * from './connector.repo.ts';
 export * from './connectorBatch.repo.ts';
 export * from './connectorBatchItem.repo.ts';

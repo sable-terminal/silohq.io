@@ -30,6 +30,12 @@ export type ConnectionView = z.infer<typeof connectionView>;
 const connectionId = z.strictObject({ connectionId: z.uuid() });
 
 /**
+ * ENG-818: the system stopped answering Silo's light checks (two in a row, read every 15 minutes): since the first failed
+ * one, and how the read failed (an error code, never a value); null while it answers.
+ */
+const notAnswering = z.object({ since: z.string(), reason: z.string() }).nullable();
+
+/**
  * D405, the plan's limits before a form: what the organisation's plan allows for connecting, read by whoever may connect a
  * system, so a page says it before a form is filled rather than refusing at the end. The same gates createConnection and
  * the builders apply (D76, D301); ungated where the organisation has no entitlement.
@@ -104,6 +110,7 @@ export const listConnections = defineContract({
        * is done (10 Dec 2026: "flag them… and ask for users input on whats needed"), never fixed unattended.
        */
       checksFailing: z.boolean(),
+      notAnswering,
     })),
   }),
 });
@@ -112,7 +119,7 @@ export const getConnection = defineContract({
   service: 'connect-registry', name: 'getConnection', method: 'GET', path: '/v1/connections/:connectionId', callers: [...CALLERS, 'canvas-layout', 'fde-orchestrator'],
   context: 'organisation', idempotency: 'none',
   params: connectionId,
-  response: connectionView,
+  response: connectionView.extend({ notAnswering: notAnswering.optional() }),
 });
 
 export const renameConnection = defineContract({

@@ -41,7 +41,7 @@ import type { ServiceClient } from '../../infra/serviceClient.infra.ts';
 import type { Connection } from '../../models/connect/connection.model.ts';
 import type { Connector } from '../../models/connect/connector.model.ts';
 import type { ConnectorManifest } from '../../models/connect/connectorManifest.model.ts';
-import { conformanceRunRepo, connectionCredentialRepo, connectionRepo, connectorManifestRepo, connectorRepo, probeRunRepo } from '../../repos/connect/index.repo.ts';
+import { conformanceRunRepo, connectionCredentialRepo, connectionOutageRepo, connectionRepo, connectorManifestRepo, connectorRepo, probeRunRepo } from '../../repos/connect/index.repo.ts';
 import { membershipRepo, organisationRepo, roleAssignmentRepo, scopeMembershipRepo, servicePrincipalRepo } from '../../repos/iam/index.repo.ts';
 import { warehouseProjectRepo } from '../../repos/siloes/index.repo.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
@@ -529,16 +529,23 @@ export async function createConnection(deps: RegistryDeps, ctx: Context, input: 
 }
 
 
-export async function getConnection(deps: RegistryDeps, ctx: Context, connectionId: string): Promise<ConnectionView> {
-  return connectionView(await loadConnection(deps, ctx, connectionId));
+type NotAnswering = { since: string; reason: string } | null;
+
+export async function getConnection(deps: RegistryDeps, ctx: Context, connectionId: string): Promise<ConnectionView & { notAnswering: NotAnswering }> {
+  const connection = await loadConnection(deps, ctx, connectionId);
+  // ENG-818: whether it is answering Silo's light checks now.
+  const open = await inTransaction(deps.databases.pool('control'), ctx.request, (db) => connectionOutageRepo.open(db, [connection.id]), { readOnly: true });
+  return { ...connectionView(connection), notAnswering: open[0] === undefined ? null : { since: open[0].startedAt, reason: open[0].reason } };
 }
 
-export async function listConnections(deps: RegistryDeps, ctx: Context, limit: number): Promise<(ConnectionView & { checksFailing: boolean })[]> {
+export async function listConnections(deps: RegistryDeps, ctx: Context, limit: number): Promise<(ConnectionView & { checksFailing: boolean; notAnswering: NotAnswering })[]> {
   return inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const rows = await connectionRepo.list(db, limit);
     // Flagged for a person (10 Dec 2026): its newest re-check found it unhealthy.
     const failing = await probeRunRepo.failingChecks(db, rows.filter((r) => r.status === 'active' || r.status === 'verified').map((r) => r.id));
-    return rows.map((r) => ({ ...connectionView(r), checksFailing: failing.has(r.id) }));
+    // ENG-818: not answering Silo's light checks now, since when.
+    const open = new Map((await connectionOutageRepo.open(db, rows.map((r) => r.id))).map((o) => [o.connectionId, { since: o.startedAt, reason: o.reason }]));
+    return rows.map((r) => ({ ...connectionView(r), checksFailing: failing.has(r.id), notAnswering: r.status === 'active' ? open.get(r.id) ?? null : null }));
   }, { readOnly: true });
 }
 

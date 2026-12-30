@@ -33,6 +33,8 @@ export interface Estate {
   held: Connection[] | undefined;
   live: number;
   halted: number;
+  /** ENG-818: live systems that stopped answering Silo's light checks. */
+  silent: Connection[];
   /** The steps that set Silo up, in order, as far as the person may see them. */
   steps: Step[];
   /** Every step the person can see is done (or none could be read yet). */
@@ -72,7 +74,9 @@ export function useEstate(): Estate {
   const threads = useQuery('listAskThreads', can.people === false ? { query: { limit: 1 } } : null, { staleMs: 60_000 });
 
   const held = connections.data?.connections.filter((c) => c.status !== 'revoked');
-  const live = held?.filter((c) => c.status === 'active').length ?? 0;
+  // ENG-818: a system that stopped answering is not live, whatever its status.
+  const silent = held?.filter((c) => c.status === 'active' && c.notAnswering !== null) ?? [];
+  const live = held?.filter((c) => c.status === 'active' && c.notAnswering === null).length ?? 0;
   const halted = held?.filter((c) => c.status === 'halted').length ?? 0;
   const types = vocabulary.data?.objectTypes.length;
   const active = members.data?.members.filter((m) => m.status === 'active').length;
@@ -124,26 +128,30 @@ export function useEstate(): Estate {
     vocabulary: can.ontology === true ? vocabulary : undefined,
     members: can.people === true ? members : undefined,
     apps: can.apps === true ? apps : undefined,
-    held, live, halted, steps, setUp,
+    held, live, halted, silent, steps, setUp,
   };
 }
 
 // ----------------------------------------------------------------------------- live: how the systems stand, in the header
 
 export function Live({ estate }: { estate: Estate }) {
-  const { held, live, halted } = estate;
+  const { held, live, halted, silent } = estate;
   if (held === undefined) return null;
   const latest = held.map((c) => c.lastHealthyAt).filter((t): t is string => t !== null).sort().at(-1);
-  const tone = halted > 0 ? 'danger' : held.length === 0 || live < held.length ? 'warn' : 'ok';
+  const since = silent.map((c) => c.notAnswering!.since).sort()[0];
+  const tone = halted > 0 || silent.length > 0 ? 'danger' : held.length === 0 || live < held.length ? 'warn' : 'ok';
   const words = held.length === 0 ? 'No systems connected yet'
     : halted > 0 ? `${count(halted)} of ${count(held.length)} ${held.length === 1 ? 'system' : 'systems'} halted`
+      // ENG-818: a system that stopped answering is said, by name where it is one, within minutes.
+      : silent.length > 0 ? (silent.length === 1 ? `${silent[0]!.name} is not answering` : `${count(silent.length)} systems are not answering`)
       : live === held.length ? `${held.length === 1 ? 'Your system is' : held.length === 2 ? 'Both systems' : `All ${count(live)} systems`} live`
         : `${count(live)} of ${count(held.length)} systems live`;
   return (
     <Link href="/connect/connections/" className={styles.live} data-tone={tone}>
       <span className={styles.pulse} aria-hidden="true" />
       <span>{words}</span>
-      {latest !== undefined ? <span className={styles.liveWhen}>checked <Time value={latest} /></span> : null}
+      {since !== undefined ? <span className={styles.liveWhen}>since <Time value={since} exact /></span>
+        : latest !== undefined ? <span className={styles.liveWhen}>checked <Time value={latest} /></span> : null}
     </Link>
   );
 }
@@ -255,7 +263,8 @@ export function Systems({ estate }: { estate: Estate }) {
         ) : (
           <ul className={styles.systemList} aria-label="Systems">
             {held.map((c) => {
-              const standing = STANDING[c.status] ?? { words: c.status, tone: 'neutral' as const };
+              const standing = c.status === 'active' && c.notAnswering !== null ? { words: 'Not answering', tone: 'danger' as const }
+                : STANDING[c.status] ?? { words: c.status, tone: 'neutral' as const };
               return (
                 <li key={c.id}>
                   <Link href={connectionHref(c.id) as never} className={styles.system}>
@@ -263,7 +272,8 @@ export function Systems({ estate }: { estate: Estate }) {
                     <span className={styles.systemName}>{c.name}</span>
                     <span className={styles.systemWhat}>{c.writesEnabled ? 'Reads and writes' : 'Reads'}</span>
                     <span className={styles.systemState} data-tone={standing.tone}>
-                      {c.status === 'active' && c.lastHealthyAt !== null ? <Time value={c.lastHealthyAt} /> : standing.words}
+                      {c.status === 'active' && c.notAnswering !== null ? <>Not answering since <Time value={c.notAnswering.since} exact /></>
+                        : c.status === 'active' && c.lastHealthyAt !== null ? <Time value={c.lastHealthyAt} /> : standing.words}
                     </span>
                   </Link>
                 </li>
