@@ -200,8 +200,10 @@ if (vertexProject !== undefined) {
       res.writeHead(404).end();
       return;
     }
+    // gcloud hands back the token it holds, which may have little of its hour left; saying it lasts five minutes has the
+    // gateway ask again well before it lapses (ENG-804: a half-hour claim left Ask unable to reach the model).
     run('gcloud', ['auth', 'print-access-token']).then(({ stdout }) => {
-      res.writeHead(200, { 'content-type': 'application/json', 'metadata-flavor': 'Google' }).end(JSON.stringify({ access_token: stdout.trim(), expires_in: 1800, token_type: 'Bearer' }));
+      res.writeHead(200, { 'content-type': 'application/json', 'metadata-flavor': 'Google' }).end(JSON.stringify({ access_token: stdout.trim(), expires_in: 300, token_type: 'Bearer' }));
     }, () => res.writeHead(503).end());
   });
   await new Promise<void>((resolve) => metadata.listen(0, '127.0.0.1', resolve));
