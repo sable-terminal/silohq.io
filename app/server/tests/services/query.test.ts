@@ -2006,6 +2006,24 @@ describe('checks of Ask (D396)', () => {
 });
 
 describe('what Ask makes (D418)', () => {
+  test('ENG-827: a question the model wrote up as a document is sent back once and answered as the question it is', async () => {
+    await startAsk();
+    const client = cell.client('gateway');
+    const thread = await client.call(createThread, { body: {} }, keyed(root));
+    modelReplies.length = 0;
+    modelReplies.push(
+      { outcome: 'document', title: 'Open invoices', parts: [
+        { heading: 'Open invoices', question: 'Which invoices are open this year?' }, { heading: 'Totals', question: 'What is the total of open invoices?' },
+      ] },
+      invoicePlanReply(),
+    );
+    const asked = await client.call(askQuestion, { params: { threadId: thread.id }, body: { question: 'Which invoices are open this year, and what are they worth?' } }, keyed(root));
+    modelReplies.length = 0;
+    assert.equal(asked.turn.outcome, 'answer', 'a question, answered as one');
+    const { turns } = await client.call(getThread, { params: { threadId: thread.id } }, cell.as(root));
+    assert.equal(turns.length, 1, 'no parts asked');
+  });
+
   test('ENG-827: a document asked for is written from its parts, each asked and answered as a question of its own; a part not answered says so', async () => {
     await startAsk();
     const client = cell.client('gateway');

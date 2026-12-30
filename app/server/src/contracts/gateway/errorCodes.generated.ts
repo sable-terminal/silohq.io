@@ -483,6 +483,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'compile.propose_calculation_first', categories: ['conflict'], message: 'it reads a calculation of your own: the organisation would need that calculation first' },
   { code: 'compile.propose_list_set', categories: ['conflict'], message: 'a list of things is not a rule the organisation can keep: share the set with everyone instead' },
   { code: 'compile.propose_set_unsupported', categories: ['conflict'], message: 'a set worked out by following links, combining sets or a search is not a rule a property can keep: share the set with everyone instead' },
+  { code: 'compile.question_as_document', categories: [] },
   { code: 'compile.question_refused', categories: [], message: 'the question contains something that looks like a record value, which is never sent to a model' },
   { code: 'compile.replay_expired', categories: ['conflict'], message: 'this request already ran and its reply has expired; ask again with a new key' },
   { code: 'compile.schedule_invalid', categories: [], message: 'days of the week are for a weekly schedule' },

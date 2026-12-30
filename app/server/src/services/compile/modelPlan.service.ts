@@ -230,6 +230,17 @@ export type ModelOutput = z.infer<typeof modelOutputWithIntentAndChainSchema> | 
   | z.infer<typeof editOutcome> | z.infer<typeof planReplacing>;
 
 /**
+ * ENG-827: whether a message asks for a document to be written (write, draft, prepare, assemble, produce a pack, report or
+ * brief), rather than asks a question; a question planned as a document is sent back once to be planned as a question.
+ */
+export function asksForDocument(message: string): boolean {
+  const m = message.trim().toLowerCase();
+  if (/^(write|draft|prepare|assemble|produce|compile|put together|create|make|build|give me|pull together|turn)\b/.test(m)) return true;
+  if (/\b(pack|report|brief|briefing|review|summary|handover|memo|timeline|procedure|workbook|scope|letter|answers for)\b/.test(m) && !/\?\s*$/.test(m)) return true;
+  return false;
+}
+
+/**
  * D419, what Ask made, open beside the conversation: a message may change it. How it is shown or composed is an edit, a
  * list of named operations over its blocks (by their ids); what one of its answers asks is a plan that replaces that
  * answer. Words the model writes never state a figure: they refer to an answer by {{its block id}}, drawn as that
@@ -371,12 +382,13 @@ export const REPLY_INSTRUCTIONS = [
   'for anything about their data, answer with a plan, so Silo reads it from their systems. Where an earlier plan answered something, you may say',
   'how it was worked out, never what it found. A follow-up about their data ("and last month?", "only the open ones") is a plan, built on the earlier one.',
   // ENG-827: "write a site handover pack: open work, asset issues, upcoming commitments and owners" was refused as not one question.
-  'When the message asks for a document written from their records that covers several things (a handover pack, an audit evidence pack, a brief, a report,',
-  'a summary of several areas), answer with outcome document: its title and its parts, two to eight, in the order the document takes them, each with a',
+  'When the message asks you to write a document from their records that covers several things (write, draft, prepare, assemble or produce a handover pack,',
+  'an audit evidence pack, a brief, a report, a review), answer with outcome document: its title and its parts, two to eight, in the order the document takes them, each with a',
   'short heading and the question that part answers, written as a question about their records Silo answers on its own: one kind of record, what to',
   'list, count or total, and every condition the message gives that applies to it (the site, the period, open or overdue). Never write a figure or a',
   'value the records hold. A part about something the records may not hold is still a part: Silo says so in the document. A message asking for',
-  'help writing or thinking with no reference to their records (a general procedure, a template) is a reply.',
+  'help writing or thinking with no reference to their records (a general procedure, a template) is a reply. A question (which, what, who, how many,',
+  'list, show), even one asking several things of one kind of record ("for each, show its value, owner and notice date"), is a plan, never a document.',
 ].join('\n');
 
 /** Added where a change may be asked for (42.9). */

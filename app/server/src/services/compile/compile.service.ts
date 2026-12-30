@@ -62,7 +62,7 @@ import { localToday } from '../planner/period.service.ts';
 import {
   appliedComparisons,
   leftOut,
-  CHAIN_INSTRUCTIONS, COMPUTE_CHOICE_INSTRUCTIONS, COMPUTE_INSTRUCTIONS, computationFrom, modelComputationSchema, type ModelComputation, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, documentOutcome, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
+  CHAIN_INSTRUCTIONS, COMPUTE_CHOICE_INSTRUCTIONS, COMPUTE_INSTRUCTIONS, computationFrom, modelComputationSchema, type ModelComputation, INSTRUCTIONS, INTENT_INSTRUCTIONS, REPLY_INSTRUCTIONS, replyOutcome, documentOutcome, asksForDocument, modelOutputSchema, modelOutputWithChainSchema, modelOutputWithIntentAndChainSchema, modelOutputWithIntentSchema,
   modelPlanSchema, planInNames, translate, type ModelOutput, OPEN_INSTRUCTIONS, editProblem, openText, presentationOf, withOpen, type OpenThing,
 } from './modelPlan.service.ts';
 import type { CarriedMetric, EditOp, Effort, OpenThingInput } from '../../contracts/compile/compile.contract.ts';
@@ -847,8 +847,26 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
 
   // ENG-827: a document asked for, planned as its parts: Ask asks each as a question of its own and writes the document from
   // their answers. Charged as a compile, as a reply is; each part is charged when it is asked. Only where the caller converses.
-  const documented = async (d: { title: string; parts: { heading: string; question: string }[] }): Promise<CompileOutcome> => {
+  const documented = async (d: { title: string; parts: { heading: string; question: string }[] }, retried = false): Promise<CompileOutcome> => {
     if (!talk.replies) return refused({ code: 'compile.not_a_question', reason: 'that asks for a document written from several questions: ask it in Ask, which writes it' });
+    // A question the model wrote up as a document (several things asked of one kind of record) goes back once to be planned
+    // as the question it is; one still written up is written.
+    if (!retried && !asksForDocument(input.question)) {
+      const again = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+        'the message is a question about their records, not a request to write a document: answer it with a plan (filters, select and calculations on the records it asks about), or say it cannot be answered', strongestRole, false, effort);
+      await event('compile_corrected', { code: 'compile.question_as_document', corrected: !isRefusal(again) && again.outcome !== 'document' });
+      if (!isRefusal(again) && again.outcome === 'document') return documented(again, true);
+      if (!isRefusal(again) && again.outcome === 'reply') return replied(again.text);
+      if (!isRefusal(again) && again.outcome === 'edit') return edited(again.ops);
+      if (isRefusal(again)) return refused(again);
+      const planned = translate(again, narrowing?.access ?? access, input.chosen, input.question);
+      if ('plan' in planned) {
+        const replacing = {};
+        const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened: false } };
+        return answerWith(completeOwn(planned.plan, access.own?.calculations), planned.parameters, { replacing, widened: false, narrowedTo });
+      }
+      if ('refusal' in planned) return refused(planned.refusal);
+    }
     const charged = await chargeFor(uuidv7(), 'standard');
     if (isRefusal(charged)) return refused(charged);
     await event('compile_reply_returned', { length: d.parts.length });
