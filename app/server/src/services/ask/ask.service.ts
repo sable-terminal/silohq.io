@@ -706,9 +706,12 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
     // D399: the plan only, so it is shown in words while it is read; run below as the asker's question.
     execute: false,
     // The subject tools never reach compile (explainOrOpen); these are the compiled ones.
-    question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread), priorManifestIds: context.priorManifestIds,
+    // ENG-827: a document's part is written to stand on its own, so it is asked without the conversation before it: answered
+    // as that question asked alone is (and, asked alone before, from the same plan, ENG-830).
+    question: input.question, tool: input.tool as 'answer' | 'find_objects' | 'propose_action' | 'propose_cron', scope: scopeOf(context.thread),
+    priorManifestIds: part === true ? [] : context.priorManifestIds,
     chosen: context.chosen, rejected: context.rejected, advanced: chains, effort, turnId, chargeKey, previousTurnId: context.previousTurnId,
-    rephraseOf: context.rephraseOf, conversation, pipelines,
+    rephraseOf: context.rephraseOf, conversation: part === true ? [] : conversation, pipelines,
     ...(context.open === undefined ? {} : { open: openThingOf(context.open.outline) }),
     ...(context.aiAgent === undefined ? {} : {
       aiAgent: {
