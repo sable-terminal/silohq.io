@@ -16,6 +16,7 @@
 import { readObject } from '../../contracts/connect-runtime/read.contract.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import type { SourceObject, SourceSchema } from './sourceSchema.service.ts';
+import { isAppError } from '../../utils/errors.util.ts';
 
 export const SAMPLE_ROWS = 2_000;
 /** At least this share of the values present must read as a date. */
@@ -72,8 +73,13 @@ export async function readMeanings(deps: OntologyDeps, ctx: Context, source: Sou
     const fields = o.fields.filter((f) => f.type === 'string').map((f) => f.name);
     if (fields.length === 0) continue;
     try {
-      const read = await deps.services.call(readObject, { body: { connectionId: source.connectionId, reason: 'query', step: { object: o.name, fields, limit: SAMPLE_ROWS } } },
+      const call = (reason: 'query' | 'probe') => deps.services.call(readObject, { body: { connectionId: source.connectionId, reason, step: { object: o.name, fields, limit: SAMPLE_ROWS } } },
         { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 });
+      // ENG-814: a system's types are made when it is confirmed, before it goes live: read as it is being built, a probe.
+      const read = await call('query').catch((error: unknown) => {
+        if (isAppError(error) && error.code === 'connection.not_active') return call('probe');
+        throw error;
+      });
       const meanings = new Map<string, Meaning>();
       for (const f of fields) {
         const meaning = meaningOf(f, read.rows.map((r) => r[f]).filter((v) => v !== null && v !== undefined).map((v) => String(v)));

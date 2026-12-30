@@ -25,6 +25,7 @@ import { probabilityAbove } from '../../utils/bayes.util.ts';
 import type { Content, ObjectTypeEntry } from './content.service.ts';
 import type { Context, OntologyDeps } from './deps.service.ts';
 import { PROPOSED_TYPE, type SourceObject, type SourceSchema } from './sourceSchema.service.ts';
+import { isAppError } from '../../utils/errors.util.ts';
 
 export const SAMPLE_ROWS = 5_000;
 export const MAX_VALUES = 1_000;
@@ -122,12 +123,24 @@ const text = (v: unknown): string | null => (v === null || v === undefined ? nul
 export async function findOverlaps(deps: OntologyDeps, ctx: Context, source: SourceSchema, content: Content): Promise<OverlapFinding[]> {
   const options = { request: ctx.request, correlationId: ctx.correlationId, timeoutMs: 60_000 };
   const read = async (connectionId: string, object: string, field: string, values?: string[]): Promise<(string | null)[] | undefined> => {
+    const step = values === undefined
+      ? { object, fields: [field], limit: SAMPLE_ROWS }
+      : { object, fields: [field], filters: [{ field, op: 'in' as const, value: values }] };
+    const call = (reason: 'query' | 'probe') => deps.services.call(readObject, { body: { connectionId, reason, step } }, options);
     try {
-      const out = await deps.services.call(readObject, {
-        body: { connectionId, reason: 'query', step: values === undefined
-          ? { object, fields: [field], limit: SAMPLE_ROWS }
-          : { object, fields: [field], filters: [{ field, op: 'in', value: values }] } },
-      }, options);
+      let out: Awaited<ReturnType<typeof call>>;
+      try {
+        out = await call('query');
+      } catch (error) {
+        // ENG-814: a system's types are made when it is confirmed, before it goes live (a build, Connect several), and a
+        // query of a system not live is refused, so its records were never compared with any other system's. The system
+        // being derived is read as it is being built, a probe, as link discovery (linksAcross) and profiling read it; and so
+        // is another confirmed alongside it (Connect several confirms several together), tested and confirmed but not live yet.
+        const confirmed = isAppError(error) && error.code === 'connection.not_active'
+          && (connectionId === source.connectionId || error.details['status'] === 'verified');
+        if (!confirmed) throw error;
+        out = await call('probe');
+      }
       return out.rows.map((r) => text(r[field]));
     } catch {
       deps.logger.warn('a side of a value overlap could not be read', { event: 'ontology.overlap_unread', resourceType: 'connection', resourceId: connectionId });

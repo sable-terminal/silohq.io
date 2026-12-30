@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
-import { changeConnectionStatus, createConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
+import { changeConnectionStatus, createConnection, getConnection, setConnectionSecrets } from '../../src/contracts/connect-registry/connection.contract.ts';
 import { createConnector, createManifestVersion } from '../../src/contracts/connect-registry/connector.contract.ts';
 import { getManifest } from '../../src/contracts/ontology/manifest.contract.ts';
 import { deriveAndApply } from '../../src/contracts/ontology/proposal.contract.ts';
@@ -276,7 +276,8 @@ describe('two systems connected together (ENG-814)', () => {
       }) } }, keyed(root));
       let connection = await gateway.call(createConnection, { body: { connectorId: connector.id, name, owningScopeId: cell.scopes['engineering']! } }, keyed(root));
       await gateway.call(setConnectionSecrets, { params: { connectionId: connection.id }, body: { values: { token: 'tok_valid' } } }, cell.as(root));
-      for (const move of ['probe', 'confirm', 'activate'] as const) {
+      // Confirmed, not yet live: Connect several and a build make the types here, and go live after.
+      for (const move of ['probe', 'confirm'] as const) {
         if (move === 'confirm') await cell.passConformance(connection.id);
         connection = await gateway.call(changeConnectionStatus, { params: { connectionId: connection.id }, body: { move, version: connection.version } }, cell.as(root));
       }
@@ -289,6 +290,10 @@ describe('two systems connected together (ENG-814)', () => {
     // Made into types at the same time, as Connect several does: neither finds the other's types as it begins.
     const outcomes = await Promise.all([partners, members].map((connectionId) => gateway.call(deriveAndApply, { body: { connectionId } }, keyed(root))));
     assert.deepEqual(outcomes.map((o) => o.outcome), ['applied', 'applied']);
+    for (const connectionId of [partners, members]) {
+      const connection = await gateway.call(getConnection, { params: { connectionId } }, cell.as(root));
+      await gateway.call(changeConnectionStatus, { params: { connectionId }, body: { move: 'activate', version: connection.version } }, cell.as(root));
+    }
     const asked = [];
     for (const connectionId of [partners, members]) {
       for (let i = 0; i < 20; i++) {
