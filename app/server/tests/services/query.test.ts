@@ -652,6 +652,22 @@ describe('merge across systems (spec 27.6, 23)', () => {
   });
 });
 
+describe('where the systems disagree (ENG-837)', () => {
+  test('a node keeps the objects whose systems hold a property differently, each showing what each system holds; one system\'s property is refused', async () => {
+    const out = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id, filters: [], disagree: [prop('supplier', 'name')] }],
+      select: [{ node: 0, property: prop('supplier', 'name') }, { node: 0, property: prop('supplier', 'registration') }],
+    })));
+    assert.equal(out.page.objects.length, 1, 'Brill plc and Brill Limited: the only supplier whose systems name it differently');
+    const brill = out.page.objects[0]!;
+    assert.deepEqual(brill.disputed, ['name']);
+    assert.deepEqual((brill.held?.['name'] ?? []).map((h) => h.value).sort(), ['Brill Limited', 'Brill plc']);
+    const single = await run(root, plan({ nodes: [{ objectTypeId: type('supplier').id, filters: [], disagree: [prop('supplier', 'region')] }] }));
+    assert.equal(single.outcome, 'refusal');
+    assert.equal(single.outcome === 'refusal' ? single.refusal.code : '', 'plan.disagree_single_source');
+  });
+});
+
 describe('joins (spec 26.11, 27.5)', () => {
   test('linked objects come back paired with their object; a filtered linked node narrows its parent', async () => {
     const out = answer(await run(root, plan({
@@ -2396,12 +2412,13 @@ describe('the same question, the same plan (D413)', () => {
     modelReplies.push(open);
     const first = await ask('Which invoices are open right now?');
     assert.equal(first.outcome, 'answer', JSON.stringify(first).slice(0, 400));
-    assert.equal(modelRequests.length, before + 1);
+    // ENG-836: a new question's plan is checked against the other model's (here it gives none, so the first stands).
+    assert.equal(modelRequests.length, before + 2);
 
     modelReplies.push({ outcome: 'unanswerable', reason: 'outside_vocabulary' });
     const again = await ask('Which invoices are open right now?');
     assert.equal(again.outcome, 'answer', 'the kept plan, not the different reply now scripted');
-    assert.equal(modelRequests.length, before + 1, 'the model is not asked again');
+    assert.equal(modelRequests.length, before + 2, 'the model is not asked again');
     assert.equal(modelReplies.length, 1);
 
     const other = await ask('Which invoices are open today?');
@@ -2438,6 +2455,20 @@ describe('the same question, the same plan (D413)', () => {
     assert.equal(now.outcome, 'answer');
     if (now.outcome !== 'answer' || corrected.outcome !== 'answer') return;
     assert.equal(now.planId, corrected.planId, 'asked again at medium effort: the plan made at high effort');
+    modelReplies.length = 0;
+  });
+
+  test('ENG-836: a new question is planned by the other model too: where the two differ, the strongest model\'s plan answers', async () => {
+    modelReplies.length = 0;
+    const paid = { outcome: 'plan', plan: { nodes: [{ objectType: 'invoice', filters: [{ property: 'status', op: 'eq', value: 'paid' }] }], select: [{ node: 0, property: 'invoice_id' }], sort: [] } };
+    modelReplies.push(open, paid);
+    const before = modelRequests.length;
+    const out = await ask('Which invoices have been settled?');
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 300));
+    if (out.outcome !== 'answer') return;
+    assert.equal(modelRequests.length, before + 2, 'both models asked');
+    assert.deepEqual(out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort(), INVOICES.filter((i) => i.status === 'paid').map((i) => i.id).sort(),
+      'the strongest model\'s reading (paid), not the fast model\'s (open)');
     modelReplies.length = 0;
   });
 

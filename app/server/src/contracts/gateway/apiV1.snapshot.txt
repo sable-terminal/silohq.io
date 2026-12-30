@@ -38622,6 +38622,8 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
       nodes array!
         [] object!
           anyOf integer
+          disagree array
+            [] string:uuid!
           excluded boolean
           filters array
             [] object!
@@ -39507,6 +39509,8 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
       nodes array!
         [] object!
           anyOf integer
+          disagree array
+            [] string:uuid!
           excluded boolean
           filters array!
             [] object!
@@ -40329,6 +40333,8 @@ op POST /api/v1/questions compileQuestion 200 query:read
         nodes array!
           [] object!
             anyOf integer
+            disagree array
+              [] string:uuid!
             excluded boolean
             filters array!
               [] object!
@@ -40913,6 +40919,8 @@ op POST /api/v1/questions compileQuestion 200 query:read
         nodes array!
           [] object!
             anyOf integer
+            disagree array
+              [] string:uuid!
             excluded boolean
             filters array!
               [] object!

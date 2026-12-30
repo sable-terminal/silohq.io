@@ -105,6 +105,8 @@ export interface NodeProgram {
   excluded?: boolean | undefined;
   /** ENG-823: one of the root's alternatives: the root keeps the objects reaching any node of the group. */
   anyOf?: number | undefined;
+  /** ENG-837: the node keeps the objects whose systems hold one of these properties (identity ids) differently. */
+  disagree?: string[] | undefined;
   /** For each link a computed property of this node reads: the hidden hop that reads it. */
   linkedHops?: Map<string, number> | undefined;
   /**
@@ -654,6 +656,14 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   const access = await readerAccess(deps, call, manifest);
   // A plan on a branch reads live only (spec 25.3): the Object Index and the Warehouse hold main's objects.
   if (manifest.version.branchKind !== 'main') options = { ...options, index: false };
+  // ENG-837: where systems disagree is decided from each system's records, read live and merged: never from an index, nor
+  // as of a past moment.
+  if (plan.nodes.some((n) => (n.disagree ?? []).length > 0)) {
+    if (plan.asOf !== undefined || plan.history !== undefined) {
+      return refuse('plan.disagree_live_only', 'where systems disagree is read from them now, not as of a past moment', { element: { kind: 'plan' } });
+    }
+    options = { ...options, index: false };
+  }
   if (isRefusal(access)) return access;
   const calendar = await calendarOf(deps, call);
   const now = options.now ?? Date.now();
@@ -752,6 +762,15 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       const value = typedValue(p, f.op, raw, calendar);
       if (isRefusal(value)) return value;
       nodeFilters[i]!.push({ property: p, op: f.op, value });
+      reads[i]!.add(p.property.identityId);
+    }
+    // ENG-837: where its systems disagree: a property more than one system holds, the reader sees in full, read and merged.
+    for (const id of node.disagree ?? []) {
+      const p = propertyOf(i, id, 'computed');
+      if (isRefusal(p)) return p;
+      if (new Set(p.property.mappings.map((m) => m.connectionId)).size < 2) {
+        return refuse('plan.disagree_single_source', `${p.property.displayName} is held by one system, so its systems cannot disagree about it`, { element: propertyElement(p) });
+      }
       reads[i]!.add(p.property.identityId);
     }
     if (node.period !== undefined) {
@@ -1127,12 +1146,14 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       node: i, access: type, mode, sources, filters, period: periods.find((p) => p.node === i),
       // D424: a hop with conditions on the link's own properties narrows its from side as a filter on this node would.
       restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || plan.nodes[i]?.excluded === true || plan.nodes[i]?.anyOf !== undefined
+        || (plan.nodes[i]?.disagree ?? []).length > 0
         || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
         || (i === 0 && words !== undefined), reads: needed,
       ...(i === 0 && words !== undefined ? { text: { words, properties: textProperties } } : {}),
       ...(i >= planNodeCount ? { hidden: true } : {}), ...(linkedHops.has(i) ? { linkedHops: linkedHops.get(i) } : {}),
       ...(plan.nodes[i]?.excluded === true ? { excluded: true } : {}),
       ...(plan.nodes[i]?.anyOf === undefined ? {} : { anyOf: plan.nodes[i]!.anyOf }),
+      ...((plan.nodes[i]?.disagree ?? []).length === 0 ? {} : { disagree: plan.nodes[i]!.disagree! }),
     });
   }
 

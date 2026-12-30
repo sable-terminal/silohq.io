@@ -164,6 +164,12 @@ export const planNode = z.strictObject({
    * index.
    */
   text: paramRef.optional(),
+  /**
+   * ENG-837: the node keeps only the objects whose systems hold one of these properties differently (by identity id):
+   * "where do our systems disagree about customer postcodes". Decided after the records are merged, never at a source; each
+   * kept object shows what each system holds. Absent when there are none, so a plan's hash is as it was.
+   */
+  disagree: z.array(z.uuid()).min(1).max(10).optional(),
 });
 export type PlanNode = z.output<typeof planNode>;
 

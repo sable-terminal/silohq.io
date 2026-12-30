@@ -12,7 +12,7 @@ import type { ReaderAccess } from '../../src/services/planner/access.service.ts'
 import { modelVocabulary, NO_OWN_NAMES } from '../../src/services/compile/vocabulary.service.ts';
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const P = { due: id(1), received: id(2), raised: id(3), total: id(4), paid: id(5), status: id(6), salary: id(7), computed: id(8) };
+const P = { due: id(1), received: id(2), raised: id(3), total: id(4), paid: id(5), status: id(6), salary: id(7), computed: id(8), rev: id(10), currentRev: id(11) };
 
 function property(identityId: string, apiName: string, dataType: string, extra: Partial<PropertyAccess> = {}): [string, PropertyAccess] {
   return [identityId, {
@@ -29,7 +29,7 @@ const type = {
   properties: new Map([
     property(P.due, 'due_on', 'date'), property(P.received, 'received_on', 'date'), property(P.raised, 'raised_at', 'timestamp'),
     property(P.total, 'total', 'decimal'), property(P.paid, 'paid', 'money'), property(P.status, 'status', 'string'),
-    property(P.salary, 'salary', 'decimal', { effect: 'mask' }),
+    property(P.salary, 'salary', 'decimal', { effect: 'mask' }), property(P.rev, 'drawing_rev', 'string'), property(P.currentRev, 'current_rev', 'string'),
     property(P.computed, 'total_with_vat', 'decimal', { computed: { functionVersionId: id(9), expression: 'double(object.total) * 1.2', inputs: [P.total], costLimit: 100 } }),
   ]),
   withheld: [],
@@ -71,6 +71,30 @@ describe('a person\'s own calculation as a property of its type', () => {
     assert.equal(valueOf({ kind: 'compare', op: 'lte', a: P.total, b: P.paid }, { total: 120, paid: 100 }), false);
     assert.equal(valueOf({ kind: 'compare', op: 'gt', a: P.received, b: P.due }, { due_on: '2026-11-01', received_on: '2026-11-02' }), true, 'received after it was due');
     assert.equal(valueOf({ kind: 'compare', op: 'gt', a: P.received, b: P.raised }, { received_on: '2026-11-02', raised_at: '2026-11-02T09:00:00Z' }), false);
+  });
+
+  test('ENG-835: comparisons of two texts, in order as a person reads them', () => {
+    const older = { kind: 'compare', op: 'lt', a: P.rev, b: P.currentRev };
+    assert.equal(valueOf(older, { drawing_rev: 'C', current_rev: 'D' }), true, 'C is older than D');
+    assert.equal(valueOf(older, { drawing_rev: 'Rev 10', current_rev: 'rev 9' }), false, 'numbers inside compared as numbers');
+    assert.equal(valueOf({ kind: 'compare', op: 'eq', a: P.rev, b: P.currentRev }, { drawing_rev: ' rev  B ', current_rev: 'Rev B' }), true, 'case and spacing ignored');
+    assert.equal(valueOf({ kind: 'compare', op: 'ne', a: P.rev, b: P.currentRev }, { drawing_rev: 'B', current_rev: 'C' }), true);
+    assert.equal((calculationAccess(type, calc(older)) as PropertyAccess).property.dataType, 'boolean');
+  });
+
+  test('ENG-828: a calculation built on an earlier one of the same plan, its expression written in', () => {
+    const late = { id: id(201), objectTypeId: id(100), apiName: 'days_late', displayName: 'Days late', recipe: calculationRecipe.parse({ kind: 'days_between', from: P.due, to: P.received }) };
+    const veryLate = { id: id(202), objectTypeId: id(100), apiName: 'very_late', displayName: 'Very late', recipe: calculationRecipe.parse({ kind: 'compare', op: 'gt', a: id(201), number: 5 }) };
+    const laid = withCalculations(type, [late, veryLate]);
+    assert.ok(!('code' in laid));
+    const p = (laid as TypeAccess).properties.get(id(202))!;
+    assert.deepEqual(p.computed!.inputs.sort(), [P.due, P.received].sort(), 'it reads the recorded dates the earlier one reads');
+    const value = (object: Record<string, unknown>) => compileCel(p.computed!.expression, { object: 'map', links: 'map', params: 'map', now: 'timestamp' })
+      .evaluate({ object, links: {}, params: {}, now: NOW }, { steps: p.computed!.costLimit, timeMs: 100 });
+    assert.equal(value({ due_on: '2026-11-01', received_on: '2026-11-10' }), true);
+    assert.equal(value({ due_on: '2026-11-01', received_on: '2026-11-03' }), false);
+    const refused = withCalculations(type, [veryLate, late]);
+    assert.ok('code' in refused, 'one that builds on a later one is refused: the plan lists them in the order they build');
   });
 
   test('refused for an input the reader cannot see, sees only in part, that is itself worked out, or of the wrong kind', () => {

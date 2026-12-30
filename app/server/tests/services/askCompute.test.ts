@@ -97,6 +97,17 @@ describe('Ask works out what a plan cannot (ENG-625)', () => {
     assert.deepEqual(rows[0], { result_ref: null, manifest_id: null, sealed: true });
   });
 
+  test('ENG-834: a question the model says no plan can answer is worked out instead of refused', async () => {
+    const asked = r.modelRequests.length;
+    r.modelReplies.push({ outcome: 'unanswerable', reason: 'needs_values' }, draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [
+      { kind: 'rows', name: 'One row for each supplier ordered from', min: 1 },
+    ], [{ column: 'total_units', unit: 'count' }]));
+    const { turn } = await ask('How many units has each supplier had, all told?');
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing]));
+    assert.deepEqual(turn.computation!.result!.rows, [['s01', 7], ['s02', 5], ['s03', 2]]);
+    assert.equal(r.modelRequests.length - asked, 2, 'the plan refused, then the computation written');
+  });
+
   test('an optimised allocation: ten units to the best-rated suppliers, at most four each, proven optimal', async () => {
     r.modelReplies.push({ outcome: 'compute', needs: 'optimisation' }, draft('Ten units of restock to the best-rated suppliers, at most four each', [
       { op: 'filter', cel: 'rating != null && rating < 50' },

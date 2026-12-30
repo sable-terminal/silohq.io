@@ -10,6 +10,8 @@
 //   executor works it out once the linked records are read. An object reaching none, or several, has no value. And a
 //   calculation may build on an earlier one of the same plan ("days until the notice date" from "days until valid to"): the
 //   earlier one's expression is written into it, so it still reads only recorded values, within a bound.
+// - ENG-835: a comparison may be of two texts (a job's drawing revision against its product's current one): in order as a
+//   person reads them, case and spacing ignored and numbers inside compared as numbers.
 // - The expression is written here from the recipe, never taken from the plan, so a plan carries no code of its own.
 // - Days are whole days of the UTC calendar between dates; between two times, or a time and now, they are fractional.
 // - A saved set (stage 3, in_set) is read when the plan runs, under the runner's access (a set they may not use is
@@ -45,6 +47,8 @@ const SET_COST = 10_000;
 const CALCULATION_COST = 200;
 const DATES = ['date', 'timestamp'];
 const NUMBERS = ['integer', 'decimal', 'money'];
+/** ENG-835: text compared as a person reads it (text_order). */
+const TEXTS = ['string', 'enum'];
 const OPERATOR: Readonly<Record<string, string>> = { gt: '>', gte: '>=', lt: '<', lte: '<=', eq: '==', ne: '!=' };
 
 const refuse = (code: string, reason: string, extra: Partial<Refusal> = {}): Refusal => ({ code, reason, ...extra });
@@ -148,6 +152,10 @@ function expressionOf(recipe: CalculationRecipe, term: (id: string, via?: string
     }
     case 'compare': {
       const first = term(recipe.a);
+      // ENG-835: two texts (revisions, codes, statuses) in order as a person reads them.
+      if (TEXTS.includes(first.dataType) && recipe.b !== undefined) {
+        return `text_order(string(${first.expr}), string(${term(recipe.b, recipe.bVia).expr})) ${OPERATOR[recipe.op]} 0`;
+      }
       const dates = DATES.includes(first.dataType);
       const a = dates ? seconds(first) : number(first);
       const b = recipe.b !== undefined ? (dates ? seconds(term(recipe.b, recipe.bVia)) : number(term(recipe.b, recipe.bVia))) : literal(recipe.number!);
@@ -169,7 +177,8 @@ function misfit(recipe: CalculationRecipe, typeOf: (id: string, via?: string) =>
     case 'compare': {
       if (all(reads, NUMBERS)) return undefined;
       if (all(reads, DATES) && recipe.b !== undefined) return undefined;
-      return 'a comparison is between two numbers, or two dates or times';
+      if (all(reads, TEXTS) && recipe.b !== undefined) return undefined;
+      return 'a comparison is between two numbers, two dates or times, or two texts';
     }
     case 'in_set': return undefined;
   }

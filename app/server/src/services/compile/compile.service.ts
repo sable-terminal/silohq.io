@@ -168,7 +168,18 @@ function correctionFor(reason: string, output: unknown): string {
   return reason;
 }
 
+/**
+ * ENG-834: refusals for a question's shape, not its subject: what no plan can hold, worked out as a computation instead
+ * where Ask can (a question about something Silo does not hold is still refused).
+ */
+const WORK_OUT_ON: ReadonlySet<string> = new Set([
+  'compile.needs_values', 'compile.could_not_compile', 'compile.plan_invalid', 'compile.condition_left_out', 'compile.cross_system_ordering',
+  'compile.calculation_incomplete', 'plan.too_many_hops', 'plan.calculation_input',
+]);
+
 const CORRECTABLE: ReadonlySet<string> = new Set([
+  // ENG-837: a disagreement asked about a property one system holds.
+  'compile.disagree_single_source',
   // D423: a metric named that the vocabulary does not list, or on a node of another type.
   'compile.metric_unknown', 'compile.metric_node',
   'compile.property_unknown', 'compile.unknown_property', 'compile.plan_invalid', 'compile.property_twice', 'compile.unknown_object_type',
@@ -973,6 +984,18 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       charge: charged, compileClass: 'advanced',
     };
   };
+  // ENG-834: a question no plan can hold (the model says it needs values it is never told, or cannot put it into one
+  // question though Silo holds what it names; compile cannot apply a condition; the planner's link or calculation limits)
+  // is worked out as a computation instead, where the conversation lets Ask work things out. The refusal stands where it
+  // cannot be written either.
+  const workedOutOr = async (refusal: Refusal): Promise<CompileOutcome> => {
+    const holds = refusal.code === 'compile.outside_vocabulary' && (refusal.remedy ?? '').startsWith('Silo holds the records');
+    if (!talk.computes || input.repair !== undefined || (!WORK_OUT_ON.has(refusal.code) && !holds)) return refused(refusal);
+    const out = await computed('calculation');
+    await event('compile_corrected', { code: 'compile.worked_out_instead', corrected: out.outcome === 'computation' });
+    return out.outcome === 'computation' ? out : refused(refusal);
+  };
+
   // A repair goes straight to writing the computation again: the question was already found to need it.
   if (input.repair !== undefined) {
     if (empty !== undefined) return refused(empty);
@@ -996,7 +1019,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const explanation = await bound(deps, ctx, plan, parameters, input.purposeSessionIds);
     if (isRefusal(explanation)) {
       await event('plan_bounds_refused', { code: explanation.code, ...(explanation.bound ? { bound: explanation.bound.name } : {}) });
-      return refused(explanation);
+      return how.recalled === undefined ? workedOutOr(explanation) : refused(explanation);
     }
     const planId = how.recalled?.planId ?? await keepPlan(deps, ctx, plan, compileClass);
     if (input.bindingId !== undefined && Object.keys(parameters).length > 0) await keepBinding(deps, ctx, input.bindingId, planId, parameters);
@@ -1092,6 +1115,15 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   await event('compile_routed', { route: firstRole, difficulty: difficulty.level, signals: difficulty.signals.join(','), effort });
   let output = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
     undefined, firstRole, false, effort);
+  // ENG-836: a question asked on its own, with nothing kept for it, that the first model planned, is planned by the other
+  // model too, alongside the checks the first plan goes through: where the two plans agree the answer is kept as it is;
+  // where they differ, the strongest model's plan is used where it passes the same checks. Not at low effort (the fast
+  // model only) nor high (the strongest first, planned afresh).
+  const rivalRole = firstRole === 'compile' ? 'compile_advanced' as const : 'compile' as const;
+  const rival = memoryKey !== undefined && empty === undefined && effort === 'medium' && !isRefusal(output) && output.outcome === 'plan'
+    ? askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
+      undefined, rivalRole, true, effort).catch(() => undefined)
+    : undefined;
   if (isRefusal(output) && firstRole === 'compile' && effort !== 'low' && output.code === 'compile.could_not_compile') {
     const strongest = await askModel(deps, ctx, input.question, narrowing?.access ?? access, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
       undefined, 'compile_advanced', true, effort);
@@ -1100,7 +1132,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       await event('compile_escalated', { reason: 'could_not_compile', planned: !isRefusal(output) });
     }
   }
-  if (isRefusal(output)) return refused(output);
+  if (isRefusal(output)) return workedOutOr(output);
   if (output.outcome === 'reply') return replied(output.text);
   if (output.outcome === 'edit') return edited(output.ops);
   if (output.outcome === 'document') return documented(output);
@@ -1201,7 +1233,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         translated = { ...translated, ...fromFirst };
       } else if (strict(missing)) {
         const named = [...missing.numbers, ...missing.unused, ...(missing.share ? ['the share asked for'] : []), ...missing.unasked.map((x) => `only what was asked (not ${x})`)].join(', ');
-        return refused({
+        return workedOutOr({
           code: 'compile.condition_left_out', reason: `Silo could not apply ${named} from the question, so it gave no answer rather than one to a different question`,
           remedy: 'ask it again with that condition said another way, or in two questions',
         });
@@ -1267,7 +1299,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     }
   }
   const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
-  if ('refusal' in translated) return refused(translated.refusal);
+  if ('refusal' in translated) return workedOutOr(translated.refusal);
   if ('clarification' in translated) {
     await event('compile_clarification_returned', { about: translated.clarification.about, options: translated.clarification.options.length });
     return { outcome: 'clarification', clarification: translated.clarification };
@@ -1412,7 +1444,25 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // A plan carries the asker's own calculations it uses, so it means what it meant whoever runs it.
   const replacing = open !== undefined && output.outcome === 'plan' && 'replaces' in output && typeof output.replaces === 'string'
     && open.blocks.some((b) => b.kind === 'answer' && b.id === output.replaces) ? { replaces: output.replaces } : {};
+  // ENG-836: the other model's plan, where it was asked: the same plan is confirmed; a different one from the strongest model
+  // is used instead where it holds up as the first had to (it leaves nothing the question says out, and is a plan at all).
+  if (rival !== undefined) {
+    const other = await rival;
+    const theirs = other === undefined || isRefusal(other) || other.outcome !== 'plan' ? undefined : translate(other, widened || narrowing === undefined ? access : narrowing.access, input.chosen, input.question);
+    const same = theirs !== undefined && 'plan' in theirs && samePlan(theirs.plan, theirs.parameters, translated.plan, translated.parameters);
+    const better = theirs !== undefined && 'plan' in theirs && !same && rivalRole === 'compile_advanced' && leftOut(input.question, theirs.plan, theirs.parameters) === undefined
+      ? theirs : undefined;
+    await event('compile_corrected', { code: 'compile.second_plan', corrected: same || better !== undefined });
+    if (better !== undefined) {
+      return answerWith(completeOwn(better.plan, access.own?.calculations), better.parameters, { replacing, widened, narrowedTo });
+    }
+  }
   return answerWith(completeOwn(translated.plan, access.own?.calculations), translated.parameters, { replacing, widened, narrowedTo });
+}
+
+/** ENG-836: two plans mean the same where they and the values they are asked with are the same. */
+function samePlan(a: unknown, aParameters: PlanParameters, b: unknown, bParameters: PlanParameters): boolean {
+  return canonicalJsonBytes({ plan: a, parameters: aParameters } as never).equals(canonicalJsonBytes({ plan: b, parameters: bParameters } as never));
 }
 
 const MEASURE_WORDS: Readonly<Record<MeasureFunction, string>> = {

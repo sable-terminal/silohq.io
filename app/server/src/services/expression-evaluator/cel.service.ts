@@ -16,7 +16,7 @@ import { Environment, serialize, type ASTNode } from '@marcbachmann/cel-js';
 import { AppError } from '../../utils/errors.util.ts';
 import { comparatorNamed, versionInRange } from '../../utils/versions.util.ts';
 import {
-  base64, base64Decode, base64url, canonicalQuery, epochMillis, epochSeconds, geoBBox, geoDistance, geoInBBox, geoIntersects, geoWithin, geoWithinDistance,
+  base64, base64Decode, base64url, canonicalQuery, epochMillis, epochSeconds, textOrder, geoBBox, geoDistance, geoInBBox, geoIntersects, geoWithin, geoWithinDistance,
   hex, hmacSha256, httpDate, parseLinkHeader, rfc3339, sha256, urlEncode, urlPath, urlQuery,
 } from './library.service.ts';
 
@@ -185,6 +185,8 @@ const base = new Environment({ homogeneousAggregateLiterals: false, limits: LIMI
   .registerFunction('link_header(string): map', parseLinkHeader)
   .registerFunction('url_path(string): string', urlPath)
   .registerFunction('url_query(string): map', urlQuery)
+  // ENG-835: two texts in order as a person reads them (case and spacing ignored, numbers as numbers).
+  .registerFunction('text_order(string, string): int', textOrder)
   // A branch that stops, typed dyn so it pairs with a map in a ternary.
   .registerFunction('stop(): dyn', () => null);
 

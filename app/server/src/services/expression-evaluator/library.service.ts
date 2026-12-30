@@ -111,3 +111,25 @@ export function geoInBBox(a: unknown, box: readonly unknown[]): boolean {
 }
 /** The box [west, south, east, north] around a geometry. */
 export const geoBBox = (a: unknown): number[] => bboxOf(geoOf(a));
+
+/**
+ * ENG-835: two texts in order as a person reads them: case and spacing ignored, a run of digits compared as a number, so
+ * "Rev 10" comes after "rev 9" and "C" before "D". -1, 0 or 1.
+ */
+export const textOrder = (a: string, b: string): bigint => {
+  const parts = (t: string) => t.trim().toLowerCase().replace(/\s+/g, ' ').match(/\d+|\D+/g) ?? [];
+  const x = parts(a);
+  const y = parts(b);
+  for (let i = 0; i < Math.min(x.length, y.length); i += 1) {
+    const p = x[i]!;
+    const q = y[i]!;
+    if (p === q) continue;
+    if (/^\d/.test(p) && /^\d/.test(q)) {
+      const d = BigInt(p) - BigInt(q);
+      if (d !== 0n) return d < 0n ? -1n : 1n;
+      continue;
+    }
+    return p < q ? -1n : 1n;
+  }
+  return x.length === y.length ? 0n : x.length < y.length ? -1n : 1n;
+};

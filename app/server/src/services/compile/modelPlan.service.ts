@@ -74,6 +74,8 @@ export const modelPlanSchema = z.object({
     excluded: z.boolean().optional(),
     /** ENG-823: one of the root's alternatives: the root keeps records reaching any node of the same number. */
     anyOf: z.int().min(1).max(5).optional(),
+    /** ENG-837: keep only the records whose systems hold one of these properties differently ("where do our systems disagree"). */
+    disagree: z.array(z.string().max(200)).max(10).optional(),
   })).min(1).max(8),
   hops: z.array(z.object({
     from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional(),
@@ -328,8 +330,10 @@ export const INSTRUCTIONS = [
   // ENG-776: the walk's late deliveries, overdue work and idle opportunities could not be asked: no filter compares two properties or a date with today.
   'To compare two properties of the same record, or a date with today, add to calculate a value worked out from each object\'s own properties, then filter, measure, group or sort by its name like a property:',
   'days_between from one date to another (days late: from the date it was due or required to the date it arrived or was done; positive when later), days_since a date (days overdue: since the due date; days idle: since the last activity), days_until a date (days left),',
-  'arithmetic (add, subtract, multiply, divide or percent) of a with b, another property, or with a number (an amount over budget: subtract the budget from the actual), and compare (gt, gte, lt, lte, eq, ne) of a with b or a number, which is yes or no.',
+  'arithmetic (add, subtract, multiply, divide or percent) of a with b, another property, or with a number (an amount over budget: subtract the budget from the actual), and compare (gt, gte, lt, lte, eq, ne) of a with b or a number, which is yes or no; two texts compare too (a drawing revision older than another is lt, a code different from another ne), in order as a person reads them.',
   'Late is days late gt 0; overdue is not done (its completion date is_null, or its status not a closed one) and days since the due date gt 0; "no activity for 60 days" is days since the last activity gt 60. Never compute dates or differences yourself.',
+  // ENG-837: "where do our systems disagree about customer postcodes" could not be planned.
+  'Where the question asks where the systems disagree, or hold a record differently ("where do our systems disagree about customer postcodes", "the same customer under different names in different systems"), set disagree on that node to the properties named (those more than one system holds): it keeps the records whose systems hold one of them differently, and each answer shows what each system holds. Select those properties.',
   // ENG-828: "jobs built to an older drawing revision than their product's current one" and "invoices for more than their purchase order" could not be planned.
   'To compare a record\'s property with one of the record a link reaches from it (a job\'s drawing revision with its product\'s current revision, an invoice\'s amount with its purchase order\'s value), hop from its node to that record\'s node and add the comparison (or arithmetic, or days_between) on the record\'s node with b the linked record\'s property and b_node its node (from_node or to_node for a days_between\'s from or to). Only for a link reaching one record from each.',
   'A calculation may be worked out from another calculation of the same plan, by its name (days until the notice date: the days until the end date, minus the notice period in days).',
@@ -1042,7 +1046,18 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
   for (const [i, n] of m.nodes.entries()) {
     const conditions = conditionsOn(nodes[i]!, n, chosen, param);
     if (!('filters' in conditions)) return conditions;
+    // ENG-837: where its systems disagree, by the properties named; one a single system holds cannot be disagreed about.
+    const disagree: string[] = [];
+    for (const name of n.disagree ?? []) {
+      const p = prop(i, name);
+      if (isRefusal(p)) return { refusal: p };
+      if (new Set(p.property.mappings.map((x) => x.connectionId)).size < 2) {
+        return { refusal: refuse('compile.disagree_single_source', `${p.property.displayName} is held by one system, so its systems cannot disagree about it: name a property more than one system holds`, { element: { kind: 'property', name: name.slice(0, 200) } }) };
+      }
+      if (!disagree.includes(p.property.identityId)) disagree.push(p.property.identityId);
+    }
     planNodes.push({
+      ...(disagree.length === 0 ? {} : { disagree }),
       ...(iface === undefined ? { objectTypeId: nodes[i]!.type.id } : { interfaceId: iface.type.id }), filters: conditions.filters,
       ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}), ...(n.excluded === true && i > 0 ? { excluded: true } : {}),
       ...(n.anyOf !== undefined && i > 0 && n.required !== true && n.excluded !== true ? { anyOf: n.anyOf } : {}),

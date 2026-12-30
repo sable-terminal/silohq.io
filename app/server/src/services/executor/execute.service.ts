@@ -796,8 +796,11 @@ export class Run {
       const v = object.values.get(id)?.value;
       return typeof v === 'string' && v.toLowerCase().includes(w);
     })));
-    if (node.filters.length === 0) return found;
-    return found.filter((object) => {
+    // ENG-837: only the objects whose systems hold one of these properties differently.
+    const disagree = node.disagree ?? [];
+    const differing = disagree.length === 0 ? found : found.filter((object) => disagree.some((id) => object.values.get(id)?.state === 'disputed'));
+    if (node.filters.length === 0) return differing;
+    return differing.filter((object) => {
       for (const f of node.filters) {
         // A filter on a property computed over links waits for the linked objects (computeLinked); one on a value read from the
         // text, for the AI to read it (D381, extractValues).
