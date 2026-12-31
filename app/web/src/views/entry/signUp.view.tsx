@@ -185,7 +185,7 @@ export function SignUp() {
     : chosenPlan !== undefined ? `${money(priceOf(chosenPlan, seatCount).totalMinor)} + VAT` : undefined;
   /** ENG-771: what follows when the plan goes to the person who approves it. */
   const approvalSteps: ReactNode[] = [
-    `Opening it sends the plan to ${approverName || 'them'}, who has 7 days to approve or decline it and may change the plan or users first.`,
+    `${approverName || 'The approver'} then has 7 days to approve it.`,
     plan === 'pilot'
       ? payment === 'invoice'
         ? `When they approve, the pilot starts at once and its invoice${amount !== undefined ? `, ${amount},` : ''} goes to them with ${PILOT_OFFER.invoiceDays} days to pay.`
@@ -242,8 +242,8 @@ export function SignUp() {
   if (sent !== undefined) {
     return (
       <EntryFrame title="Check your email" foot={null} intro={sent.approverName !== undefined
-        ? `Silo sent a link to confirm your address. Nothing goes to ${sent.approverName} until you open it.`
-        : 'Silo sent a link to confirm your address. Nothing is created until you open it.'}>
+        ? `Open the link in your email to confirm your address. Nothing goes to ${sent.approverName} until you do.`
+        : 'Open the link in your email to confirm your address.'}>
         <div className={own.summary}>
           <div className={own.group}>
             <Facts rows={[
@@ -267,7 +267,7 @@ export function SignUp() {
   if (step === 0) {
     return (
       <EntryFrame title="Create your Silo organisation" foot={null}
-        intro="Silo emails a link to confirm your address, and you become your organisation's first administrator.">
+        intro="Silo emails you a link to confirm it.">
         <form className={styles.form} onSubmit={next} noValidate>
           <TextField label="Your work email" type="email" autoComplete="email" aria-required value={email} onChange={(e) => setEmail(e.target.value)} autoFocus
             placeholder="you@yourcompany.com" />
@@ -309,8 +309,8 @@ export function SignUp() {
           <TextField label="Organisation name" autoComplete="organization" aria-required value={name} onChange={(e) => setName(e.target.value)} autoFocus />
           <TextField label="Short name" aria-required autoCapitalize="none" spellCheck={false} value={shortName} error={slugProblem}
             hint={shortName !== '' && slugProblem === undefined
-              ? <>It goes in the links Silo emails your people, such as <span className={own.mono}>…?organisation={shortName}</span>, so each opens in this organisation. They sign in with their email alone.</>
-              : 'Lower-case letters, digits and hyphens. It goes in the links Silo emails your people.'}
+              ? <>Used in links Silo sends your people, such as <span className={own.mono}>…?organisation={shortName}</span>.</>
+              : 'Lower-case letters, digits and hyphens. Used in links Silo sends your people.'}
             onChange={(e) => {
               setSlugEdited(true);
               setSlug(e.target.value.toLowerCase());
@@ -329,8 +329,8 @@ export function SignUp() {
   return (
     <EntryFrame title={requestingPilot ? 'Request a pilot' : 'Choose a plan'} identity={who} foot={null} wide
       intro={requestingPilot
-        ? 'A pilot arranged with Silo: Silo contacts you to set it up and sends its invoice.'
-        : <>Compare what each plan includes. Each is priced per user a month and paid yearly. <WalkthroughLink /></>}>
+        ? 'Silo will contact you to set up the pilot.'
+        : <>Priced per user per month, paid yearly. <WalkthroughLink /></>}>
       <form className={styles.form} onSubmit={enquiring ? enquire : send} noValidate>
         {failure}
         {requestingPilot ? (
@@ -450,7 +450,7 @@ export function SignUp() {
         ) : null}
         {enterprise && !requestingPilot ? (
           <div className={styles.form}>
-            <p className={own.note}>Enterprise is priced and agreed with Silo on an annual contract. Tell us what you need and Silo will arrange a call.</p>
+            <p className={own.note}>Enterprise is an annual contract. Tell us what you need and we&apos;ll arrange a call.</p>
             <div className={styles.row}>
               <TextField label="People who would use Silo (optional)" type="number" min={1} value={contact.seats}
                 onChange={(e) => setContact({ ...contact, seats: e.target.value })}
@@ -573,11 +573,11 @@ export function CompleteSignUp() {
         <input type="email" name="email" autoComplete="username" value={info.email} readOnly hidden />
         <TextField label="Password" type="password" autoComplete={existing ? 'current-password' : 'new-password'} aria-required value={password}
           onChange={(e) => setPassword(e.target.value)} autoFocus
-          hint={existing ? 'The password you sign in to Silo with.' : 'A long passphrase is best. Silo refuses passwords known from breaches.'} />
+          hint={existing ? 'The password you sign in to Silo with.' : 'Use a long passphrase. Leaked passwords are refused.'} />
         {existing ? (
           <div className={styles.links}>
             <Link href={hrefWith('/reset-password/', { email: info.email }) as never}>Forgot your password?</Link>
-            <span className={own.note}>Reset it, then open this link again: it works until it expires.</span>
+            <span className={own.note}>Reset it, then open this link again.</span>
           </div>
         ) : null}
         <CardActions>

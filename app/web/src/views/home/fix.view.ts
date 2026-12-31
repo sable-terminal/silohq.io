@@ -42,7 +42,7 @@ function noFix(reader: Reader, again: boolean): NextStep {
   return reader.canFix
     ? { kind: 'fix', yours: true, label: again ? 'Have it fixed again' : 'Have it fixed',
       detail: `${again ? 'Nothing the last fix proposed was accepted. ' : ''}The AI engineer works out a fix for every record this can happen to: it asks what it cannot know, then proposes an app that tracks it and the Actions that fix it, for you to accept.` }
-    : { kind: 'ask', yours: true, label: 'Ask about it', detail: 'Ask Silo what is behind it. Someone who can use the AI engineer can have it fixed.' };
+    : { kind: 'ask', yours: true, label: 'Ask about it', detail: 'Ask Silo what\'s behind it.' };
 }
 
 /** The finding's next step, from its fix (if one was asked for) and who is reading. */
@@ -53,43 +53,43 @@ export function nextStepOf(fix: FindingFix | undefined, reader: Reader): NextSte
   const forMe = (qs: FindingFix['questions']) => qs.filter((q) => q.askedOf === reader.membershipId || mine);
   switch (fix.status) {
     case 'compiling':
-      return { kind: 'wait', yours: false, label: 'Being worked out', detail: 'The AI engineer is reading it against your systems. Its questions come here.' };
+      return { kind: 'wait', yours: false, label: 'Being worked out', detail: 'The AI engineer is looking into it. Its questions come here.' };
     case 'asking': {
       const asked = open('before_build');
       const theirs = forMe(asked);
       // ENG-626: what the fix must do, confirmed by the person who asked for it before anything is built.
       const toConfirm = fix.requirements.filter((r) => r.status === 'proposed').length;
       if (theirs.length > 0) return { kind: 'answer', yours: true, label: `Answer ${plural(theirs.length, 'question')}`, detail: 'The AI engineer needs these answered to build the fix.' };
-      if (toConfirm > 0 && mine) return { kind: 'answer', yours: true, label: `Confirm what it must do (${toConfirm})`, detail: 'Read what the fix must do, change or withdraw any that is not right, then confirm. Nothing is built before.' };
+      if (toConfirm > 0 && mine) return { kind: 'answer', yours: true, label: `Confirm what it must do (${toConfirm})`, detail: 'Check what the fix must do, then confirm.' };
       return asked.length > 0
-        ? { kind: 'wait', yours: false, label: `Waiting for ${names(asked.map((q) => q.askedOf), reader)}`, detail: 'They are asked what the AI engineer cannot work out for itself.' }
+        ? { kind: 'wait', yours: false, label: `Waiting for ${names(asked.map((q) => q.askedOf), reader)}`, detail: 'They\'ve been asked a question.' }
         : { kind: 'wait', yours: false, label: `Waiting for ${reader.nameOf(fix.requestedBy)}`, detail: 'They confirm what the fix must do before it is built.' };
     }
     case 'ready':
       return mine
-        ? { kind: 'build', yours: true, label: 'Build the fix', detail: 'Every question is answered. It drafts each piece, tries it, and checks its figures with you before proposing anything.' }
-        : { kind: 'wait', yours: false, label: `Ready for ${reader.nameOf(fix.requestedBy)} to build`, detail: 'Every question is answered; the person who asked for the fix builds it.' };
+        ? { kind: 'build', yours: true, label: 'Build the fix', detail: 'All questions answered. Ready to build.' }
+        : { kind: 'wait', yours: false, label: `Ready for ${reader.nameOf(fix.requestedBy)} to build`, detail: 'All questions answered.' };
     case 'building':
     case 'assuring':
     case 'verifying':
     case 'repairing':
     case 'presenting':
-      return { kind: 'wait', yours: false, label: 'Being built', detail: 'The AI engineer is drafting and trying each piece. Nothing changes in your systems until someone accepts it.' };
+      return { kind: 'wait', yours: false, label: 'Being built', detail: 'Nothing changes until someone accepts it.' };
     case 'confirming': {
       const checks = open('figure', 'acceptance');
       const theirs = forMe(checks);
       const figuresOnly = theirs.every((q) => q.phase === 'figure');
       return theirs.length > 0
         ? { kind: 'check', yours: true, label: figuresOnly ? `Check ${plural(theirs.length, 'figure')}` : `Check what it built (${theirs.length})`,
-          detail: figuresOnly ? 'Say whether each figure it worked out is right before it proposes anything.'
-            : 'Say whether each figure it worked out is right, and whether what it built does what it must, before it proposes anything.' }
-        : { kind: 'wait', yours: false, label: `Waiting for ${names(checks.map((q) => q.askedOf), reader)}`, detail: 'They are checking what the fix built.' };
+          detail: figuresOnly ? 'Check its figures.'
+            : 'Check its figures and what it built.' }
+        : { kind: 'wait', yours: false, label: `Waiting for ${names(checks.map((q) => q.askedOf), reader)}`, detail: 'They\'re checking the fix.' };
     }
     case 'blocked':
       // ENG-626: the release check held it back: nothing is proposed as finished until what it must do is done.
       return mine
-        ? { kind: 'build', yours: true, label: 'Held back: see why', detail: 'Not everything the fix must do is done. Build it again, or change, withdraw or waive a requirement, with your reason.' }
-        : { kind: 'wait', yours: false, label: 'Held back', detail: `Not everything the fix must do is done; ${reader.nameOf(fix.requestedBy)} decides what happens next.` };
+        ? { kind: 'build', yours: true, label: 'Held back: see why', detail: 'The fix isn\'t complete. Build it again or change what it must do.' }
+        : { kind: 'wait', yours: false, label: 'Held back', detail: `The fix isn't complete. ${reader.nameOf(fix.requestedBy)} decides what's next.` };
     case 'presented': {
       const left = fix.pieces.filter(undecided);
       if (left.length > 0) return { kind: 'decide', yours: true, label: `Decide the fix (${left.length})`, detail: `${plural(left.length, 'proposal')} to accept or reject. Nothing changes until one is accepted.` };

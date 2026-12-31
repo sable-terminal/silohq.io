@@ -83,7 +83,7 @@ export function Sidebar({ mobileOpen, onNavigate }: { mobileOpen: boolean; onNav
                 {members.map((area) => {
                   const item = rail.get(area.id as never);
                   const needs = item !== undefined && !item.available && item.needs !== null
-                    ? `Your role does not include ${area.label}. An administrator can add it to your role.` : undefined;
+                    ? `Your role doesn't include ${area.label}. An admin can add it.` : undefined;
                   const active = area.id === current?.id;
                   if (collapsed) return <CollapsedArea key={area.id} area={area} active={active} needs={needs} />;
                   return (

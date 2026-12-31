@@ -34,29 +34,29 @@ export function Banners() {
   const banners = [
     status.paused ? (
       <Banner key="paused" tone="warn" title="Changes are paused" urgent>
-        Your organisation is moving to another Silo cell. Reading goes on; changes wait until the move completes
-        {migration?.windowEndsAt != null ? <>, expected by <Time value={migration.windowEndsAt} exact /></> : null}.
+        Your organisation is moving. You can still read; changes wait until it's done
+        {migration?.windowEndsAt != null ? <>, around <Time value={migration.windowEndsAt} exact /></> : null}.
       </Banner>
     ) : null,
     active.length > 0 ? (
-      <Banner key="staff" tone="warn" title="Silo staff have access to your organisation"
+      <Banner key="staff" tone="warn" title="Silo staff can see your organisation"
         action={<Link href="/governance/staff/">Review</Link>}>
         {active.map((s) => `${s.operatorDisplayName}${s.ticketReference === null ? '' : ` (ticket ${s.ticketReference})`}${s.expiresAt === null ? '' : ` until ${formatTime(s.expiresAt)}`}`).join('; ')}.
       </Banner>
     ) : null,
     status.offline ? (
-      <Banner key="offline" tone="danger" title="You are offline" urgent>
-        What you see may be out of date. Silo reads it again when your connection returns.
+      <Banner key="offline" tone="danger" title="You're offline" urgent>
+        Showing what was last loaded.
       </Banner>
     ) : null,
     status.overloadedUntil !== undefined ? (
       <Banner key="busy" tone="info" title="Silo is busy">
-        It is protecting itself under heavy load: some requests wait and are tried again on their own.
+        Some things may be slow.
       </Banner>
     ) : null,
     ending ? (
       <Banner key="ending" tone="info" title={`Your session ends at ${formatTime(endsAt)}`}>
-        Save what you are working on. You will be asked to sign in again, and come back to this page.
+        Save your work. You'll need to sign in again.
       </Banner>
     ) : null,
   ].filter(Boolean);

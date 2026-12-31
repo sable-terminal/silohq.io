@@ -15,6 +15,7 @@ import { Button, LinkButton } from './button.component.tsx';
 import { CopyButton } from './copy.component.tsx';
 import { Icon, type IconName } from './icon.component.tsx';
 import { NothingYet } from './nothingYet.component.tsx';
+import { FAILURE_TITLES } from '../utils/failureTitles.util.ts';
 import { Spinner } from './spinner.component.tsx';
 import styles from './states.component.module.css';
 
@@ -31,59 +32,62 @@ interface Explained {
   support: boolean;
   /** How the organisation is set, not a fault: where to change it. */
   setting?: { href: string; label: string } | undefined;
+  /** The detail is the server's own sentence and says it all: a one-line message shows it alone, without the title. */
+  own?: boolean;
 }
 
 /** Refusals that are only how the organisation is set, by the code the cell gives them. */
 const SETTINGS: Readonly<Record<string, Explained>> = {
   'siloes.disabled': {
     title: 'Siloes are off', icon: 'info', retry: false, support: false,
-    detail: 'This organisation keeps no copies of its data in Silo, so there is nothing here. An administrator can switch Siloes on.',
+    detail: 'Your organisation doesn\'t keep data in Silo. An admin can turn this on.',
     setting: { href: '/settings/siloes/', label: 'Siloes settings' },
   },
   // Not a setting, but a fact of this Silo the person cannot change by trying again (the UI walkthrough).
   'ask.compile_unavailable': {
-    title: 'Ask is not set up in this Silo', icon: 'info', retry: false, support: true,
-    detail: 'It has no language model to turn questions into queries. Explore, search, saved answers and apps still work; your Silo\'s operator can configure a model for Ask.',
+    title: 'Ask isn\'t set up', icon: 'info', retry: false, support: true,
+    detail: 'This Silo has no AI model yet. Explore, search and apps still work.',
   },
   'discovery.disabled': {
     title: 'Discovery is off', icon: 'info', retry: false, support: false,
-    detail: 'Silo Agents do not look for systems on your networks. An administrator can switch discovery on.',
+    detail: 'An admin can turn it on.',
     setting: { href: '/settings/discovery/', label: 'Discovery settings' },
   },
   // ENG-569: the organisation turned custom pieces off; the rest of the app still works.
   'studio.custom_pieces_off': {
-    title: 'Custom pieces are turned off', icon: 'info', retry: false, support: false,
-    detail: 'Your organisation has turned custom pieces off, so this part of the app is not drawn. An administrator can turn them on again.',
+    title: 'Custom pieces are off', icon: 'info', retry: false, support: false,
+    detail: 'An admin can turn them on.',
     setting: { href: '/settings/custom-pieces/', label: 'Custom piece settings' },
   },
 };
 
-/** A failure in the person's terms. */
+/** A failure in the person's terms: a few words, and at most one short sentence of what to do (ENG-858). */
 export function explain(error: unknown): Explained {
+  const t = FAILURE_TITLES;
   if (isApiError(error) && SETTINGS[error.code] !== undefined) return SETTINGS[error.code]!;
   // A part of Silo this install's build leaves out (ENG-702), in the gateway's words: trying again changes nothing.
   if (isApiError(error) && error.code === 'gateway.not_in_this_silo') {
-    return { title: 'Not part of this Silo', detail: error.sentence, icon: 'info', retry: false, support: false };
+    return { title: t.leftOut, detail: error.sentence, icon: 'info', retry: false, support: false, own: true };
   }
   if (!isApiError(error)) {
-    return { title: 'Something went wrong', detail: 'This part of the page failed. Try again; if it keeps failing, contact support.', icon: 'error', retry: true, support: true };
+    return { title: t.unknown, detail: 'Try again. If it keeps happening, contact support.', icon: 'error', retry: true, support: true };
   }
   switch (error.kind) {
-    case 'offline': return { title: 'You are offline', detail: 'Silo could not be reached. It will try again when your connection returns.', icon: 'offline', retry: true, support: false };
-    case 'timeout': return { title: 'Silo did not answer in time', detail: 'The request took too long. Try again.', icon: 'clock', retry: true, support: true };
-    case 'unauthenticated': return { title: 'Your session has ended', detail: 'Sign in again to carry on.', icon: 'lock', retry: false, support: false };
-    case 'mfa': return { title: 'Confirm it is you', detail: 'Your session needs its second factor.', icon: 'lock', retry: false, support: false };
-    case 'forbidden': return { title: 'You do not have access', detail: error.sentence, icon: 'lock', retry: false, support: false };
-    case 'not_found': return { title: 'Not found', detail: 'It may have been archived or deleted, or you may not have access to it.', icon: 'info', retry: false, support: false };
-    case 'paused': return { title: 'Changes are paused', detail: error.sentence, icon: 'pause', retry: false, support: false };
-    case 'refused': return { title: 'Refused', detail: error.sentence, icon: 'info', retry: false, support: false };
+    case 'offline': return { title: t.offline, detail: 'Check your connection and try again.', icon: 'offline', retry: true, support: false };
+    case 'timeout': return { title: t.timeout, detail: 'Try again.', icon: 'clock', retry: true, support: true };
+    case 'unauthenticated': return { title: t.unauthenticated, detail: 'Sign in again to carry on.', icon: 'lock', retry: false, support: false };
+    case 'mfa': return { title: t.mfa, detail: 'Enter your second factor to carry on.', icon: 'lock', retry: false, support: false };
+    case 'forbidden': return { title: t.forbidden, detail: error.sentence, icon: 'lock', retry: false, support: false, own: true };
+    case 'not_found': return { title: t.notFound, detail: 'It may have been deleted, or you don\'t have access.', icon: 'info', retry: false, support: false };
+    case 'paused': return { title: t.paused, detail: error.sentence, icon: 'pause', retry: false, support: false, own: true };
+    case 'refused': return { title: t.refused, detail: error.sentence, icon: 'info', retry: false, support: false, own: true };
     case 'overloaded': {
-      const wait = error.retryAfterSeconds === undefined ? '' : ` Try again in ${error.retryAfterSeconds} seconds.`;
-      return { title: 'Silo is busy', detail: `Silo is protecting itself under heavy load.${wait}`, icon: 'clock', retry: true, support: false };
+      const wait = error.retryAfterSeconds === undefined ? 'Try again in a moment.' : `Try again in ${error.retryAfterSeconds} seconds.`;
+      return { title: t.overloaded, detail: wait, icon: 'clock', retry: true, support: false };
     }
-    case 'unavailable': return { title: 'A system could not be reached', detail: error.sentence, icon: 'warning', retry: true, support: true };
-    case 'validation': case 'conflict': return { title: 'It could not be done', detail: error.sentence, icon: 'warning', retry: false, support: false };
-    default: return { title: 'Something went wrong on Silo\'s side', detail: 'The request failed. Try again; if it keeps failing, contact support and quote the reference.', icon: 'error', retry: true, support: true };
+    case 'unavailable': return { title: t.unavailable, detail: error.sentence, icon: 'warning', retry: true, support: true };
+    case 'validation': case 'conflict': return { title: t.invalid, detail: error.sentence, icon: 'warning', retry: false, support: false, own: true };
+    default: return { title: t.unknown, detail: 'Try again. If it keeps happening, contact support with the reference.', icon: 'error', retry: true, support: true };
   }
 }
 
@@ -123,7 +127,7 @@ export function ErrorMessage({ error, onRetry }: { error: unknown; onRetry?: (()
   // How the organisation is set (a whole part switched off), not a fault: said as the page's panel.
   if (said.setting !== undefined) return <SettingState said={said} setting={said.setting} />;
   const ref = error instanceof ApiError ? error.correlationId : undefined;
-  const detail = said.title === 'It could not be done' || said.title === 'Refused' || said.title === 'You do not have access' || said.title === 'Changes are paused' ? said.detail : `${said.title}. ${said.detail}`;
+  const detail = said.own === true || refusal !== undefined ? said.detail : `${said.title}. ${said.detail}`;
   return (
     <div className={styles.inline} role="alert">
       <Icon name={said.icon} size={16} className={styles.inlineIcon} />
@@ -147,7 +151,7 @@ export function ErrorState({ error, onRetry, what }: { error: unknown; onRetry?:
     <div className={styles.block} role="alert" data-grow="empty" data-kind="error">
       <div className={styles.card} data-empty-part="card">
         <span className={[styles.blockIcon, styles.blockIconDanger].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={said.icon} size={22} /></span>
-        <h2 className={styles.blockTitle} data-empty-part="title">{what !== undefined && said.retry ? `${what} could not be loaded` : said.title}</h2>
+        <h2 className={styles.blockTitle} data-empty-part="title">{what !== undefined && said.retry ? `${what} didn't load` : said.title}</h2>
         <p className={styles.blockDetail} data-empty-part="detail">{said.detail}</p>
         {ref !== undefined && refusal === undefined ? <p className={styles.reference}>Reference {ref} <CopyButton value={ref} label="Copy reference" /></p> : null}
         <div className={styles.actions}>

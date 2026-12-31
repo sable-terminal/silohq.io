@@ -154,7 +154,7 @@ function Frame({ children }: { children: ReactNode }) {
 /** Opening, and why it is taking a while when the reason is known: offline, or asked to wait. */
 function Opening() {
   const status = useClientStatus();
-  const label = status.offline ? 'Opening Silo: waiting for the network' : status.overloadedUntil !== undefined ? 'Opening Silo: it asked us to wait a moment, and will be tried again' : 'Opening Silo';
+  const label = status.offline ? 'Opening Silo: waiting for the network' : status.overloadedUntil !== undefined ? 'Opening Silo: busy, trying again' : 'Opening Silo';
   return <Loading label={label} delayMs={0} />;
 }
 

@@ -16,6 +16,7 @@ import { createWorkspaceService } from '../../server/src/routes/workspace/index.
 import { unavailableEngine } from '../../server/src/services/workspace/queryEngine.service.ts';
 import { createConnectCell, type ConnectCell } from '../../server/tests/services/connect.helper.ts';
 import { PLACES } from '../src/navigation/places.navigation.ts';
+import { FAILURE_TITLES } from '../src/utils/failureTitles.util.ts';
 import { buildExport, gatewayAt, launch, open, signIn, skip } from './browser.helper.ts';
 
 const ON_SITE = { SILO_CELL_KIND: 'self_managed', SILO_HOSTING: 'customer_premises', SILO_DOMAIN: 'silo.acme.example' };
@@ -25,12 +26,9 @@ const DEPLOYMENTS: { name: string; env: Record<string, string>; payments: boolea
   { name: 'on site', env: ON_SITE, payments: true },
   { name: 'on site, air-gapped', env: { ...ON_SITE, SILO_AIR_GAPPED: 'true' }, payments: false },
 ];
-const LEFT_OUT = 'Not part of this Silo';
+const LEFT_OUT = FAILURE_TITLES.leftOut;
 /** The titles a page's states are said in (states.component.tsx), so two walks can be compared page by page. */
-const STATES = [
-  LEFT_OUT, 'A system could not be reached', 'Something went wrong on Silo\'s side', 'Something went wrong', 'Not found', 'You do not have access',
-  'Silo did not answer in time', 'Refused', 'It could not be done', 'Ask is not set up in this Silo',
-];
+const STATES: string[] = Object.values(FAILURE_TITLES);
 const PAGES = ['/', ...PLACES.map((w) => w.place.href)];
 
 interface Seen { heading: string | null; states: string[]; problems: string[] }

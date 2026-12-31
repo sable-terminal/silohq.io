@@ -9,7 +9,7 @@ export function NothingConnected() {
     <div className={styles.nothing}>
       <NothingYet className={styles.art} />
       <p className={styles.title}>Nothing connected yet</p>
-      <p className={styles.text}>Silo connects to any system: an app with an API, a database, or files. Each one appears here with how it stands.</p>
+      <p className={styles.text}>Connect any app, database or file to see it here.</p>
     </div>
   );
 }

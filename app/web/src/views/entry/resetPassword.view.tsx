@@ -34,7 +34,7 @@ export function ResetPassword() {
   if (outcome === 'sent') {
     return (
       <EntryFrame title="Check your email" foot={null}>
-        <p>If <strong>{email.trim()}</strong> has a Silo account, a link to reset its password is on its way. It works once, for a limited time.</p>
+        <p>If <strong>{email.trim()}</strong> has a Silo account, a reset link is on its way.</p>
         <CardActions><Link href="/sign-in/">Back to sign in</Link></CardActions>
       </EntryFrame>
     );
@@ -42,7 +42,7 @@ export function ResetPassword() {
   if (outcome === 'reset') {
     return (
       <EntryFrame title="Your password is changed" foot={null}>
-        <p>Sign in with your new password. Sessions signed in with the old one have ended.</p>
+        <p>Sign in with your new password.</p>
         <CardActions><Link href="/sign-in/">Sign in</Link></CardActions>
       </EntryFrame>
     );
@@ -82,7 +82,7 @@ export function ResetPassword() {
     });
   };
   return (
-    <EntryFrame title="Choose a new password" intro="It is your password for every organisation you belong to in Silo." foot={null}>
+    <EntryFrame title="Choose a new password" intro="It's used for all your Silo organisations." foot={null}>
       {problem !== undefined ? <Banner tone="danger" title="Not changed" urgent>{problem}</Banner> : null}
       <form className={styles.form} onSubmit={reset} noValidate>
         <TextField label="New password" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)} autoFocus

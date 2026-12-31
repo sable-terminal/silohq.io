@@ -46,7 +46,7 @@ export function ClaimOrganisation() {
   if (token === null || claim === 'invalid' || claim === undefined) {
     return (
       <EntryFrame title="This link cannot be used" foot={<Link href="/sign-in/">Sign in instead</Link>}>
-        <p>It may have expired, been used already, or been replaced by a newer one. Ask your contact at Silo to send a new link.</p>
+        <p>It may have expired or been used. Ask your Silo contact for a new link.</p>
       </EntryFrame>
     );
   }
@@ -68,7 +68,7 @@ export function ClaimOrganisation() {
   };
 
   return (
-    <EntryFrame title="Set up your organisation" intro={`You are setting up ${claim.organisationName} on Silo, as its first administrator. This link works once, until ${formatDate(claim.expiresAt)}.`}
+    <EntryFrame title="Set up your organisation" intro={`You're setting up ${claim.organisationName} as its admin. This link works once, until ${formatDate(claim.expiresAt)}.`}
       foot={<span>Your people sign in with {claim.organisationSlug}.</span>}>
       {problem !== undefined ? <Banner tone="danger" title="Not set up" urgent>{problem}</Banner> : null}
       <form className={styles.form} onSubmit={submit} noValidate>

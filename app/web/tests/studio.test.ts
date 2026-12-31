@@ -1064,7 +1064,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.equal(await offered.isDisabled(), true);
     await page.getByText('Turned off by your organisation').waitFor();
     await page.getByRole('link', { name: 'Preview draft 1' }).click();
-    await page.getByText('Custom pieces are turned off').waitFor({ timeout: 30_000 });
+    await page.getByText('Custom pieces are off').waitFor({ timeout: 30_000 });
     await page.getByRole('link', { name: 'Custom piece settings' }).waitFor();
     await section('Picked supplier').waitFor();
     await shot(page, 'studio-piece-off');

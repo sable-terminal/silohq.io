@@ -26,7 +26,7 @@ export function useAction<N extends RouteName>(name: N, options: ActionOptions<N
     if (outcome.ok && said !== undefined) say(typeof said === 'string' ? said : said(outcome.data, input));
     if (!outcome.ok && failures === 'toast') {
       const why = explain(outcome.error);
-      say(why.title === 'It could not be done' || why.title === 'Refused' ? why.detail : `${why.title}. ${why.detail}`, { tone: 'danger' });
+      say(why.own === true ? why.detail : `${why.title}. ${why.detail}`, { tone: 'danger' });
     }
     return outcome;
   }, [m, said, failures, say]);

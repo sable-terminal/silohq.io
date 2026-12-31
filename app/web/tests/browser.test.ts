@@ -227,7 +227,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByRole('navigation', { name: 'Account' }).getByRole('link', { name: 'Allowance' }).click();
     // This cell runs no metering service: the page states the failure rather than showing nothing.
     await page.getByRole('heading', { name: 'Allowance', level: 1 }).waitFor();
-    await page.getByText(/This period runs from|could not be loaded|could not be reached|went wrong/).first().waitFor();
+    await page.getByText(/This period runs from|didn't load|reach a system|went wrong/).first().waitFor();
     assert.deepEqual(problems, [], 'no script or style blocked, no error thrown');
     await page.context().close();
   });
@@ -429,7 +429,7 @@ describe('the web client in a browser', { skip }, () => {
     assert.equal(await page.getByRole('button', { name: 'Send for approval' }).isDisabled(), true);
     await page.getByLabel('Their work email').fill('dana@juniper.example');
     await page.getByLabel('A note to them (optional)').fill('Two of us want to try it on the plant data.');
-    await page.getByText('Opening it sends the plan to Dana Approver, who has 7 days to approve or decline it', { exact: false }).waitFor();
+    await page.getByText('Dana Approver then has 7 days to approve it', { exact: false }).waitFor();
     await shot(page, 'entry-sign-up-approver');
     await page.getByRole('button', { name: 'Send for approval' }).click();
     await page.getByText('Nothing goes to Dana Approver until you open it.').waitFor();

@@ -48,18 +48,18 @@ export const SSO_FLOW_KEY = 'silo.sso';
 export function entryProblem(error: unknown): string {
   if (isApiError(error)) {
     if (error.category === 'rate_limited') return `Too many attempts. Try again in ${error.retryAfterSeconds ?? 60} seconds.`;
-    if (error.kind === 'offline') return 'Silo could not be reached. Check your connection and try again.';
+    if (error.kind === 'offline') return 'Can\'t reach Silo. Check your connection.';
     const reference = error.status >= 500 && error.correlationId !== undefined ? ` Reference ${error.correlationId}.` : '';
     return `${error.sentence}${reference}`;
   }
   if (error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'AbortError')) {
-    return 'The passkey or security key was not used. Try again, or choose another way.';
+    return 'The passkey wasn\'t used. Try again or choose another way.';
   }
   if (error instanceof Error && error.message === 'no_sso') {
-    return 'No single sign-on is set up for that. Check it, or sign in with your password.';
+    return 'No single sign-on found. Check it or use your password.';
   }
   if (error instanceof Error && error.message === 'security_keys_unsupported') {
-    return 'This browser cannot use a passkey or security key here. Choose another way.';
+    return 'This browser can\'t use a passkey here. Choose another way.';
   }
   return 'Something went wrong. Try again.';
 }
@@ -379,7 +379,7 @@ export function SignIn() {
   if (step.kind === 'choose') {
     return (
       <EntryFrame title="Choose an organisation" identity={who} foot={null}
-        intro="You belong to more than one. Choose the one to sign in to: you can switch later from the menu at the top left.">
+        intro="You belong to more than one. You can switch later.">
         {failure}
         <div className={styles.choices} role="list" aria-label="Your organisations">
           {step.organisations.map((o) => (
@@ -443,7 +443,7 @@ export function SignIn() {
   if (step.kind === 'ssoFind') {
     return (
       <EntryFrame title="Sign in with single sign-on" foot={null}
-        intro="Your work email, or your organisation's short name in Silo, and Silo takes you to your organisation's sign-in.">
+        intro="Enter your work email or your organisation's short name.">
         {failure}
         <form className={styles.form} onSubmit={submitFind} noValidate>
           <TextField label="Work email or organisation" name="organisation" autoComplete="username" autoCapitalize="none" spellCheck={false} required
@@ -476,7 +476,7 @@ export function SignIn() {
               onClick={() => go({ kind: 'mfaRecovery', methods })} />
           ) : null}
         </div>
-        <p className={styles.intro}>None of these to hand? Ask an administrator of your organisation to reset your second factor.</p>
+        <p className={styles.intro}>Can&apos;t use any of these? Ask an admin to reset your second factor.</p>
         <CardActions>
           <Button onClick={signOut}>Sign out</Button>
         </CardActions>
@@ -489,7 +489,7 @@ export function SignIn() {
   const others = !enrolling && (step.methods.webauthn || step.methods.recovery || (recovering && step.methods.totp));
   return (
     <EntryFrame title={enrolling ? 'Set up your authenticator' : recovering ? 'Enter a recovery code' : 'Enter code'} identity={who} foot={null}
-      intro={enrolling ? 'Your organisation asks for a second factor. Add Silo to an authenticator app with this key, then enter the code it shows.'
+      intro={enrolling ? 'Your organisation needs a second factor. Add this key to an authenticator app, then enter its code.'
         : recovering ? 'One of the ten codes you saved. It works once.' : 'Enter the code shown for Silo in your authenticator app.'}>
       {failure}
       <form className={styles.form} onSubmit={verifyCode} noValidate>

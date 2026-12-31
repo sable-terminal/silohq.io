@@ -72,8 +72,8 @@ export function SendForApproval({ token, info }: { token: string; info: Link }) 
         intro={<>Silo emailed <strong>{sent.approverEmail}</strong> a link to approve or decline {info.organisationName}&apos;s plan. It works until{' '}
           <Time value={sent.expiresAt} exact />.</>}>
         <NextSteps title="Next" steps={[
-          `When ${info.approver!.firstName} approves, they become the organisation's first administrator and pay, and Silo emails you an invitation to join as an Admin.`,
-          `If they decline, Silo emails you their reason. Nothing is created or charged unless they approve.`,
+          `When ${info.approver!.firstName} approves and pays, Silo emails you an invitation.`,
+          `Nothing is charged unless they approve.`,
         ]} />
       </EntryFrame>
     );
@@ -243,12 +243,12 @@ export function ApproveSignUp({ token, info }: { token: string; info: Link }) {
             <input type="email" name="email" autoComplete="username" value={info.email} readOnly hidden />
             <TextField label={isNew ? 'Choose a password' : 'Your Silo password'} type="password" autoComplete={isNew ? 'new-password' : 'current-password'}
               aria-required value={password} onChange={(e) => setPassword(e.target.value)}
-              hint={isNew ? 'A long passphrase is best. Silo refuses passwords known from breaches.'
-                : 'You already use Silo with this address: the organisation is added to your account.'} />
+              hint={isNew ? 'Use a long passphrase. Leaked passwords are refused.'
+                : 'You already use Silo. This organisation is added to your account.'} />
             {!isNew ? (
               <div className={styles.links}>
                 <Link href={hrefWith('/reset-password/', { email: info.email }) as never}>Forgot your password?</Link>
-                <span className={own.note}>Reset it, then open this link again: it works until it expires.</span>
+                <span className={own.note}>Reset it, then open this link again.</span>
               </div>
             ) : null}
           </div>
@@ -268,7 +268,7 @@ export function ApproveSignUp({ token, info }: { token: string; info: Link }) {
         ) : (
           <>
             <NextSteps title="When you approve" steps={[
-              `Silo creates ${info.organisationName} with you as its first administrator.`,
+              `${info.organisationName} is created with you as its admin.`,
               cost === undefined ? 'You pay at checkout.'
                 : plan === 'pilot' && payment === 'invoice'
                   ? `The pilot starts at once, and its invoice for ${money(cost.minor)} + VAT is emailed to you with ${PILOT_OFFER.invoiceDays} days to pay.`

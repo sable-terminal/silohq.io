@@ -108,7 +108,7 @@ function AskBody({ threadId, setThreadId }: { threadId: string | undefined; setT
     <div className={[styles.body, styles.bodyStart].join(' ')}>
       <span className={styles.hello} aria-hidden="true"><Icon name="sparkle" size={20} /></span>
       <p className={styles.helloTitle}>Ask about {label}</p>
-      <p className={styles.note}>Answers say where every figure came from. Only references to this page cross into the question, never the values shown on it.</p>
+      <p className={styles.note}>Every figure says where it came from.</p>
       <Composer key={first ?? 'blank'} onAsk={start} pending={create.pending} blocked={create.blocked} error={create.error}
         initial={first} placeholder={`Ask about ${label}`} />
     </div>

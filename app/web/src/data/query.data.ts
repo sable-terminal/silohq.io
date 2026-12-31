@@ -218,14 +218,14 @@ function either(names: readonly string[]): string {
  */
 export function refusalWords(entry: HeldPermission | undefined, superAdmins: readonly string[]): string {
   const ask = superAdmins.length === 0 ? 'a super admin' : either(superAdmins);
-  if (entry === undefined) return `Your role does not allow this. Ask ${ask} if you need it.`;
+  if (entry === undefined) return `Your role doesn't allow this. Ask ${ask} if you need it.`;
   const what = entry.description.trim().replace(/\.$/, '');
   const doing = `${what.charAt(0).toLowerCase()}${what.slice(1)}`;
   if (entry.held && !entry.organisationWide && entry.heldIn.length > 0) {
-    return `You may ${doing} only in ${either(entry.heldIn)}, and this is for the whole organisation. Ask ${ask} to give it to you everywhere.`;
+    return `You can only ${doing} in ${either(entry.heldIn)}. Ask ${ask} for it everywhere.`;
   }
-  if (!entry.inCustomRoles) return `Only a super admin may ${doing}. Ask ${ask} if you need it.`;
-  return `Your role does not let you ${doing}. Ask your team's administrator or ${ask} to add it to your role.`;
+  if (!entry.inCustomRoles) return `Only a super admin can ${doing}. Ask ${ask} if you need it.`;
+  return `Your role can't ${doing}. Ask ${ask} to add it.`;
 }
 
 /** The person's permissions, indexed, with who can give them: one read for any number of controls. */

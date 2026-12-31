@@ -48,7 +48,7 @@ export function AcceptInvitation() {
   if (about === null) {
     return (
       <EntryFrame title="This invitation is no longer valid">
-        <p>It may have been used already, withdrawn, or replaced by a newer one, or it is more than seven days old. Ask whoever invited you to send another.</p>
+        <p>It may have been used, withdrawn or expired. Ask for a new invitation.</p>
         <Link href="/sign-in/">Sign in instead</Link>
       </EntryFrame>
     );
@@ -56,7 +56,7 @@ export function AcceptInvitation() {
   if (token === null || organisation === '') {
     return (
       <EntryFrame title="This invitation link is incomplete">
-        <p>Open the link from your invitation email exactly as it was sent. If it has expired, ask whoever invited you to send another.</p>
+        <p>Open the link from your invitation email. If it's expired, ask for a new one.</p>
         <Link href="/sign-in/">Sign in instead</Link>
       </EntryFrame>
     );
@@ -93,7 +93,7 @@ export function AcceptInvitation() {
         )}
         <TextField label={existing ? 'Your password' : 'Password'} type="password" autoComplete={existing ? 'current-password' : 'new-password'} required value={password}
           onChange={(e) => setPassword(e.target.value)} autoFocus={existing}
-          hint={existing ? undefined : 'A long passphrase is best. Silo refuses passwords known from breaches.'} />
+          hint={existing ? undefined : 'Use a long passphrase. Leaked passwords are refused.'} />
         <Button type="submit" variant="primary" className={styles.wide} pending={busy}
           disabled={(!existing && (first.trim() === '' || last.trim() === '')) || password === ''}>Join</Button>
       </form>

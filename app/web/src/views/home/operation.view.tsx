@@ -91,7 +91,7 @@ export function useEstate(): Estate {
       copy: types !== undefined && types > 0
         ? 'Ask about your organisation\'s records in plain words. Silo shows how it worked each answer out, and what it read.'
         : unseen ? 'Your organisation\'s systems are connected, but none is given to you yet: ask whoever connected them, or a super admin.'
-          : 'Once a system is connected and given to you, ask about its records in plain words.',
+          : 'Ask about your records in plain words once a system is connected.',
       done: threads.data === undefined ? undefined : threads.data.threads.length > 0, settled: threads.data !== undefined || threads.status === 'error',
     });
   }
@@ -101,10 +101,10 @@ export function useEstate(): Estate {
       id: 'connect', icon: 'plug', title: 'Connect a system', action: held !== undefined && held.length > 0 ? 'See your systems' : 'Add a connection',
       href: held !== undefined && held.length > 0 ? '/connect/connections/' : '/connect/connections/?new=1',
       copy: held !== undefined && held.length > 0 && modelled === false
-        ? (live === 0 ? 'Finish connecting it: once it is live, Silo models it and links it to your other systems on its own.'
-          : unseen ? 'Your organisation has a model, from systems you have no access to yet: ask a connection\'s owner for access.'
-            : 'Silo is modelling it and finding how it links to your other systems: its page says how far it has got.')
-        : 'Connect the systems your organisation runs on, such as its ERP, CRM or spreadsheets. Silo models each one and finds how it links to the rest, on its own.',
+        ? (live === 0 ? 'Finish connecting it.'
+          : unseen ? 'Ask a connection\'s owner for access.'
+            : 'Silo is reading it. Its page shows progress.')
+        : 'Connect the apps, databases and files your organisation runs on.',
       done: held === undefined ? undefined : held.length === 0 ? false : can.ontology !== true ? true : modelled,
       settled: (held !== undefined || connections.status === 'error') && (can.ontology !== true || types !== undefined || vocabulary.status === 'error'),
     });
@@ -112,14 +112,14 @@ export function useEstate(): Estate {
   if (can.people === true) {
     steps.push({
       id: 'people', icon: 'people', title: 'Invite your team', action: 'Invite people', href: '/settings/people/?new=1',
-      copy: 'Give people seats and roles. Each person sees only what their permissions allow.',
+      copy: 'Add people and choose what each can see.',
       done: active === undefined || invited === undefined ? undefined : active > 1 || invited > 0, settled: members.data !== undefined || members.status === 'error',
     });
   }
   if (can.apps !== false) {
     steps.push({
       id: 'app', icon: 'studio', title: 'Build an app', action: 'Create an app', href: '/studio/apps/?new=1',
-      copy: 'Put the objects, figures and Actions a team needs on one screen. Silo can draft it from a sentence.',
+      copy: 'Put what a team needs on one screen. Silo can draft it for you.',
       done: apps.data === undefined ? undefined : apps.data.apps.length > 0, settled: apps.data !== undefined || apps.status === 'error',
     });
   }

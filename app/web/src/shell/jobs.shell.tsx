@@ -226,8 +226,8 @@ export function WorkingOn() {
         </button>
       )}>
       <div className={styles.body}>
-        <p className={styles.heading}>{active > 0 ? 'Silo is working on these: you can carry on, and you will be told when each is done.'
-          : attention > 0 ? 'Ended in the last few minutes. Those marked need you: open one to see what.' : 'Finished in the last few minutes.'}</p>
+        <p className={styles.heading}>{active > 0 ? 'Working on these. You\'ll be told when each is done.'
+          : attention > 0 ? 'Just finished. Open the marked ones: they need you.' : 'Finished in the last few minutes.'}</p>
         <ul className={styles.list} aria-label="What Silo is working on for you">
           {shown.map((j) => <JobRow key={j.id} job={j} />)}
         </ul>
