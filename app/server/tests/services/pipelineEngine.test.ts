@@ -236,6 +236,8 @@ test('code (D323): what main returns as a table: row objects, or { columns, rows
   assert.throws(() => tableFrom(3, 4), (e: unknown) => e instanceof StepError && e.step === 4 && /list of rows/.test(e.message));
   // ENG-844: as code commonly returns them: rows under one name, columns of values, one row; else what came back, by kind.
   assert.deepEqual(tableFrom({ data: [{ a: 1 }, { a: 2 }] }, 1), { columns: ['a'], rows: [[1], [2]] });
+  assert.deepEqual(tableFrom({ blockers: [{ a: 1 }] }, 1), { columns: ['a'], rows: [[1]] }, 'rows under any one name');
+  assert.throws(() => tableFrom({ blockers: [{ a: 1 }], owners: [{ b: 2 }] }, 2), (e: unknown) => e instanceof StepError && e.columns?.join() === 'blockers,owners');
   assert.deepEqual(tableFrom({ a: [1, 2], b: ['x', 'y'] }, 1), { columns: ['a', 'b'], rows: [[1, 'x'], [2, 'y']] });
   assert.deepEqual(tableFrom({ a: 1, b: 'x' }, 1), { columns: ['a', 'b'], rows: [[1, 'x']] });
   assert.throws(() => tableFrom(null, 2), (e: unknown) => e instanceof StepError && /it returned nothing \(main returned None/.test(e.message));

@@ -66,7 +66,11 @@ function stepFailure(doc: PipelineDocument, error: StepError): Failure {
   const step = doc.steps[error.step - 1];
   const message = error.message;
   if (INFRASTRUCTURE.test(message)) return { class: 'infrastructure', message, hint: NOT_THEIRS.infrastructure, step: error.step };
-  if (step?.op === 'code') return { class: 'implementation', message, hint: codeHint(message, step.source), step: error.step };
+  if (step?.op === 'code') {
+    // ENG-844: what main returned, by the names its own source holds (a name made from a value read is never said).
+    const own = (error.columns ?? []).filter((k) => /^[A-Za-z_][\w]{0,99}$/.test(k) && step.source.includes(k)).slice(0, 20);
+    return { class: 'implementation', message, hint: `${codeHint(message, step.source)}${own.length === 0 ? '' : `; its names were ${own.join(', ')}`}`, step: error.step };
+  }
   if (step?.op === 'block' && !/^there is no block/.test(message)) return { class: 'implementation', message, hint: codeHint(message, ''), step: error.step };
   // Silo's own steps say what is wrong in names: a column, an expression, a plan no assignment meets. The person reads it
   // in plain words (ENG-776: "the CEL expression does not type check" reached a procurement manager); whoever writes it

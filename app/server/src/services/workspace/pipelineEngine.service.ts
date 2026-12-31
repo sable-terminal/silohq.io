@@ -447,7 +447,9 @@ export function tableFrom(value: unknown, step: number): Table {
   let named: string[] | undefined;
   let items: unknown[];
   const keys = isRowObject(value) ? Object.keys(value) : [];
-  const under = isRowObject(value) && keys.length === 1 ? ROWS_UNDER.find((k) => k === keys[0] && Array.isArray(value[k])) : undefined;
+  // Rows under one name: a name code commonly uses, or any one name holding a list of row objects.
+  const under = isRowObject(value) && keys.length === 1 && Array.isArray(value[keys[0]!])
+    && (ROWS_UNDER.some((k) => k === keys[0]) || (value[keys[0]!] as unknown[]).every(isRowObject)) ? keys[0] : undefined;
   const lists = isRowObject(value) && keys.length > 0 && keys.every((k) => Array.isArray(value[k]))
     ? keys.map((k) => value[k] as unknown[]) : undefined;
   if (Array.isArray(value)) items = value;
@@ -465,7 +467,9 @@ export function tableFrom(value: unknown, step: number): Table {
   } else if (isRowObject(value) && keys.length > 0 && Object.values(value).every(plain)) {
     items = [value];
   } else {
-    throw new StepError(step, `main must return a list of rows (each an object of column values), or { columns, rows }; it returned ${kindOf(value)}`);
+    // Its names, for whoever writes it again to see which held what (only those the code itself names are said, in compute).
+    throw new StepError(step, `main must return a list of rows (each an object of column values), or { columns, rows }; it returned ${kindOf(value)}`,
+      keys.length === 0 ? undefined : keys);
   }
   if (items.length > MAX_ROWS) throw new StepError(step, `the code makes more than ${MAX_ROWS} rows`);
   const columns = named ?? [];
