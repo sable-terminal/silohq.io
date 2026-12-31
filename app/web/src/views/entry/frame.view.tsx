@@ -7,13 +7,15 @@
 // create an organisation, reset a password) less the page itself. Creating an organisation uses the same cards, its plan
 // on a wider one. Under the same strict policy as every page; nothing about the person is kept but the
 // organisation's short name, remembered on this device for the next sign-in. Microsoft's look is not copied: Silo's
-// wordmark, colours and type, so the page never reads as someone else's.
+// wordmark, colours and type, so the page never reads as someone else's. ENG-851: behind the card, the website's ground
+// (the brand's ink, a violet glow) and its orb, so the first page of Silo reads as silohq.io's does, in either theme.
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { Wordmark } from '../../components/brand.component.tsx';
 import { Icon, type IconName } from '../../components/icon.component.tsx';
+import { Orb } from '../../components/orb.component.tsx';
 import { readStored, writeStored } from '../../hooks/storage.hook.ts';
 import styles from './frame.view.module.css';
 
@@ -53,6 +55,7 @@ export function EntryFrame({ title, intro, children, foot, identity, below, wide
   const here = usePathname();
   return (
     <main id="main" className={styles.page}>
+      <Orb className={styles.orb} size={1.15} opacity={0.5} />
       <div className={[styles.column, wide ? styles.wideColumn : ''].join(' ')}>
         <section className={styles.card} aria-labelledby="entry-title">
           <Wordmark className={styles.wordmark} label="Silo" />

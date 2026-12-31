@@ -1,0 +1,23 @@
+/* The orb's drawing (orb.component.tsx): it fills the box it is given, which the page places; it fades in once three.js
+   has drawn it, at once for people who ask for less motion. */
+.orb {
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 1.2s ease-out;
+}
+
+.orb canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.shown {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .orb {
+    transition: none;
+  }
+}

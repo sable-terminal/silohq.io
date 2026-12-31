@@ -3,16 +3,27 @@
    the ways between the pages. Silo's own colours and type. Creating an organisation uses the same cards. */
 
 .page {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
   min-height: 100vh;
   min-height: 100dvh;
   padding: 40px 16px;
+  /* ENG-851: the website's ground in either theme: the brand's ink (the sidebar's, whose text colours are checked on it),
+     a violet glow where the orb turns behind the card, and a fainter one at a corner. */
   background:
-    radial-gradient(circle at 15% 10%, color-mix(in srgb, var(--accent) 6%, transparent), transparent 45%),
-    radial-gradient(circle at 85% 90%, color-mix(in srgb, var(--accent) 5%, transparent), transparent 40%),
-    var(--surface);
+    radial-gradient(ellipse 60% 55% at 50% 48%, color-mix(in srgb, var(--brand-violet) 26%, transparent), transparent 70%),
+    radial-gradient(circle at 12% 8%, color-mix(in srgb, var(--brand-violet) 14%, transparent), transparent 40%),
+    var(--nav-bg);
+}
+
+/* The orb fills the screen behind the card, and stays centred on it as a long step scrolls. */
+.orb {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
 }
 
 /* ENG-761: as Microsoft's sign-in, one card of a fixed width, centred; what else there is under it, the same width. */
@@ -43,7 +54,7 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface-raised);
-  box-shadow: 0 2px 6px rgb(0 0 0 / 0.08), 0 12px 32px rgb(0 0 0 / 0.06);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.3), 0 24px 64px rgb(0 0 0 / 0.45);
 }
 
 /* Who is signing in, with a way back: the address the step is for. */
@@ -216,16 +227,18 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 8px 20px;
+  color: var(--nav-text-quiet);
   font-size: var(--text-sm);
 }
 
+/* On the ink ground, in the sidebar's text colours (checked against it). */
 .foot a {
-  color: var(--text-muted);
+  color: var(--nav-text-quiet);
   text-decoration: none;
 }
 
 .foot a:hover {
-  color: var(--text);
+  color: var(--nav-text);
   text-decoration: underline;
   text-underline-offset: 2px;
 }
