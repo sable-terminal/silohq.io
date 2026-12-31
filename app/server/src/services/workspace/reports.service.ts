@@ -25,6 +25,7 @@ import { documentShares, heldOn, revokeDocumentShare, shareDocument, type Docume
 import { parseCell } from './formula.service.ts';
 import { opens, readRange, typesOf, workbookFigures } from './workbooks.service.ts';
 import { readAnswer } from './answers.service.ts';
+import { namesOf, type ChartNames, type Drawing } from '../render/chart.service.ts';
 
 /** At most this many of an answer's rows a report lists (its first page; the page draws the answer from its result). */
 const ANSWER_ROWS = 500;
@@ -182,10 +183,13 @@ interface BlockRead {
   lineage: { node: NodeRef; relation: Relation }[];
   /** An answer block's result, for the reader's page to draw as any answer is. */
   resultRef: string | null;
+  /** ENG-861: an answer block's chart, read for an export, and its header as people read it. */
+  drawing?: Drawing | undefined;
+  labels?: string[] | undefined;
 }
 
 /** Every live block read as the caller. */
-async function readBlocks(deps: WorkspaceDeps, ctx: Context, doc: ReportDocument): Promise<BlockRead[]> {
+async function readBlocks(deps: WorkspaceDeps, ctx: Context, doc: ReportDocument, names?: ChartNames): Promise<BlockRead[]> {
   const types = await typesOf(deps, ctx, doc.blocks.flatMap((b) => (b.kind === 'objects' ? [b.objectSetId] : [])));
   return Promise.all(doc.blocks.flatMap((b): Promise<BlockRead>[] => {
     if (b.kind === 'objects') {
@@ -196,7 +200,11 @@ async function readBlocks(deps: WorkspaceDeps, ctx: Context, doc: ReportDocument
       return [workbookFigures(deps, ctx, b.workbookId, b.sheetId, b.range, b.header)
         .then((f) => ({ id: b.id, header: f.header, rows: f.rows, total: null, truncated: false, withheld: 0, refused: f.refused, lineage: f.lineage, resultRef: null }))];
     }
-    if (b.kind === 'answer') return [readAnswer(deps, ctx, b, ANSWER_ROWS)];
+    // ENG-861: an export draws an answer as its chart unless its author chose to show it as a table; a list as its Visual
+    // counts it only where its author chose to show it as a visual.
+    if (b.kind === 'answer') {
+      return [readAnswer(deps, ctx, b, ANSWER_ROWS, names === undefined || b.representation === 'data' ? undefined : { archetype: b.archetype, names, counted: b.representation === 'view' })];
+    }
     return [];
   }));
 }
@@ -207,7 +215,7 @@ export async function blocks(deps: WorkspaceDeps, ctx: Context, id: string) {
   const read = await readBlocks(deps, ctx, documentOf(r));
   return {
     computedAt: new Date().toISOString(),
-    blocks: read.map(({ lineage: _l, ...rest }) => ({ ...rest, rows: rest.rows as import('zod').z.core.util.JSONType[][] })),
+    blocks: read.map(({ lineage: _l, drawing: _d, labels: _h, ...rest }) => ({ ...rest, rows: rest.rows as import('zod').z.core.util.JSONType[][] })),
   };
 }
 
@@ -268,7 +276,9 @@ export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, 
   const me = member(ctx);
   const { r } = await readable(deps, me, id);
   const doc = documentOf(r);
-  const read = await readBlocks(deps, ctx, doc);
+  const options0 = { request: ctx.request, correlationId: ctx.correlationId };
+  const manifest = doc.blocks.some((b) => b.kind === 'answer') ? await deps.services.call(getManifest, { query: {} }, options0).catch(() => undefined) : undefined;
+  const read = await readBlocks(deps, ctx, doc, manifest === undefined ? {} : namesOf(manifest));
   const inputs = [
     { node: { kind: 'report' as const, refId: r.id, version: String(r.lockVersion) }, relation: 'exported_from' as const },
     ...new Map(read.flatMap((b) => b.lineage).map((l) => [`${l.node.kind}${l.node.refId}${l.node.version}`, l])).values(),
@@ -283,14 +293,17 @@ export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, 
     if (got.rows.length === 1 && got.rows[0]!.length === 1) return `${got.header[0] ?? 'the answer'}: ${cellText(got.rows[0]![0])}`;
     return '(the answer shown in this report)';
   });
-  const pdfBlocks: ReportBlock[] = doc.blocks.map((b): ReportBlock => {
-    if (b.kind === 'heading') return { kind: 'heading', text: referred(b.text), level: b.level };
-    if (b.kind === 'text') return { kind: 'text', text: referred(b.text) };
+  const pdfBlocks: ReportBlock[] = doc.blocks.flatMap((b): ReportBlock[] => {
+    if (b.kind === 'heading') return [{ kind: 'heading', text: referred(b.text), level: b.level }];
+    if (b.kind === 'text') return [{ kind: 'text', text: referred(b.text) }];
     const got = read.find((x) => x.id === b.id)!;
+    // ENG-861: an answer drawn as its chart, then its figures; one figure is its chart alone.
+    const chart: ReportBlock[] = got.drawing === undefined || got.refused !== null ? [] : [{ kind: 'chart', caption: b.caption, drawing: got.drawing }];
+    if (got.drawing?.kind === 'figure' && got.refused === null) return chart;
     const what = b.kind === 'answer' ? 'rows' : 'objects';
     const note = got.refused !== null ? `Not shown to you: ${got.refused}.`
       : [got.truncated && got.total !== null ? `The first ${got.rows.length} of ${got.total} ${what}.` : '', got.withheld > 0 ? `${got.withheld} column${got.withheld === 1 ? '' : 's'} withheld from you.` : ''].filter(Boolean).join(' ') || undefined;
-    return { kind: 'table', caption: b.caption, header: got.header, rows: got.rows.map((row) => row.map(cellText)), note };
+    return [...chart, { kind: 'table', caption: chart.length > 0 ? undefined : b.caption, header: got.labels ?? got.header, rows: got.rows.map((row) => row.map(cellText)), note }];
   });
   // D358: in the format asked for, each carrying the markings.
   const bytes = renderDocument(format, { name: r.name, markings: markings.map((m) => m.name), computedAt, blocks: pdfBlocks });

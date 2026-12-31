@@ -276,6 +276,7 @@ export const ROUTES = {
   draftConnector: { method: 'POST', path: '/api/v1/connect/builds', keyed: true, session: 'complete', access: { permission: 'connector.build' }, writes: true, timeoutMs: 270000 },
   draftSiloDefinition: { method: 'POST', path: '/api/v1/import-siloes/:siloId/definition-drafts', keyed: false, session: 'complete', access: { permission: 'silo.manage' }, writes: true },
   draftSkill: { method: 'POST', path: '/api/v1/skill-drafts', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
+  drawAskPicture: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/picture-drafts', keyed: false, session: 'complete', access: 'own', writes: false },
   dropChangeCapture: { method: 'POST', path: '/api/v1/connect/connections/:connectionId/stream/capture/drop', keyed: false, session: 'complete', access: { permission: 'stream.manage' }, writes: true },
   dropDataSiloDatabase: { method: 'POST', path: '/api/v1/data-silo/databases/:databaseId/drop', keyed: false, session: 'complete', access: { permission: 'data_silo.manage' }, writes: true },
   editAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/versions', keyed: false, session: 'complete', access: 'own', writes: true },
@@ -409,6 +410,7 @@ export const ROUTES = {
   issueScimToken: { method: 'POST', path: '/api/v1/scim-tokens', keyed: false, session: 'complete', access: { permission: 'org.sso.manage' }, writes: true },
   keepAskArtifact: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/report', keyed: true, session: 'complete', access: 'own', writes: true },
   keepAskCheck: { method: 'POST', path: '/api/v1/ask/checks', keyed: false, session: 'complete', access: { permission: 'query.compile' }, writes: true },
+  keepAskPicture: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/pictures', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   keepAskReplay: { method: 'POST', path: '/api/v1/ask/artifacts/:artifactId/replays', keyed: true, session: 'complete', access: { permission: 'file.export' }, writes: true },
   keepAskTurnChange: { method: 'POST', path: '/api/v1/ask/threads/:threadId/turns/:sequence/changes', keyed: false, session: 'complete', access: 'own', writes: true },
   keepRunAsTest: { method: 'POST', path: '/api/v1/work-runs/:runId/test-case', keyed: false, session: 'complete', access: { permission: 'skill.save' }, writes: true },
@@ -1413,6 +1415,7 @@ export interface Routes {
   draftConnector: typeof m7.draftConnector;
   draftSiloDefinition: typeof m32.draftSiloDefinition;
   draftSkill: typeof m41.draftSkill;
+  drawAskPicture: typeof m4.drawAskPicture;
   dropChangeCapture: typeof m35.dropChangeCapture;
   dropDataSiloDatabase: typeof m11.dropDataSiloDatabaseRoute;
   editAskArtifact: typeof m4.editAskArtifact;
@@ -1546,6 +1549,7 @@ export interface Routes {
   issueScimToken: typeof m34.issueProvisioningToken;
   keepAskArtifact: typeof m4.keepAskArtifact;
   keepAskCheck: typeof m4.keepAskCheck;
+  keepAskPicture: typeof m4.keepAskPicture;
   keepAskReplay: typeof m4.keepAskReplay;
   keepAskTurnChange: typeof m4.keepAskTurnChange;
   keepRunAsTest: typeof m41.keepRunAsTest;

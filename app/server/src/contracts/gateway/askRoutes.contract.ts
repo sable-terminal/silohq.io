@@ -205,6 +205,18 @@ export const keepAskReplay = definePublicRoute({
   call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
 });
 
+/** ENG-861: a picture of an answer's chart: drawn (with the markings it prints), and kept in Files as an SVG or a PNG (file.export). */
+export const drawAskPicture = definePublicRoute({
+  name: 'drawAskPicture', reads: true, method: 'POST', path: '/ask/artifacts/:artifactId/picture-drafts', session: 'complete', ownRecords: true,
+  params: ar.drawAskPicture.params, body: ar.drawAskPicture.body, response: ar.drawAskPicture.response, forwards: ar.drawAskPicture,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+export const keepAskPicture = definePublicRoute({
+  name: 'keepAskPicture', method: 'POST', path: '/ask/artifacts/:artifactId/pictures', session: 'complete', permission: { permission: 'file.export' },
+  params: ar.keepAskPicture.params, body: ar.keepAskPicture.body, response: ar.keepAskPicture.response, status: 201, forwards: ar.keepAskPicture, maxBodyBytes: 8 * 1024 * 1024,
+  call: (input) => ({ params: input.params, body: input.body }), reply: (output) => output,
+});
+
 // WS3: a change proposed from a turn's answer, kept with the turn so the thread shows it and how it stands.
 export const keepAskTurnChange = definePublicRoute({
   name: 'keepAskTurnChange', method: 'POST', path: '/ask/threads/:threadId/turns/:sequence/changes', session: 'complete', ownRecords: true,
@@ -247,5 +259,5 @@ export const ASK_ROUTES = [
   keepAskTurnChange, shareAskThread, listAskThreadShares, revokeAskThreadShare, listSharedAskThreads, readSharedAskThread, runSharedAskTurn,
   createAskThread, listAskThreads, readAskThread, readAskTurnValues, renameAskThread, archiveAskThread, scopeAskThread, askQuestion, startAskTurn, retryPendingAskTurn, discardPendingAskTurn, readAskProgress, rerunAskTurn, recomputeAskTurn, draftAskTable, listAskBehind, readAskWebPolicy, setAskWebPolicy,
   setAskWebScopePolicy, keepAskCheck, listAskChecks, removeAskCheck, runAskChecks,
-  listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay,
+  listAskArtifacts, readAskArtifact, makeAskArtifact, editAskArtifact, showAskArtifactVersion, keepAskArtifact, readAskReplayMarkings, keepAskReplay, drawAskPicture, keepAskPicture,
 ];

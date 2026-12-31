@@ -6,7 +6,7 @@
 // fails this test until it is removed here, and a new endpoint with no caller fails it too.
 
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { PUBLIC_ROUTES } from '../../src/contracts/gateway/routeTable.contract.ts';
 import { all, SRC } from './source.helper.ts';
@@ -47,6 +47,28 @@ test('every service endpoint is called by a service or forwarded by a public rou
     .map(([key]) => key).sort();
   assert.deepEqual(unreachable, Object.keys(KNOWN_UNREACHABLE).sort(),
     'an endpoint gained or lost its caller: wire it, or update KNOWN_UNREACHABLE with why');
+});
+
+// ENG-861: a contract a route forwards to, or a service calls, is mounted by its own service (src/routes/<service>): a
+// handler written but never mounted answers "no such endpoint", which no type check sees.
+test('every service endpoint is mounted by its service', async () => {
+  const unmounted: string[] = [];
+  const routes = new Map<string, string>();
+  for (const { file } of all.filter((f) => f.file.startsWith('contracts/') && !f.file.startsWith('contracts/gateway/'))) {
+    const mod = await import(`${SRC}/${file}`) as Record<string, unknown>;
+    for (const [name, value] of Object.entries(mod)) {
+      if (!isContract(value)) continue;
+      const dir = `${SRC}/routes/${value.service}`;
+      if (!routes.has(value.service)) {
+        routes.set(value.service, existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => readFileSync(`${dir}/${f}`, 'utf8')).join('\n') : '');
+      }
+      // Mounted as route(name, ...), route(namespace.name, ...) or under the name it is imported as.
+      const source = routes.get(value.service)!;
+      const names = [name, ...[...source.matchAll(new RegExp(`\\b${name}\\s+as\\s+(\\w+)`, 'g'))].map((m) => m[1]!)];
+      if (!names.some((n) => new RegExp(`route\\(\\s*(?:\\w+\\.)?${n}\\b`).test(source))) unmounted.push(`${value.service}.${name}`);
+    }
+  }
+  assert.deepEqual(unmounted.sort(), [], 'mount each in its service\'s routes (src/routes/<service>)');
 });
 
 test('no path from simulation reaches mutation execution (spec 39.8: a staged Action has no execution path)', async () => {

@@ -173,6 +173,44 @@ export const keepAskReplay = defineContract({
   response: z.object({ file: fileView }), status: 201, maxBodyBytes: 8 * 1024 * 1024,
 });
 
+/**
+ * ENG-861: an answer block drawn as its chart, as a picture: the SVG Silo draws (its markings at its head and foot, its
+ * name, when it was read and from which systems) and the markings it prints. Nothing is kept: the person's browser draws a
+ * PNG from it to keep (keepAskPicture). not_drawn: the answer is a table (a comparison, a list with nothing to draw, or
+ * longer than one page), said in words.
+ */
+export const drawAskPicture = defineContract({
+  service: 'ask', name: 'drawAskPicture', method: 'POST', path: '/v1/ask-artifacts/:artifactId/picture-drafts', callers: CALLERS,
+  context: 'organisation', idempotency: 'none', params,
+  body: z.strictObject({ blockId: z.string().regex(/^[a-z0-9-]{1,40}$/) }),
+  response: z.discriminatedUnion('outcome', [
+    z.object({
+      outcome: z.literal('drawn'), svg: recordValue(z.string()), width: z.int(), height: z.int(),
+      markings: z.array(z.object({ id: z.uuid(), name: z.string() })),
+    }),
+    z.object({ outcome: z.literal('not_drawn'), reason: z.string() }),
+  ]),
+});
+
+/**
+ * ENG-861: a picture of an answer's chart kept in Files as an export of what Ask made, its lineage the answer's, carrying
+ * their markings: an SVG Silo draws now, or the PNG the person's browser drew from drawAskPicture's SVG (refused when the
+ * markings changed since: draw it again).
+ */
+export const keepAskPicture = defineContract({
+  service: 'ask', name: 'keepAskPicture', method: 'POST', path: '/v1/ask-artifacts/:artifactId/pictures', callers: CALLERS,
+  context: 'organisation', idempotency: 'keyed', params,
+  body: z.strictObject({
+    blockId: z.string().regex(/^[a-z0-9-]{1,40}$/),
+    format: z.enum(['svg', 'png']),
+    /** png: the picture the browser drew. */
+    content: recordValue(z.base64().max(Math.ceil((5 * 1024 * 1024) / 3) * 4)).optional(),
+    /** png: the markings it prints, as drawAskPicture gave them. */
+    printedMarkingIds: z.array(z.uuid()).max(100).optional(),
+  }).refine((b) => b.format === 'svg' || (b.content !== undefined && b.printedMarkingIds !== undefined), 'a PNG comes with its content and the markings it prints'),
+  response: z.object({ file: fileView }), status: 201, maxBodyBytes: 8 * 1024 * 1024,
+});
+
 export const keepAskArtifact = defineContract({
   service: 'ask', name: 'keepAskArtifact', method: 'POST', path: '/v1/ask-artifacts/:artifactId/report', callers: CALLERS,
   context: 'organisation', idempotency: 'keyed', params,

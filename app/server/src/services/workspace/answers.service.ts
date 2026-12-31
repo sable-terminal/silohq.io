@@ -8,6 +8,8 @@ import type { NodeRef, Relation } from '../../contracts/lineage/lineage.contract
 import { isAppError } from '../../utils/errors.util.ts';
 import type { Context, WorkspaceDeps } from './deps.service.ts';
 import { answerTable } from './notebooks.service.ts';
+import { drawingOf, measureName, type ChartNames, type Drawing } from '../render/chart.service.ts';
+import type { Archetype } from '../render/structure.service.ts';
 
 export interface AnswerRead {
   id: string; header: string[]; rows: unknown[][]; total: number | null; truncated: boolean; withheld: number; refused: string | null;
@@ -15,10 +17,17 @@ export interface AnswerRead {
   /** The run's result, for a page to draw as any answer is drawn. */
   resultRef: string | null;
   computedAt: string | null;
+  /** ENG-861: the chart it is drawn as, where asked for and it is one (a document's export draws it before its table). */
+  drawing?: Drawing | undefined;
+  /** ENG-861: the header as people read it ("Total cost", not total_cost), for a document's table. */
+  labels?: string[] | undefined;
 }
 
+/** Draw the answer as its chart too: as its author chose it (an archetype), else as its shape chooses; counted: a list as its Visual counts it. */
+export interface DrawAnswer { archetype: Archetype | null; names: ChartNames; counted: boolean }
+
 /** An answer run as the reader with the values it was asked with: up to `rows` of its rows as a table, its result, and what it read. */
-export async function readAnswer(deps: WorkspaceDeps, ctx: Context, b: { id: string; planId: string; bindingId: string }, rows: number): Promise<AnswerRead> {
+export async function readAnswer(deps: WorkspaceDeps, ctx: Context, b: { id: string; planId: string; bindingId: string }, rows: number, draw?: DrawAnswer): Promise<AnswerRead> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
   const none = { header: [], rows: [], total: null, truncated: false, withheld: 0, lineage: [], resultRef: null, computedAt: null };
   try {
@@ -40,6 +49,13 @@ export async function readAnswer(deps: WorkspaceDeps, ctx: Context, b: { id: str
     return {
       id: b.id, header: table.columns, rows: kept, total: ran.result.total, truncated: ran.result.total > kept.length, withheld,
       refused: null, lineage: [...lineage.values()], resultRef: ran.result.queryId, computedAt: ran.result.computedAt,
+      drawing: draw === undefined ? undefined : drawingOf(ran.result, draw.archetype, draw.names, { counted: draw.counted }),
+      labels: table.columns.map((name) => {
+        const column = ran.result.columns.find((c) => c.apiName === name);
+        if (column !== undefined) return column.displayName;
+        const measure = ran.result.measures.find((m) => m.as === name);
+        return measure !== undefined ? measureName(measure, draw?.names ?? {}, ran.result.subjectTypeId) : name;
+      }),
     };
   } catch (error) {
     if (isAppError(error) && ['not_found', 'forbidden', 'bounds', 'validation', 'conflict'].includes(error.category)) return { id: b.id, ...none, refused: error.message };

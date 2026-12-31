@@ -19,7 +19,8 @@ import { formatDateTime } from '../../utils/format.util.ts';
 import { Menu } from '../../components/menu.component.tsx';
 import { WorkbookEditor } from '../studio/workbooks.view.tsx';
 import { ArtifactPane } from './artifact.view.tsx';
-import { ASK_EXPORTS, useAskExport } from './askExport.view.ts';
+import { ASK_EXPORTS, DOCUMENT_EXPORTS, useAskExport } from './askExport.view.ts';
+import { DRAWN, chosenOf, countedOf, shapeOf } from '../../results/structure.result.ts';
 import { Expired, readAgainOnce } from './thread.view.tsx';
 import styles from './workspaceBoard.view.module.css';
 
@@ -120,6 +121,10 @@ function Tile({ threadId, turn, featured, madeId, onOpen, onSheet, enlarged, onE
   };
   const rerun = useMutation('rerunAskTurn', { refresh: false });
   const [resultRef, setResultRef] = useState(turn.resultRef);
+  // A picture is offered where the answer has a chart, as its Visual draws it; a table is exported as a document.
+  const shown = useQuery('readResult', resultRef === null ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
+  const pictured = shown.data !== undefined && (DRAWN.has(chosenOf(shapeOf(shown.data))) || countedOf(shown.data) !== undefined);
+  const exports = pictured ? ASK_EXPORTS : DOCUMENT_EXPORTS;
   const [tried, setTried] = useState(false);
   // Expired: read again once, shared with the answer's brief in the conversation, never charged.
   const again = () => void readAgainOnce(turn.id, () => rerun.run({ params: { threadId, sequence: turn.sequence } })).then((ref) => {
@@ -146,9 +151,9 @@ function Tile({ threadId, turn, featured, madeId, onOpen, onSheet, enlarged, onE
         <div className={styles.tileActions}>
           <Button size="sm" variant="secondary" icon="edit" pending={make.pending} blocked={make.blocked} onClick={() => void open()}>Open</Button>
           <Button size="sm" variant="ghost" icon="table" pending={out.pending} onClick={() => void sheet()} title="Open it as a spreadsheet to calculate over">Spreadsheet</Button>
-          <Menu label="Export" items={ASK_EXPORTS.map((x) => ({
+          <Menu label="Export" items={exports.map((x) => ({
             label: x.label, icon: x.icon, disabled: out.pending,
-            onSelect: () => void artifact().then((id) => (id === undefined ? undefined : out.exportAs(id, x.format))),
+            onSelect: () => void artifact().then((id) => (id === undefined ? undefined : out.exportAs(id, x.format, turn.sequence))),
           }))} renderTrigger={(props) => <IconButton {...props} size="sm" icon="download" label="Export" />} />
           <IconButton size="sm" icon={enlarged ? 'close' : 'arrowUpDown'} label={enlarged ? 'Back to every item' : 'Enlarge'} onClick={onEnlarge} />
         </div>

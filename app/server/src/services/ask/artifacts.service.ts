@@ -10,6 +10,10 @@
 import { ARTIFACT_CHANGES, artifactOutline, artifactTexts, MAX_ARTIFACT_BLOCKS, MAX_ARTIFACT_VERSIONS, type ArtifactBlock, type ArtifactChange, type ArtifactOutline, type ArtifactTexts, type ArtifactView } from '../../contracts/ask/artifact.contract.ts';
 import { copyPlanBinding, getCompiledPlan, runCompiledPlan, type EditOp, type OpenThingInput } from '../../contracts/compile/compile.contract.ts';
 import { createExport, previewExportMarkings } from '../../contracts/files/file.contract.ts';
+import { listConnections } from '../../contracts/connect-registry/connection.contract.ts';
+import { getManifest } from '../../contracts/ontology/manifest.contract.ts';
+import { drawingOf, namesOf, pictureSvg } from '../render/chart.service.ts';
+import { rasterSize } from '../../utils/spatialAsset.util.ts';
 import { writeAskReport, type ReportDocument } from '../../contracts/workspace/report.contract.ts';
 import { writeAskWorkbook } from '../../contracts/workspace/workbook.contract.ts';
 import { writeAskNotebook } from '../../contracts/workspace/notebook.contract.ts';
@@ -551,7 +555,7 @@ export async function madeAt(db: Queryable, threadId: string): Promise<Map<numbe
 // ----------------------------------------------------------------------------- D422: replays kept as videos
 
 /** What an answer of the artifact reads, as the caller now: the export's inputs (types and connections) and its run. */
-async function replayInputs(deps: AskDeps, ctx: Context, artifactId: string, blockId: string) {
+async function replayInputs(deps: AskDeps, ctx: Context, artifactId: string, blockId: string, keeping = 'a replay') {
   const me = member(ctx);
   const view = await read(deps, ctx, artifactId);
   const block = view.blocks.find((b) => b.id === blockId);
@@ -572,8 +576,8 @@ async function replayInputs(deps: AskDeps, ctx: Context, artifactId: string, blo
       connections.add(s.connectionId);
     }
   }
-  if (inputs.size === 0) throw new AppError('validation', 'its answer read nothing to keep a replay of', { code: 'ask.replay_empty' });
-  return { view, inputs: [...inputs.values()], connections: [...connections], runReference: ran.result.queryId };
+  if (inputs.size === 0) throw new AppError('validation', `its answer read nothing to keep ${keeping} of`, { code: 'ask.replay_empty' });
+  return { view, block, result: ran.result, inputs: [...inputs.values()], connections: [...connections], runReference: ran.result.queryId };
 }
 
 export async function replayMarkings(deps: AskDeps, ctx: Context, artifactId: string, blockId: string) {
@@ -597,3 +601,67 @@ export async function keepReplay(deps: AskDeps, ctx: Context, artifactId: string
   return { file };
 }
 
+// ----------------------------------------------------------------------------- ENG-861: pictures of an answer's chart
+
+const NOT_DRAWN = 'This answer is a table, not a chart.';
+const fileName = (title: string | null) => (title ?? 'What Ask made').replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/[.\s]+$/, '').trim().slice(0, 180) || 'Chart';
+
+/**
+ * An answer of the artifact drawn as its chart and framed as a picture, read as the caller now (structure.service.ts chooses
+ * the chart as the web client does): its markings at head and foot, its name, when it was read and from which systems.
+ */
+async function picture(deps: AskDeps, ctx: Context, artifactId: string, blockId: string) {
+  const got = await replayInputs(deps, ctx, artifactId, blockId, 'a picture');
+  const options = { request: ctx.request, correlationId: ctx.correlationId };
+  const [manifest, { markings }] = await Promise.all([
+    deps.services.call(getManifest, { query: {} }, options).catch(() => undefined),
+    deps.services.call(previewExportMarkings, { body: { inputs: got.inputs } }, options),
+  ]);
+  const block = got.block as Extract<typeof got.block, { kind: 'answer' }>;
+  // As the answer's Visual draws it: a list with nothing else to draw, counted by the column that groups it.
+  const drawing = drawingOf(got.result, block.archetype, manifest === undefined ? {} : namesOf(manifest), { counted: true });
+  if (drawing === undefined) return { ...got, markings, drawn: undefined };
+  const sources = await deps.services.call(listConnections, { query: { limit: 500 } }, options)
+    .then((r) => r.connections.filter((c) => got.connections.includes(c.id)).map((c) => c.name)).catch(() => []);
+  const drawn = pictureSvg(drawing, { name: got.view.title ?? 'What Ask made', markings: markings.map((m) => m.name), computedAt: got.result.computedAt, sources });
+  return { ...got, markings, drawn };
+}
+
+export async function drawPicture(deps: AskDeps, ctx: Context, artifactId: string, blockId: string) {
+  const p = await picture(deps, ctx, artifactId, blockId);
+  if (p.drawn === undefined) return { outcome: 'not_drawn' as const, reason: NOT_DRAWN };
+  return { outcome: 'drawn' as const, svg: p.drawn.svg, width: p.drawn.width, height: p.drawn.height, markings: p.markings.map((m) => ({ id: m.id, name: m.name })) };
+}
+
+export async function keepPicture(deps: AskDeps, ctx: Context, artifactId: string,
+  input: { blockId: string; format: 'svg' | 'png'; content?: string | undefined; printedMarkingIds?: string[] | undefined }) {
+  const me = member(ctx);
+  const p = await picture(deps, ctx, artifactId, input.blockId);
+  if (p.drawn === undefined) throw new AppError('validation', NOT_DRAWN, { code: 'ask.picture_not_drawn' });
+  let content: string;
+  let printed: string[];
+  if (input.format === 'svg') {
+    content = Buffer.from(p.drawn.svg, 'utf8').toString('base64');
+    printed = p.markings.map((m) => m.id);
+  } else {
+    // The browser's drawing of the picture, at up to four times its size: a PNG, nothing else.
+    const size = rasterSize(Buffer.from(input.content!, 'base64'));
+    if (size?.format !== 'png' || size.width > p.drawn.width * 4 + 8 || size.height > p.drawn.height * 4 + 8) {
+      throw new AppError('validation', "that isn't a PNG of this picture", { code: 'ask.picture_invalid' });
+    }
+    content = input.content!;
+    printed = input.printedMarkingIds!;
+  }
+  // createExport refuses a picture whose printed markings are not the answer's now (a marking changed: draw it again).
+  const file = await deps.services.call(createExport, {
+    body: {
+      name: `${fileName(p.view.title)}.${input.format}`, contentType: input.format === 'svg' ? 'image/svg+xml' : 'image/png', content,
+      source: { kind: 'ask_artifact', artifactId: p.view.id }, runReference: p.runReference, inputs: p.inputs, printedMarkingIds: printed,
+      fieldPolicies: [], connectionIds: p.connections,
+    },
+  }, { request: ctx.request, correlationId: ctx.correlationId, idempotencyKey: `ask.picture.${artifactId}.${ctx.idempotencyKey ?? uuidv7()}` });
+  await inTransaction(deps.databases.pool('control'), me.request, (db) => recordEvent(db, me, ctx.correlationId, 'ask_artifact_picture_kept', { type: 'ask_thread', id: p.view.threadId }, {
+    artifact_id: p.view.id, file_id: file.id, format: input.format, markings: printed.length,
+  }));
+  return { file };
+}

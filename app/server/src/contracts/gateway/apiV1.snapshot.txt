@@ -4748,6 +4748,54 @@ op GET /api/v1/ask/artifacts/{artifactId} readAskArtifact 200 query:read
         parentVersion integer!?
         sequence integer!?
         version integer!
+op POST /api/v1/ask/artifacts/{artifactId}/picture-drafts drawAskPicture 200 query:read
+  path.artifactId string:uuid!
+  body object!
+    blockId string!
+  response union!
+    |outcome=drawn object!
+      height integer!
+      markings array!
+        [] object!
+          id string:uuid!
+          name string!
+      outcome const:%22drawn%22!
+      svg string!
+      width integer!
+    |outcome=not_drawn object!
+      outcome const:%22not_drawn%22!
+      reason string!
+op POST /api/v1/ask/artifacts/{artifactId}/pictures keepAskPicture 201 query:write
+  path.artifactId string:uuid!
+  header.Idempotency-Key string!
+  body object!
+    blockId string!
+    content string:base64
+    format string! enum=png|svg
+    printedMarkingIds array
+      [] string:uuid!
+  response object!
+    file object!
+      access string! enum=download|owner|view
+      canOpen boolean!
+      contentType string!?
+      createdAt string!
+      createdBy string:uuid!
+      expiresAt string!?
+      folderId string:uuid!?
+      id string:uuid!
+      kind string! enum=export|upload
+      markings array!
+        [] object!
+          id string:uuid!
+          name string!
+      name string!
+      provenance object!?
+        producedAt string!
+        runReference string:uuid!?
+        sourceId string:uuid!
+        sourceKind string!
+      size integer!?
 op POST /api/v1/ask/artifacts/{artifactId}/replay-markings readAskReplayMarkings 200 query:read
   path.artifactId string:uuid!
   body object!

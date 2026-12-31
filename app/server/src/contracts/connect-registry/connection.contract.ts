@@ -100,7 +100,8 @@ export const createConnection = defineContract({
 });
 
 export const listConnections = defineContract({
-  service: 'connect-registry', name: 'listConnections', method: 'GET', path: '/v1/connections', callers: [...CALLERS, 'canvas-layout', 'fde-orchestrator'],
+  // ask: the systems a picture of an answer's chart was read from, by name (ENG-861).
+  service: 'connect-registry', name: 'listConnections', method: 'GET', path: '/v1/connections', callers: [...CALLERS, 'canvas-layout', 'fde-orchestrator', 'ask'],
   context: 'organisation', idempotency: 'none',
   query: z.strictObject({ limit: z.coerce.number().int().min(1).max(500).default(100) }),
   response: z.object({

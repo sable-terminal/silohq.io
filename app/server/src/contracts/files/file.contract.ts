@@ -178,7 +178,9 @@ export const createExport = defineContract({
       // D359: de-identified medical images.
       'application/dicom',
       // D422: a replay of an answer over time, recorded in the person's browser.
-      'video/webm']),
+      'video/webm',
+      // ENG-861: a picture of an answer's chart, drawn by Silo (no script).
+      'image/svg+xml']),
     /** The rendered document: record values. */
     content: recordValue(z.base64().max(MAX_EXPORT_BASE64)),
     source: storedExportSource,

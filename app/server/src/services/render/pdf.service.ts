@@ -8,6 +8,7 @@
 import { deflateSync } from 'node:zlib';
 import { text, type ExportDocument } from './document.service.ts';
 import type { PdfImage } from './pdfImage.service.ts';
+import { pictureOf, TONES, type Drawing, type Picture } from './chart.service.ts';
 
 const PAGE = { width: 842, height: 595, margin: 36 } as const;
 const SIZE = 8;
@@ -15,11 +16,20 @@ const LEADING = 11;
 /** Helvetica's average advance, as a share of the size: enough to fit a column without metrics. */
 const ADVANCE = 0.52;
 
-/** WinAnsi text for a PDF string: Latin-1 as itself, the rest as "?", and the delimiters escaped. */
+/** The characters WinAnsi holds beyond Latin-1, at their codes (the euro, typographic quotes and dashes, the ellipsis). */
+const WIN_ANSI: Readonly<Record<string, number>> = {
+  '€': 0x80, '‚': 0x82, 'ƒ': 0x83, '„': 0x84, '…': 0x85, '†': 0x86, '‡': 0x87, 'ˆ': 0x88, '‰': 0x89, 'Š': 0x8a, '‹': 0x8b, 'Œ': 0x8c, 'Ž': 0x8e,
+  '‘': 0x91, '’': 0x92, '“': 0x93, '”': 0x94, '•': 0x95, '–': 0x96, '—': 0x97, '˜': 0x98, '™': 0x99, 'š': 0x9a, '›': 0x9b, 'œ': 0x9c, 'ž': 0x9e, 'Ÿ': 0x9f,
+  '\u00a0': 0x20, '\u2212': 0x2d, '\u202f': 0x20, '\u2009': 0x20,
+};
+
+/** WinAnsi text for a PDF string: Latin-1 as itself, WinAnsi's others at their codes, the rest as "?", and the delimiters escaped. */
 function pdfText(value: string): string {
   let out = '';
   for (const ch of value) {
     const code = ch.codePointAt(0)!;
+    const win = WIN_ANSI[ch];
+    if (win !== undefined) { out += win < 0x80 ? String.fromCharCode(win) : `\\${win.toString(8)}`; continue; }
     const c = code < 0x20 ? ' ' : code > 0xff || (code >= 0x80 && code < 0xa0) ? '?' : ch;
     out += c === '\\' || c === '(' || c === ')' ? `\\${c}` : c;
   }
@@ -258,7 +268,60 @@ function pdfFile(title: string, streams: readonly Buffer[], image?: PdfImage, pa
 export type ReportBlock =
   | { kind: 'heading'; text: string; level: 1 | 2 }
   | { kind: 'text'; text: string }
-  | { kind: 'table'; caption: string | undefined; header: string[]; rows: string[][]; note: string | undefined };
+  | { kind: 'table'; caption: string | undefined; header: string[]; rows: string[][]; note: string | undefined }
+  /** ENG-861: an answer drawn as its chart, before its table. */
+  | { kind: 'chart'; caption: string | undefined; drawing: Drawing };
+
+/** A colour for a PDF operator: "r g b". */
+const rgb = (hex: string) => [0, 2, 4].map((i) => (parseInt(hex.slice(i, i + 2), 16) / 255).toFixed(3)).join(' ');
+
+/**
+ * A chart's marks as PDF drawing operators, its top-left at (x, top) and its 640 units scaled to width: bars, lines,
+ * points and words in the chart's own colours, Helvetica for the words (placed by its average advance).
+ */
+export function chartOperators(p: Picture, x: number, top: number, width: number): string {
+  const s = width / p.width;
+  const X = (v: number) => (x + v * s).toFixed(2);
+  const Y = (v: number) => (top - v * s).toFixed(2);
+  const out: string[] = ['q'];
+  for (const m of p.marks) {
+    switch (m.m) {
+      case 'rect': out.push(`${rgb(TONES[m.tone])} rg ${X(m.x)} ${Y(m.y + m.h)} ${(m.w * s).toFixed(2)} ${(m.h * s).toFixed(2)} re f`); break;
+      case 'line': {
+        out.push(`${rgb(TONES[m.tone])} RG ${(m.tone === 'edge' ? 1.2 : 0.6) * Math.max(0.5, s)} w ${m.dashed === true ? '[3 2] 0 d' : '[] 0 d'} ${X(m.x1)} ${Y(m.y1)} m ${X(m.x2)} ${Y(m.y2)} l S`);
+        if (m.arrow === true) {
+          // A head at the line's end, along it.
+          const len = Math.hypot(m.x2 - m.x1, m.y2 - m.y1) || 1;
+          const [ux, uy] = [(m.x2 - m.x1) / len, (m.y2 - m.y1) / len];
+          const back = (k: number, side: number) => [m.x2 - ux * k - uy * side, m.y2 - uy * k + ux * side] as const;
+          const [a, b] = [back(7, 3.5), back(7, -3.5)];
+          out.push(`${rgb(TONES[m.tone])} rg ${X(m.x2)} ${Y(m.y2)} m ${X(a[0])} ${Y(a[1])} l ${X(b[0])} ${Y(b[1])} l h f`);
+        }
+        break;
+      }
+      case 'path': out.push(`${rgb(TONES[m.tone])} RG ${(2 * s).toFixed(2)} w 1 J 1 j [] 0 d ${m.points.map(([a, b], i) => `${X(a)} ${Y(b)} ${i === 0 ? 'm' : 'l'}`).join(' ')} S`); break;
+      case 'circle': {
+        const k = 0.5523 * m.r;
+        const [cx, cy] = [m.cx, m.cy];
+        out.push(`${rgb(TONES[m.tone])} rg ${X(cx + m.r)} ${Y(cy)} m ${X(cx + m.r)} ${Y(cy + k)} ${X(cx + k)} ${Y(cy + m.r)} ${X(cx)} ${Y(cy + m.r)} c `
+          + `${X(cx - k)} ${Y(cy + m.r)} ${X(cx - m.r)} ${Y(cy + k)} ${X(cx - m.r)} ${Y(cy)} c ${X(cx - m.r)} ${Y(cy - k)} ${X(cx - k)} ${Y(cy - m.r)} ${X(cx)} ${Y(cy - m.r)} c `
+          + `${X(cx + k)} ${Y(cy - m.r)} ${X(cx + m.r)} ${Y(cy - k)} ${X(cx + m.r)} ${Y(cy)} c f`);
+        break;
+      }
+      case 'triangle': out.push(`${rgb(TONES[m.tone])} rg ${X(m.cx)} ${Y(m.cy - m.size / 2)} m ${X(m.cx + m.size / 2)} ${Y(m.cy + m.size / 2)} l ${X(m.cx - m.size / 2)} ${Y(m.cy + m.size / 2)} l h f`); break;
+      case 'text': {
+        const size = m.size * s;
+        const words = m.text.replace(/…/g, '...');
+        const w = words.length * size * ADVANCE;
+        const left = m.anchor === 'start' ? m.x * s : m.anchor === 'end' ? m.x * s - w : m.x * s - w / 2;
+        out.push(`${rgb(TONES[m.tone])} rg BT /${m.bold === true ? 'F2' : 'F1'} ${size.toFixed(2)} Tf ${(x + left).toFixed(2)} ${Y(m.y)} Td (${pdfText(words)}) Tj ET`);
+        break;
+      }
+    }
+  }
+  out.push('Q', '0 0 0 rg 0 0 0 RG');
+  return `${out.join('\n')}\n`;
+}
 
 const PORTRAIT = { width: 595, height: 842, margin: 48 } as const;
 
@@ -287,7 +350,10 @@ function wrap(value: string, width: number, size: number): string[] {
 export function renderReportPdf(input: { name: string; markings: readonly string[]; computedAt: string; blocks: readonly ReportBlock[] }): Buffer {
   const usable = PORTRAIT.width - 2 * PORTRAIT.margin;
   const markings = input.markings.length === 0 ? 'Markings: none' : `Markings: ${input.markings.join('; ')}`;
-  type Op = { font: 'F1' | 'F2'; size: number; lead: number; text: string; x?: number } | { cells: string[]; widths: number[]; bold: boolean } | { gap: number };
+  type Op = { font: 'F1' | 'F2'; size: number; lead: number; text: string; x?: number } | { cells: string[]; widths: number[]; bold: boolean } | { gap: number }
+    | { picture: Picture; height: number }
+    /** Room the next ops need together on one page (a chart's caption with the chart). */
+    | { need: number };
   const ops: Op[] = [
     { font: 'F2', size: 16, lead: 22, text: input.name },
     { font: 'F1', size: 8, lead: 14, text: `Computed ${input.computedAt}` },
@@ -302,6 +368,18 @@ export function renderReportPdf(input: { name: string; markings: readonly string
     } else if (b.kind === 'text') {
       for (const line of wrap(b.text, usable, 9)) ops.push({ font: 'F1', size: 9, lead: 13, text: line });
       ops.push({ gap: 4 });
+    } else if (b.kind === 'chart') {
+      ops.push({ gap: 4 });
+      const picture = pictureOf(b.drawing);
+      // As wide as the page, unless that is taller than half of it.
+      const width = Math.min(usable, (usable * 360) / Math.max(360, picture.height * (usable / picture.width)));
+      const height = (picture.height * width) / picture.width + 6;
+      ops.push({ need: (b.caption === undefined ? 0 : 13) + 14 + height });
+      if (b.caption !== undefined) ops.push({ font: 'F2', size: 9, lead: 13, text: b.caption });
+      ops.push({ font: 'F1', size: 8, lead: 14, text: b.drawing.title });
+      ops.push({ picture, height });
+      if (b.drawing.note !== undefined) for (const line of wrap(b.drawing.note, usable, 8)) ops.push({ font: 'F1', size: 8, lead: 12, text: line });
+      ops.push({ gap: 8 });
     } else {
       ops.push({ gap: 4 });
       if (b.caption !== undefined) ops.push({ font: 'F2', size: 9, lead: 13, text: b.caption });
@@ -329,7 +407,7 @@ export function renderReportPdf(input: { name: string; markings: readonly string
   };
   startPage();
   ops.forEach((op, i) => {
-    const lead = 'gap' in op ? op.gap : 'cells' in op ? 12 : op.lead;
+    const lead = 'gap' in op ? op.gap : 'cells' in op ? 12 : 'picture' in op ? op.height : 'need' in op ? op.need : op.lead;
     if (y - lead < PORTRAIT.margin + 16) {
       pages.push(out);
       startPage();
@@ -342,6 +420,13 @@ export function renderReportPdf(input: { name: string; markings: readonly string
       }
     }
     if ('gap' in op) { y -= op.gap; return; }
+    if ('need' in op) return;
+    if ('picture' in op) {
+      const width = ((op.height - 6) * op.picture.width) / op.picture.height;
+      out += chartOperators(op.picture, PORTRAIT.margin, y, width);
+      y -= op.height;
+      return;
+    }
     if ('cells' in op) {
       let x = PORTRAIT.margin;
       op.cells.forEach((cell, c) => { out += `BT /${op.bold ? 'F2' : 'F1'} 8 Tf ${x.toFixed(2)} ${y} Td (${pdfText(fit(cell, op.widths[c]!))}) Tj ET\n`; x += op.widths[c]!; });

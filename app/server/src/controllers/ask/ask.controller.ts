@@ -9,7 +9,7 @@ import type {
   discardPendingAskTurn, retryPendingAskTurn, startAskTurn,
 } from '../../contracts/ask/thread.contract.ts';
 import type { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
-import type { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
+import type { drawAskPicture, editAskArtifact, keepAskArtifact, keepAskPicture, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
 import * as artifacts from '../../services/ask/artifacts.service.ts';
 import type { RouteHandlers } from '../../infra/http.infra.ts';
 import { getExport } from '../../contracts/files/file.contract.ts';
@@ -91,6 +91,13 @@ export function askController(deps: AskDeps) {
       // A retry answers with the file kept the first time.
       replay: async (ref, ctx) => ({ file: await deps.services.call(getExport, { params: { fileId: ref! } }, { request: ctx.request, correlationId: ctx.correlationId }) }),
     } satisfies RouteHandlers<typeof keepAskReplay>,
+    // ENG-861: pictures of an answer's chart.
+    drawAskPicture: { handle: (input, ctx) => artifacts.drawPicture(deps, ctx, input.params.artifactId, input.body.blockId) } satisfies RouteHandlers<typeof drawAskPicture>,
+    keepAskPicture: {
+      handle: (input, ctx) => artifacts.keepPicture(deps, ctx, input.params.artifactId, input.body),
+      resultRef: (out) => out.file.id,
+      replay: async (ref, ctx) => ({ file: await deps.services.call(getExport, { params: { fileId: ref! } }, { request: ctx.request, correlationId: ctx.correlationId }) }),
+    } satisfies RouteHandlers<typeof keepAskPicture>,
     // D396: checks of Ask.
     keepAskCheck: { handle: (input, ctx) => asking.keepCheck(deps, ctx, input.body) } satisfies RouteHandlers<typeof keepAskCheck>,
     listAskChecks: { handle: (_input, ctx) => asking.listChecks(deps, ctx) } satisfies RouteHandlers<typeof listAskChecks>,

@@ -10,7 +10,7 @@ import { keepAskTurnChange,
 import { askChecksJob, askTurnJob } from '../../services/ask/ask.service.ts';
 import { jobWorker, type JobWorker } from '../../services/jobs/jobs.service.ts';
 import { keepAskCheck, listAskChecks, removeAskCheck, runAskChecks } from '../../contracts/ask/check.contract.ts';
-import { editAskArtifact, keepAskArtifact, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
+import { drawAskPicture, editAskArtifact, keepAskArtifact, keepAskPicture, keepAskReplay, listAskArtifacts, makeAskArtifact, readAskArtifact, readAskReplayMarkings, showAskArtifactVersion } from '../../contracts/ask/artifact.contract.ts';
 import { createWebSearch, type WebSearch } from '../../infra/webSearch.infra.ts';
 import { filesDocuments, type DocumentSearch } from '../../services/ask/documents.service.ts';
 import { askController } from '../../controllers/ask/ask.controller.ts';
@@ -62,6 +62,7 @@ export function createAskService(options: {
           route(listAskArtifacts, c.listAskArtifacts), route(readAskArtifact, c.readAskArtifact), route(makeAskArtifact, c.makeAskArtifact),
           route(editAskArtifact, c.editAskArtifact), route(showAskArtifactVersion, c.showAskArtifactVersion), route(keepAskArtifact, c.keepAskArtifact),
           route(readAskReplayMarkings, c.readAskReplayMarkings), route(keepAskReplay, c.keepAskReplay),
+          route(drawAskPicture, c.drawAskPicture), route(keepAskPicture, c.keepAskPicture),
         ],
         workers: [worker],
       };
