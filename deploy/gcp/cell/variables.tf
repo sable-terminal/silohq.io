@@ -127,3 +127,9 @@ variable "log_retention_days" {
   type        = number
   default     = 90
 }
+
+variable "directory_key" {
+  description = "The global tier's directory MAC key (deploy/gcp/global output directory_key_uri): the cell's credential service hashes logins with it."
+  type        = string
+  default     = ""
+}

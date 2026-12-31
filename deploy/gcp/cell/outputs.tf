@@ -13,6 +13,7 @@ output "cell" {
     PUBSUB_PROJECT_ID      = var.durable_bus == "pubsub" ? var.project_id : null
     KMS_PROVIDER           = "gcp_kms"
     KMS_IMPORT_KEY_URI     = "${google_kms_crypto_key.import.id}/cryptoKeyVersions/1"
+    KMS_DIRECTORY_KEY_URI  = var.directory_key
     OBJECT_BUCKET_FILES    = google_storage_bucket.store["files"].name
     OBJECT_BUCKET_SILOES   = google_storage_bucket.store["siloes"].name
     OBJECT_BUCKET_TILES    = google_storage_bucket.store["tiles"].name

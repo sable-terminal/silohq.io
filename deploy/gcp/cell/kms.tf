@@ -123,3 +123,11 @@ locals {
   # Named for the cluster's application-layer secrets encryption.
   gke_secrets_key = google_kms_crypto_key.store["gke-secrets"]
 }
+
+# The directory's key lives in the global tier's project; the cell's credential service hashes logins with it.
+resource "google_kms_crypto_key_iam_member" "credential_directory" {
+  count         = var.directory_key == "" ? 0 : 1
+  crypto_key_id = var.directory_key
+  role          = "roles/cloudkms.signerVerifier"
+  member        = "serviceAccount:${google_service_account.workload["credential"].email}"
+}

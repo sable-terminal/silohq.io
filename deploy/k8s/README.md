@@ -26,7 +26,7 @@ The cell's kind (`commercial` or `dedicated`) is a value in `cell.env`, not an o
 
 1. **Generate** after any change to the services: `cd app/server && node ../../deploy/k8s/generate.ts`.
 2. **Values:** `cell.env`, one `NAME=value` a line, from `deploy/gcp/cell`'s outputs: `PH_CELL_ID`, `PH_CELL_KIND`,
-   `PH_PROJECT_ID`, `PH_GATEWAY_HOST`, `PH_KMS_IMPORT_KEY_URI`, `PH_CELL_NETWORKS`, `PH_AGENT_ADDRESS`. `gke-private`
+   `PH_PROJECT_ID`, `PH_GATEWAY_HOST`, `PH_KMS_IMPORT_KEY_URI`, `PH_KMS_DIRECTORY_KEY_URI`, `PH_CELL_NETWORKS`, `PH_AGENT_ADDRESS`. `gke-private`
    adds `PH_CUSTOMER_PROJECT`; `on-site` adds `PH_REGISTRY` and `PH_STORAGE_CLASS`.
 3. **Render:** `deploy/k8s/render.sh gke-public cell.env > cell.yaml`. It refuses while any value is missing.
 4. **Install, in this order:**
