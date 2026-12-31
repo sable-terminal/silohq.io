@@ -153,14 +153,14 @@ export const GUIDES: readonly Guide[] = [
   {
     id: 'what-if',
     title: 'Test a change before you make it',
-    summary: 'Run a scenario over your dependency graph to see what a failure or a change would reach.',
-    places: ['/scenarios/list/', '/scenarios/graph/', '/scenarios/branches/'],
+    summary: 'Run a simulation over your dependency graph to see what a failure or a change would reach.',
+    places: ['/simulations/list/', '/simulations/graph/', '/simulations/branches/'],
     keywords: ['simulation', 'impact', 'what if', 'monte carlo', 'dependencies'],
     steps: [
-      'Make sure the dependencies that matter are confirmed under Scenarios › Dependency graph: Silo only walks edges a person confirmed.',
-      'Press + New and choose Scenario. Say what fails or changes, and when.',
+      'Make sure the dependencies that matter are confirmed under Simulations › Dependency graph: Silo only walks edges a person confirmed.',
+      'Press + New and choose Simulation. Say what fails or changes, and when.',
       'Run it. The result lists what it reaches through hard edges, and what it would delay through soft ones.',
-      'To try Actions safely, stage them in a branch under Scenarios › Branches and compare the branch before promoting anything.',
+      'To try Actions safely, stage them in a branch under Simulations › Branches and compare the branch before promoting anything.',
     ],
   },
   {

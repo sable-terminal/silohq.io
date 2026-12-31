@@ -108,7 +108,7 @@ const STEPS: readonly { title: string; does: string; stages: readonly number[]; 
   { title: 'Actions', does: 'The changes people may make in your systems, each tried in a sandbox and undone before it is offered.', stages: [5], checks: ['action_types_decided'] },
   { title: 'Apps', does: 'Apps, object pages and dashboards for the people who do the work.', stages: [6], checks: ['app_published'] },
   { title: 'Checks and detectors', does: 'Crons that tell people when something needs them, and detectors that find what goes wrong.', stages: [7], checks: ['crons_and_detectors_decided'] },
-  { title: 'Scenarios', does: 'How your systems depend on each other, to test changes before making them. The only step you may skip.', stages: [8], checks: ['edges_decided'], optional: true },
+  { title: 'Simulations', does: 'How your systems depend on each other, to test changes before making them. The only step you may skip.', stages: [8], checks: ['edges_decided'], optional: true },
   { title: 'Hand-over', does: 'Everything it made, with who accepted it, handed to you. It can keep watching your systems afterwards.', stages: [9], checks: ['handover_accepted'] },
 ];
 
@@ -324,7 +324,7 @@ function Overview({ engagement, onPeople }: { engagement: Engagement; onPeople: 
   const notOwner = owner ? undefined : `Only ${ownerName}, its owner, signs off a step`;
   const signOff = async (stageNumber: number, skip: boolean) => {
     const r = await confirm.run({ params: { engagementId: engagement.id, stageNumber }, body: skip ? { skip: true } : {} });
-    if (r.ok) say(skip ? 'Scenarios skipped: it goes on to the hand-over' : 'Signed off: it goes on to the next step');
+    if (r.ok) say(skip ? 'Simulations skipped: it goes on to the hand-over' : 'Signed off: it goes on to the next step');
   };
   return (
     <div className={styles.stack} data-grow-host="">

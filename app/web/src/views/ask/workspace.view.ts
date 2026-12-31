@@ -13,7 +13,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 /** "Investigation · 4 findings": the kind, and the count that makes it that kind (a conversation, the kind alone). */
 export function workspaceWords(w: ThreadWorkspace): string {
   const detail = w.kind === 'action' ? count(w.proposals, 'change proposed', 'changes proposed')
-    : w.kind === 'simulation' ? count(w.scenarios, 'scenario', 'scenarios')
+    : w.kind === 'simulation' ? count(w.scenarios, 'simulation', 'simulations')
       : w.kind === 'work' ? count(w.work, 'piece of work', 'pieces of work')
         : w.kind === 'report' ? count(w.documents + w.kept, 'document', 'documents')
           : w.kind === 'investigation' ? count(w.findings, 'finding', 'findings')

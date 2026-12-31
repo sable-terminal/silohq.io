@@ -8,7 +8,8 @@
 // - Content-hashed assets (/_next/static) are cached for a year; pages and the client's data
 //   files revalidate, by ETag. Text is precompressed with Brotli for clients that take it.
 // - A path with no page is the export's 404 page; a page's path without its trailing slash
-//   is redirected to it. API paths never reach this: the API answers them first.
+//   is redirected to it, and a page that moved (MOVED) to where it is now. API paths never
+//   reach this: the API answers them first.
 // - A page carries no data: everything a page shows comes through the API, under the session.
 
 import { createHash } from 'node:crypto';
@@ -186,6 +187,12 @@ export async function loadWebClient(root: string, options: { connectOrigins?: re
   return { files, notFound: files.get('/404.html'), bytes };
 }
 
+/**
+ * Pages that moved, by the start of their path: an old address (bookmarked, or in a notification already sent) goes to the
+ * page at the new one, with its query. ENG-862: Scenarios became Simulations.
+ */
+export const MOVED: readonly (readonly [from: string, to: string])[] = [['/scenarios', '/simulations']];
+
 export type WebAnswer =
   | { kind: 'file'; file: WebFile; status: 200 | 404 }
   | { kind: 'redirect'; location: string };
@@ -210,6 +217,11 @@ export function answerFor(client: WebClient, pathname: string, search: string): 
     if (file !== undefined) return { kind: 'file', file, status: 200 };
     // From the normalised path, never the raw one: //host would leave the origin.
     if (client.files.has(key(`${decoded}/index.html`))) return { kind: 'redirect', location: `${key(decoded)}/${search}` };
+  }
+  for (const [from, to] of MOVED) {
+    if (decoded !== from && !decoded.startsWith(`${from}/`)) continue;
+    const now = key(`${to}${decoded.slice(from.length)}`);
+    if (client.files.has(key(`${now}/index.html`))) return { kind: 'redirect', location: `${now}/${search}` };
   }
   return client.notFound === undefined ? undefined : { kind: 'file', file: client.notFound, status: 404 };
 }

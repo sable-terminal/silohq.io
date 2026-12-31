@@ -72,15 +72,15 @@ describe('the object view in a browser (spec 34)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('its sections read separately: Actions, the timeline from Capture, findings, scenarios; one that cannot be read says why', async () => {
+  test('its sections read separately: Actions, the timeline from Capture, findings, simulations; one that cannot be read says why', async () => {
     const view = page.getByRole('main');
-    for (const name of ['Actions', 'Timeline', 'Findings', 'Scenarios']) await view.getByRole('heading', { level: 2, name }).waitFor();
+    for (const name of ['Actions', 'Timeline', 'Findings', 'Simulations']) await view.getByRole('heading', { level: 2, name }).waitFor();
     // D426: its one history across systems, saying which parts were read.
     const timeline = page.getByRole('region', { name: 'Timeline' });
     await timeline.getByText(/Dates read just now from \d+ systems?/).waitFor();
     await timeline.getByText(/Changes between reads are kept only for kinds of thing captured in a Silo|Changes observed/).waitFor();
     // simulation does not run in this cell: its section says why in place, and the others still stand.
-    await page.getByRole('region', { name: 'Scenarios' }).getByRole('alert').waitFor();
+    await page.getByRole('region', { name: 'Simulations' }).getByRole('alert').waitFor();
     await page.getByRole('region', { name: 'Actions' }).getByText(/No Actions you may take on this object|Propose|Not available/).first().waitFor();
     assert.deepEqual(problems, []);
   });

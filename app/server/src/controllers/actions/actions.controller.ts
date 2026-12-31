@@ -58,7 +58,7 @@ export function actionsController(deps: WriteBackDeps, parts: {
       handle: ({ body }, ctx) => {
         // Only simulation promotes a staged Action, and simulation only promotes (39.8).
         if ((body.promotion !== undefined) !== (ctx.caller === 'simulation')) {
-          throw new AppError('forbidden', 'a promotion comes from a scenario branch, through simulation', { code: 'mutation.promotion_caller' });
+          throw new AppError('forbidden', 'a promotion comes from a simulation branch', { code: 'mutation.promotion_caller' });
         }
         return proposals.propose(ctx, body);
       },

@@ -52,8 +52,8 @@ export function ScenarioBranches() {
   if (open === null) return <Directory />;
   const id = idFrom(open);
   return id === undefined ? (
-    <Page title="Branches" crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}>
-      <EmptyState icon="branch" title="This address does not name a branch" action={<LinkButton href="/scenarios/branches/">All branches</LinkButton>}>Check the link you followed.</EmptyState>
+    <Page title="Branches" crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}>
+      <EmptyState icon="branch" title="This address does not name a branch" action={<LinkButton href="/simulations/branches/">All branches</LinkButton>}>Check the link you followed.</EmptyState>
     </Page>
   ) : <BranchPage key={id} branchId={id} />;
 }
@@ -61,13 +61,13 @@ export function ScenarioBranches() {
 function Directory() {
   const mine = useQuery('listSimulationScenarios', { query: { filter: 'mine' } });
   const shared = useQuery('listSimulationScenarios', { query: { filter: 'shared' } });
-  usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Scenario branches' });
+  usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Simulation branches' });
   const scenarios = [...(mine.data?.scenarios ?? []), ...(shared.data?.scenarios ?? []).filter((s) => !(mine.data?.scenarios ?? []).some((m) => m.id === s.id))];
   return (
-    <Page title="Branches" description="Stage changes in a branch and see their effects before anything runs. A branch is opened from its scenario, or from an object, a finding or the canvas."
-      crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}>
-      <QueryView query={mine} what="Scenarios" isEmpty={() => scenarios.length === 0}
-        empty={<Tutorial of="scenarios.branches" icon="branch" title="No scenarios yet" action={<LinkButton href="/scenarios/list/?new=1" variant="primary">New scenario</LinkButton>}>A branch belongs to a scenario: make one first.</Tutorial>}>
+    <Page title="Branches" description="Stage changes in a branch and see their effects before anything runs. A branch is opened from its simulation, or from an object, a finding or the canvas."
+      crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}>
+      <QueryView query={mine} what="Simulations" isEmpty={() => scenarios.length === 0}
+        empty={<Tutorial of="scenarios.branches" icon="branch" title="No simulations yet" action={<LinkButton href="/simulations/list/?new=1" variant="primary">New simulation</LinkButton>}>A branch belongs to a simulation: make one first.</Tutorial>}>
         {() => <div className={styles.stack} data-grow-host="">{scenarios.map((s) => <BranchesOf key={s.id} scenario={s} />)}</div>}
       </QueryView>
     </Page>
@@ -80,7 +80,7 @@ function BranchesOf({ scenario }: { scenario: Scenario }) {
   if (list.data === undefined) return list.status === 'error' ? <ErrorMessage error={list.error} onRetry={list.refetch} /> : null;
   if (list.data.branches.length === 0) return null;
   return (
-    <Section title={scenario.name} actions={<LinkButton size="sm" variant="link" href={scenarioHref(scenario.id)}>Open the scenario</LinkButton>}>
+    <Section title={scenario.name} actions={<LinkButton size="sm" variant="link" href={scenarioHref(scenario.id)}>Open the simulation</LinkButton>}>
       <DataTable label={`Branches of ${scenario.name}`} rows={list.data.branches} rowKey={(b) => b.id} rowHref={(b) => branchHref(b.id)} columns={[
         { id: 'name', header: 'Branch', primary: true, cell: (b) => b.name },
         { id: 'label', header: 'Label', cell: (b) => <Badge tone="accent">{b.label}</Badge> },
@@ -112,12 +112,12 @@ function BranchPage({ branchId }: { branchId: string }) {
 
   const b = open.data?.branch ?? branch.data;
   if (b === undefined) {
-    return <Page title="Branch" crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }, { label: 'Branches', href: '/scenarios/branches/' }]}><QueryView query={branch} what="The branch">{() => null}</QueryView></Page>;
+    return <Page title="Branch" crumbs={[{ label: 'Simulations', href: '/simulations/list/' }, { label: 'Branches', href: '/simulations/branches/' }]}><QueryView query={branch} what="The branch">{() => null}</QueryView></Page>;
   }
   const isOpen = b.status === 'open';
   const checks = open.data?.checks ?? [];
   return (
-    <Page title={b.name} documentTitle={b.name} width="full" crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }, { label: 'Branches', href: '/scenarios/branches/' }]}
+    <Page title={b.name} documentTitle={b.name} width="full" crumbs={[{ label: 'Simulations', href: '/simulations/list/' }, { label: 'Branches', href: '/simulations/branches/' }]}
       meta={<span className={styles.row}><Badge tone="accent">{b.label}</Badge><Badge tone={BRANCH_STATUS[b.status].tone}>{BRANCH_STATUS[b.status].label}</Badge>
         {scenario.data !== undefined ? <Link href={scenarioHref(scenario.data.id) as never}>{scenario.data.name}</Link> : null}</span>}
       actions={
@@ -299,7 +299,7 @@ function CompareDialog({ branchId, siblings, onClose }: { branchId: string; sibl
     <Dialog open onClose={onClose} drawer title="Compare the branch">
       <div className={styles.stack} data-grow-host="">
         <SelectField label="Against" value={against} onChange={(e) => setAgainst(e.target.value)}
-          options={[{ value: '', label: 'Its scenario, with nothing staged' }, ...siblings.map((s) => ({ value: s.id, label: `The branch ${s.name}` }))]} />
+          options={[{ value: '', label: 'Its simulation, with nothing staged' }, ...siblings.map((s) => ({ value: s.id, label: `The branch ${s.name}` }))]} />
         <QueryView query={compare} what="The comparison">
           {(c) => (
             <div className={styles.stack} data-grow-host="">

@@ -23,7 +23,7 @@ let origin: string;
 let page: Page;
 const problems: string[] = [];
 
-describe('Scenarios in a browser (spec 39)', { skip }, () => {
+describe('Simulations in a browser (spec 39)', { skip }, () => {
   before(async () => {
     await buildExport();
     const gateway = await gatewayAt();
@@ -37,10 +37,10 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     ]);
     browser = await launch();
     page = await open(browser, problems);
-    await page.goto(`${origin}/scenarios/?tab=graph`);
+    await page.goto(`${origin}/simulations/?tab=graph`);
     await page.waitForURL(/\/sign-in\//);
     await signIn(page, 'root@acme.example');
-    await page.waitForURL(`${origin}/scenarios/graph/`);
+    await page.waitForURL(`${origin}/simulations/graph/`);
   });
 
   beforeEach(() => {
@@ -70,15 +70,15 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('a failure scenario on named suppliers, run: orders reached through the confirmed edge; the walk stops at edges nobody confirmed', async () => {
-    await page.goto(`${origin}/scenarios/?tab=new`);
-    const dialog = page.getByRole('dialog', { name: 'New scenario' });
+  test('a failure simulation on named suppliers, run: orders reached through the confirmed edge; the walk stops at edges nobody confirmed', async () => {
+    await page.goto(`${origin}/simulations/?tab=new`);
+    const dialog = page.getByRole('dialog', { name: 'New simulation' });
     await dialog.getByLabel('Name', { exact: true }).fill('Suppliers fail');
     await dialog.getByLabel('What fails').selectOption({ label: 'Suppliers' });
     const which = dialog.getByRole('group', { name: /^Which/ });
     await which.getByRole('checkbox').first().waitFor();
     for (const box of await which.getByRole('checkbox').all()) await box.check();
-    await dialog.getByRole('button', { name: 'Save the scenario' }).click();
+    await dialog.getByRole('button', { name: 'Save the simulation' }).click();
     await page.waitForURL(/\/scenarios\/list\/\?scenario=/);
     await page.getByRole('button', { name: 'Run it', exact: true }).click();
     const scenario = page.getByRole('article', { name: 'Suppliers fail' });
@@ -140,7 +140,7 @@ describe('Scenarios in a browser (spec 39)', { skip }, () => {
     await reached.getByRole('cell').nth(1).filter({ hasText: /^(\d+|Being simulated…)$/ }).waitFor();
     await reached.getByRole('cell').nth(1).filter({ hasText: /^\d+$/ }).waitFor({ timeout: 60_000 });
     const [baseline, switched, held] = await cells();
-    assert.match(baseline!, /^\d+$/, 'the scenario\'s own latest run, counted');
+    assert.match(baseline!, /^\d+$/, 'the simulation\'s own latest run, counted');
     // Its branch page opened Switch suppliers; nothing is staged, so it reaches what the scenario does.
     assert.equal(switched, baseline);
     assert.equal(held, 'Not simulated');

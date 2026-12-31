@@ -23,7 +23,7 @@ export const KINDS: readonly { kind: Kind; label: string; hint: string; icon: Ic
   { kind: 'askPanel', label: 'Ask panel', hint: 'Ask, about what the app holds', icon: 'ask', size: [4, 8] },
   { kind: 'map', label: 'Map', hint: 'A set where its objects are', icon: 'map', size: [6, 8] },
   { kind: 'canvasEmbed', label: 'Clone Canvas', hint: 'A set as live clones', icon: 'clones', size: [12, 8] },
-  { kind: 'scenarioControl', label: 'Scenario control', hint: 'Choose a scenario branch', icon: 'scenarios', size: [4, 2] },
+  { kind: 'scenarioControl', label: 'Simulation control', hint: 'Choose a simulation branch', icon: 'scenarios', size: [4, 2] },
   { kind: 'custom', label: 'Custom piece', hint: 'Drawn by code you or Silo write, for what nothing else shows', icon: 'code', size: [6, 6] },
 ];
 

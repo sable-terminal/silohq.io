@@ -352,8 +352,8 @@ function Findings({ view }: { view: View }) {
 function Scenarios({ view }: { view: View }) {
   const scenarios = useQuery('listObjectSimulationScenarios', { body: { objectTypeId: view.objectTypeId, objectId: view.id } });
   if (scenarios.status === 'error') return <ErrorMessage error={scenarios.error} onRetry={scenarios.refetch} />;
-  if (scenarios.data === undefined) return <Loading label="Reading its scenarios" block={false} />;
-  if (scenarios.data.scenarios.length === 0) return <p className={styles.muted}>No scenario you hold stages an Action on this object or reaches it.</p>;
+  if (scenarios.data === undefined) return <Loading label="Reading its simulations" block={false} />;
+  if (scenarios.data.scenarios.length === 0) return <p className={styles.muted}>No simulation you hold stages an Action on this object or reaches it.</p>;
   return (
     <ul className={styles.list}>
       {scenarios.data.scenarios.map((s) => (
@@ -363,7 +363,7 @@ function Scenarios({ view }: { view: View }) {
             {s.staged.length > 0 ? `${plural(s.staged.length, 'staged Action')} on it` : ''}
             {s.staged.length > 0 && s.reached.length > 0 ? '; ' : ''}
             {s.reached.length > 0 ? `reached in ${plural(s.reached.length, 'run')} (${[...new Set(s.reached.map((r) => r.effect))].join(', ')})` : ''}
-          </span> <Badge tone="warn">Scenario: not current</Badge>
+          </span> <Badge tone="warn">Simulation: not current</Badge>
         </li>
       ))}
     </ul>
@@ -407,7 +407,7 @@ function SectionNav({ ids }: { ids: readonly (readonly [string, string])[] }) {
   );
 }
 
-const SECTIONS = [['properties', 'Properties'], ['series', 'Series'], ['links', 'Links'], ['actions', 'Actions'], ['timeline', 'Timeline'], ['findings', 'Findings'], ['scenarios', 'Scenarios'], ['media', 'Media']] as const;
+const SECTIONS = [['properties', 'Properties'], ['series', 'Series'], ['links', 'Links'], ['actions', 'Actions'], ['timeline', 'Timeline'], ['findings', 'Findings'], ['scenarios', 'Simulations'], ['media', 'Media']] as const;
 
 /**
  * What names an object: its title, or where the systems disagree on it, what each holds side by side ("Echo / Echo
@@ -505,7 +505,7 @@ function ObjectBody({ view }: { view: View }) {
         <Findings view={view} />
       </section>
       <section id="scenarios" className={styles.block} aria-labelledby="scenarios-title">
-        <h2 id="scenarios-title" className={styles.blockTitle}>Scenarios</h2>
+        <h2 id="scenarios-title" className={styles.blockTitle}>Simulations</h2>
         <Scenarios view={view} />
       </section>
       <div id="media">

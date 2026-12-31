@@ -25,7 +25,7 @@ export const appEditorHref = (appId: string): string => hrefWith('/studio/apps/'
 /** A saved view: an object set opens in Explorer, where it was made; any other in Ask. */
 export const viewHref = (viewId: string, kind?: string): string => (kind === 'object_set' ? hrefWith('/explorer/types/', { view: viewId }) : hrefWith('/ask/views/', { view: viewId }));
 export const threadHref = (threadId: string): string => hrefWith('/ask/threads/', { thread: threadId });
-export const scenarioHref = (scenarioId: string): string => hrefWith('/scenarios/list/', { scenario: scenarioId });
+export const scenarioHref = (scenarioId: string): string => hrefWith('/simulations/list/', { scenario: scenarioId });
 export const findingHref = (findingId: string): string => hrefWith('/explorer/findings/', { finding: findingId });
 export const approvalHref = (chainId: string): string => hrefWith('/governance/approvals/', { chain: chainId });
 export const cronHref = (cronId: string): string => hrefWith('/governance/crons/', { cron: cronId });

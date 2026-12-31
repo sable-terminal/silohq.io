@@ -289,7 +289,7 @@ describe('a finding\'s fix, followed from the finding (ENG-561)', { skip }, () =
     await dialog.getByRole('button', { name: 'Start', exact: true }).click();
     await page.getByRole('heading', { level: 1, name: 'Late orders' }).waitFor();
     const titles = await page.getByRole('heading', { level: 3, name: /^\d\. / }).allInnerTexts();
-    assert.deepEqual(titles.map((t) => t.replace(/\s*\(optional\)/, '')), ['1. Systems ready', '2. Actions', '3. Apps', '4. Checks and detectors', '5. Scenarios', '6. Hand-over']);
+    assert.deepEqual(titles.map((t) => t.replace(/\s*\(optional\)/, '')), ['1. Systems ready', '2. Actions', '3. Apps', '4. Checks and detectors', '5. Simulations', '6. Hand-over']);
     await page.getByText('Step 1 of 6, Systems ready').first().waitFor();
 
     // The orchestrator's next look: a system is connected, so that check passes on its own.

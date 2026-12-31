@@ -156,7 +156,7 @@ export const VIEWS: Readonly<Record<string, ComponentType>> = {
   '/siloes/charges/': Charges,
   '/work/runs/': Runs,
   '/work/skills/': Skills,
-  '/scenarios/list/': Scenarios,
+  '/simulations/list/': Scenarios,
   '/scenarios/branches/': ScenarioBranches,
   '/scenarios/graph/': Graph,
   '/scenarios/lead-times/': LeadTimes,

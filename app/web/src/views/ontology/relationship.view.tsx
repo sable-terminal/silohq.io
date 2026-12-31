@@ -17,7 +17,7 @@ import { asOfWords, checkedOf, EVIDENCE_WITHHELD_WORDS, hierarchyWords, keyedEls
 import styles from './ontology.view.module.css';
 
 const USED_BY_WORDS: Record<string, string> = {
-  app: 'app', saved_view: 'saved view', object_set: 'set', automation: 'Cron', action_type: 'Action type', scenario: 'scenario',
+  app: 'app', saved_view: 'saved view', object_set: 'set', automation: 'Cron', action_type: 'Action type', scenario: 'simulation',
   function: 'function', silo_object_type: 'Silo type', detector_threshold: 'detector', lens: 'lens', interface_implementation: 'interface',
 };
 

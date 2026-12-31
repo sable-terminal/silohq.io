@@ -76,7 +76,7 @@ const KINDS: Record<string, { what: string; place?: (j: Job) => string | undefin
   skill_draft: { what: 'A skill Silo is writing or changing', place: (j) => (typeof j.subject['skillId'] === 'string' ? hrefWith('/work/skills/', { skill: j.subject['skillId'] }) : undefined) },
   work_run: { what: 'Work Silo is doing', place: (j) => (typeof j.subject['runId'] === 'string' ? hrefWith('/work/runs/', { run: j.subject['runId'] }) : undefined) },
   // Analysis (4 Dec 2026).
-  simulation_run: { what: 'A scenario run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },
+  simulation_run: { what: 'A simulation run', place: (j) => (typeof j.subject['scenarioId'] === 'string' ? scenarioHref(j.subject['scenarioId']) : undefined) },
   recognition_scan: { what: 'Silo\u2019s scan for what is going wrong', place: () => '/explorer/findings/' },
   recognition_associations: { what: 'Working out which findings occur together', place: () => hrefWith('/explorer/findings/', { tab: 'associations' }) },
 };

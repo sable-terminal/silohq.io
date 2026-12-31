@@ -40,7 +40,7 @@ import { effectivePolicy, granteeOf, permitted, type EffectivePolicy } from '../
 import type { ShareGrantee, ViewShareView } from '../../contracts/workspace/sharing.contract.ts';
 import type { ViewAccess } from '../../contracts/workspace/view.contract.ts';
 import type { ViewShare } from '../../models/workspace/viewShare.model.ts';
-const scenarioNotFound = (): AppError => new AppError('not_found', 'no such scenario', { code: 'simulation.scenario_not_found' });
+const scenarioNotFound = (): AppError => new AppError('not_found', 'no such simulation', { code: 'simulation.scenario_not_found' });
 
 export function scenarioView(s: Scenario, access: ScenarioView['access'] = 'owner'): ScenarioView {
   return {
@@ -178,10 +178,10 @@ export async function shareScenario(deps: SimulationDeps, ctx: Context, scenario
   return inTransaction(deps.databases.pool('control'), who.request, async (db) => {
     const scenario = await scenarioRepo.findById(db, scenarioId);
     if (!scenario || scenario.ownerMembershipId !== who.membershipId || scenario.archivedAt !== null) throw scenarioNotFound();
-    if (scenario.kind === 'branch') throw new AppError('validation', 'a branch scenario is not shared', { code: 'simulation.share_branch' });
+    if (scenario.kind === 'branch') throw new AppError('validation', 'a branch simulation is not shared', { code: 'simulation.share_branch' });
     const grantee = input.grantee;
     if (grantee.kind === 'membership') {
-      if (grantee.membershipId === who.membershipId) throw new AppError('validation', 'a scenario is not shared with its owner', { code: 'simulation.share_self' });
+      if (grantee.membershipId === who.membershipId) throw new AppError('validation', 'a simulation is not shared with its owner', { code: 'simulation.share_self' });
       const target = await membershipRepo.findById(db, grantee.membershipId);
       if (!target || target.status !== 'active') {
         throw new AppError('validation', 'share with an active member of this organisation', { code: 'simulation.share_grantee_unknown' });
@@ -343,7 +343,7 @@ export async function runScenario(deps: SimulationDeps, ctx: Context, scenarioId
   // A shared scenario runs under the opener's permissions (39.7): their decision, their visibility, their charge.
   const { scenario } = await heldScenario(deps, who, scenarioId, 'run');
   if (scenario.kind === 'branch') {
-    throw new AppError('validation', 'a branch scenario runs by opening its branches', { code: 'simulation.branch_scenario' });
+    throw new AppError('validation', 'a branch simulation runs by opening its branches', { code: 'simulation.branch_scenario' });
   }
   const bounds = scenario.bounds as { hops: number; fanOut: number; iterations?: number };
   const probabilistic = scenario.mode === 'probabilistic';

@@ -27,7 +27,7 @@ import { EmptyNote } from '../../components/states.component.tsx';
 type Page = AppDefinition['pages'][number];
 
 const VARIABLE_KINDS: { value: Variable['kind']; label: string }[] = [
-  { value: 'objectSet', label: 'Object set' }, { value: 'selection', label: 'Selection' }, { value: 'parameter', label: 'Parameter' }, { value: 'scenario', label: 'Scenario' },
+  { value: 'objectSet', label: 'Object set' }, { value: 'selection', label: 'Selection' }, { value: 'parameter', label: 'Parameter' }, { value: 'scenario', label: 'Simulation' },
 ];
 const PARAMETER_TYPES = ['text', 'number', 'date', 'period', 'boolean', 'enumeration'] as const;
 const AGGREGATES = [{ value: 'count', label: 'Count' }, { value: 'sum', label: 'Total' }, { value: 'avg', label: 'Average' }, { value: 'min', label: 'Lowest' }, { value: 'max', label: 'Highest' }];
@@ -440,7 +440,7 @@ function WidgetEditor({ def, widget, onChange, onDone, onRemove }: {
   const source = (field: 'source' | 'target' | 'variable', kinds: Variable['kind'][], label: string) => (
     <SelectField label={label} value={(w[field] as string | undefined) ?? ''} placeholder="Choose a variable" onChange={(e) => patch({ [field]: e.target.value })}
       options={kinds.flatMap((k) => variablesOf(k)).map((n) => ({ value: n, label: n }))}
-      hint={kinds.flatMap((k) => variablesOf(k)).length === 0 ? `Add ${kinds.includes('selection') ? 'a selection' : kinds.includes('scenario') ? 'a scenario' : 'an object set'} variable first.` : undefined} />
+      hint={kinds.flatMap((k) => variablesOf(k)).length === 0 ? `Add ${kinds.includes('selection') ? 'a selection' : kinds.includes('scenario') ? 'a simulation' : 'an object set'} variable first.` : undefined} />
   );
   const emits = (label: string) => (
     <SelectField label={label} value={(w['emits'] as { selectionChanged?: string } | undefined)?.selectionChanged ?? ''} placeholder="Nothing"

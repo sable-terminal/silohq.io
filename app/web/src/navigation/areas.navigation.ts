@@ -128,18 +128,18 @@ export const AREAS: readonly Area[] = [
     ],
   },
   {
-    id: 'scenarios', label: 'Scenarios', icon: 'scenarios', href: '/scenarios/list/', tip: 'Tests what would happen before you change anything',
+    id: 'scenarios', label: 'Simulations', icon: 'scenarios', href: '/simulations/list/', tip: 'Tests what would happen before you change anything',
     sections: [
       {
-        id: 'list', label: 'Scenarios', href: '/scenarios/list/', icon: 'scenarios',
-        purpose: 'What-if and failure scenarios over your dependency graph.',
-        does: ['Run deterministic or Monte Carlo scenarios', 'Compare runs', 'Share and copy scenarios'],
+        id: 'list', label: 'Simulations', href: '/simulations/list/', icon: 'scenarios',
+        purpose: 'What-if and failure simulations over your dependency graph.',
+        does: ['Run deterministic or Monte Carlo simulations', 'Compare runs', 'Share and copy simulations'],
         keywords: ['simulation', 'what if', 'monte carlo', 'failure'],
         routes: ['listSimulationScenarios', 'readSimulationScenario', 'saveSimulationScenario', 'runSimulationScenario', 'readSimulationRun', 'nameOntologyObjects', 'readLatestSimulationRun', 'listSimulationRuns',
           'compareSimulationRuns', 'copySimulationScenario', 'shareSimulationScenario', 'listSimulationScenarioShares', 'revokeSimulationScenarioShare', 'listObjectSimulationScenarios'],
       },
       {
-        id: 'branches', label: 'Branches', href: '/scenarios/branches/', icon: 'branch',
+        id: 'branches', label: 'Branches', href: '/simulations/branches/', icon: 'branch',
         purpose: 'Stage changes in a branch and see their effects before anything runs.',
         does: ['Stage and restage Actions in a branch', 'Compare a branch', 'Resolve conflicts and promote'],
         keywords: ['staging', 'sandbox'],
@@ -147,14 +147,14 @@ export const AREAS: readonly Area[] = [
           'restageSimulationAction', 'compareSimulationBranch', 'compareSimulationResponses', 'resolveSimulationConflicts', 'promoteSimulationBranch'],
       },
       {
-        id: 'graph', label: 'Dependency graph', href: '/scenarios/graph/', icon: 'ontology',
+        id: 'graph', label: 'Dependency graph', href: '/simulations/graph/', icon: 'ontology',
         purpose: 'What depends on what, observed and stated.',
         does: ['Derive edges from history', 'Propose, revise, confirm and retire edges'],
         keywords: ['dependencies', 'edges', 'impact'],
         routes: ['listSimulationEdges', 'deriveSimulationEdges', 'proposeSimulationEdge', 'reviseSimulationEdge', 'confirmSimulationEdge', 'retireSimulationEdge'],
       },
       {
-        id: 'leadtimes', label: 'Lead times', href: '/scenarios/lead-times/', icon: 'clock',
+        id: 'leadtimes', label: 'Lead times', href: '/simulations/lead-times/', icon: 'clock',
         purpose: 'How long things take, observed from history.',
         does: ['Observe lead times'],
         keywords: ['durations', 'delays'],
@@ -168,7 +168,7 @@ export const AREAS: readonly Area[] = [
       {
         id: 'canvas', label: 'Canvas', href: '/clones/canvas/', icon: 'clones',
         purpose: 'Your estate as a live picture: every object in its current state, as it changes.',
-        does: ['Live state as changes arrive', 'Graph, hierarchy, schematic, map, site plan and 3D layouts', 'Scrub back through time and compare two moments', 'Overlay a scenario', 'Export as PDF or PNG'],
+        does: ['Live state as changes arrive', 'Graph, hierarchy, schematic, map, site plan and 3D layouts', 'Scrub back through time and compare two moments', 'Overlay a simulation', 'Export as PDF or PNG'],
         keywords: ['digital twin', 'live', 'map', '3d', 'graph', 'export'],
         routes: ['evaluateCloneStates', 'getCloneStatesAt', 'listCloneLayouts', 'setCloneLayout', 'getPrecomputedLayout', 'precomputeLayout', 'recordCanvasInteraction',
           'recordRenderSelection', 'readViewPreference', 'setViewPreference', 'exportCanvasView', 'getRenderJob', 'completeCanvasImageExport', 'mapTilesSource', 'readMapTile'],

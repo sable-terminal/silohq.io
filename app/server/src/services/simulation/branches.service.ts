@@ -198,7 +198,7 @@ export async function listBranches(deps: SimulationDeps, ctx: Context, scenarioI
   return inTransaction(control(deps), who.request, async (db) => {
     const scenario = await scenarioRepo.findById(db, scenarioId);
     if (!scenario || scenario.ownerMembershipId !== who.membershipId || scenario.archivedAt !== null) {
-      throw new AppError('not_found', 'no such scenario', { code: 'simulation.scenario_not_found' });
+      throw new AppError('not_found', 'no such simulation', { code: 'simulation.scenario_not_found' });
     }
     const branches = (await scenarioBranchRepo.listForScenario(db, scenarioId)).filter((b) => b.createdBy === who.membershipId);
     return Promise.all(branches.map((b) => branchViewOf(db, b)));
@@ -220,7 +220,7 @@ export async function createBranch(deps: SimulationDeps, ctx: Context, input: {
     if (input.from.kind === 'scenario') {
       const found = await scenarioRepo.findById(db, input.from.scenarioId);
       if (!found || found.ownerMembershipId !== who.membershipId || found.archivedAt !== null) {
-        throw new AppError('not_found', 'no such scenario', { code: 'simulation.scenario_not_found' });
+        throw new AppError('not_found', 'no such simulation', { code: 'simulation.scenario_not_found' });
       }
       scenario = found;
     } else {
@@ -235,7 +235,7 @@ export async function createBranch(deps: SimulationDeps, ctx: Context, input: {
       });
     }
     if (await scenarioBranchRepo.findByScenarioIdAndName(db, { organisationId: who.organisationId, scenarioId: scenario.id, name: input.name })) {
-      throw new AppError('conflict', 'the scenario already has a branch of that name', { code: 'simulation.branch_name_taken' });
+      throw new AppError('conflict', 'the simulation already has a branch of that name', { code: 'simulation.branch_name_taken' });
     }
     const branch = await scenarioBranchRepo.insert(db, {
       id: uuidv7(), organisationId: who.organisationId, scenarioId: scenario.id, name: input.name, createdBy: who.membershipId,
@@ -639,7 +639,7 @@ export async function compareBranch(deps: SimulationDeps, ctx: Context, branchId
   const { branch, scenario } = await ownBranch(deps, who, branchId);
   const other = againstBranchId === undefined ? undefined : await ownBranch(deps, who, againstBranchId);
   if (other !== undefined && other.branch.scenarioId !== branch.scenarioId) {
-    throw new AppError('validation', 'two branches compare only within one scenario', { code: 'simulation.branch_other_scenario' });
+    throw new AppError('validation', 'two branches compare only within one simulation', { code: 'simulation.branch_other_scenario' });
   }
   const runs = await inTransaction(control(deps), who.request, async (db) => ({
     here: await simulationRunRepo.latestForBranch(db, branch.id),
@@ -647,7 +647,7 @@ export async function compareBranch(deps: SimulationDeps, ctx: Context, branchId
   }), { readOnly: true });
   if (runs.here === undefined) throw new AppError('conflict', 'open the branch first: comparison reads its latest run', { code: 'simulation.branch_not_opened' });
   if (runs.there === undefined && (other !== undefined || scenario.kind === 'failure')) {
-    throw new AppError('conflict', other !== undefined ? 'open the other branch first' : 'run the scenario first: comparison reads its latest run',
+    throw new AppError('conflict', other !== undefined ? 'open the other branch first' : 'run the simulation first: comparison reads its latest run',
       { code: 'simulation.branch_not_opened' });
   }
   const here = await readRun(deps, ctx, runs.here.id);
@@ -749,7 +749,7 @@ export async function compareResponses(deps: SimulationDeps, ctx: Context, scena
   const read = await inTransaction(control(deps), who.request, async (db) => {
     const scenario = await scenarioRepo.findById(db, scenarioId);
     if (!scenario || scenario.ownerMembershipId !== who.membershipId || scenario.archivedAt !== null) {
-      throw new AppError('not_found', 'no such scenario', { code: 'simulation.scenario_not_found' });
+      throw new AppError('not_found', 'no such simulation', { code: 'simulation.scenario_not_found' });
     }
     const branches = (await scenarioBranchRepo.listForScenario(db, scenarioId)).filter((b) => b.createdBy === who.membershipId && b.status !== 'closed');
     const latest = new Map<string, string | undefined>();
@@ -901,7 +901,7 @@ export async function promoteBranch(deps: SimulationDeps, ctx: Context, branchId
   if (canvasViewId !== undefined) {
     const view = await inTransaction(control(deps), who.request, (db) => canvasViewRepo.findById(db, canvasViewId), { readOnly: true });
     if (view === undefined || view.deletedAt !== null || view.scenarioId !== scenario.id) {
-      throw new AppError('validation', 'that canvas view does not overlay this branch\'s scenario', { code: 'scenario.canvas_view_mismatch' });
+      throw new AppError('validation', 'that canvas view does not overlay this branch\'s simulation', { code: 'scenario.canvas_view_mismatch' });
     }
   }
   const all = await inTransaction(control(deps), who.request, (db) => stagedActionRepo.listForBranch(db, branch.id), { readOnly: true });

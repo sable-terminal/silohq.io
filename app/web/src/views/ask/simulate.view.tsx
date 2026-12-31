@@ -53,8 +53,8 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
   const s = read.data;
   if (s === undefined) {
     return read.status === 'error'
-      ? <p className={styles.muted}>You can no longer open this scenario.</p>
-      : <Loading label="Reading the scenario" block={false} />;
+      ? <p className={styles.muted}>You can no longer open this simulation.</p>
+      : <Loading label="Reading the simulation" block={false} />;
   }
   const r = latest.data?.run ?? null;
   const canRun = s.kind === 'failure' && s.access !== 'view';
@@ -92,7 +92,7 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
       ) : r.status === 'running' ? (
         <p className={styles.muted} role="status">Running: it carries on if you leave.</p>
       ) : r.status === 'failed' ? (
-        <p className={styles.inspectorWarn} role="status">The run failed. Open the scenario to run it again.</p>
+        <p className={styles.inspectorWarn} role="status">The run failed. Open the simulation to run it again.</p>
       ) : (
         <>
           {r.reached.length > 0 ? <dl className={styles.simTiles}>
@@ -111,10 +111,10 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
           ) : (
             <p className={styles.muted}>
               Nothing downstream is reached through confirmed dependencies.
-              {r.graphVersion === 0 ? <> None is confirmed yet: <Link href="/scenarios/graph/">confirm what depends on what in the dependency graph</Link>, and a run walks it.</> : null}
+              {r.graphVersion === 0 ? <> None is confirmed yet: <Link href="/simulations/graph/">confirm what depends on what in the dependency graph</Link>, and a run walks it.</> : null}
             </p>
           )}
-          {r.stopped.length > 0 ? <p className={styles.muted}>The walk stopped on {plural(r.stopped.length, 'path')}: the scenario says where, and why.</p> : null}
+          {r.stopped.length > 0 ? <p className={styles.muted}>The walk stopped on {plural(r.stopped.length, 'path')}: the simulation says where, and why.</p> : null}
           {r.boundedAtHop !== null ? <p className={styles.inspectorWarn}>Incomplete: the walk reached its bound at hop {r.boundedAtHop}.</p> : null}
           {r.withheld > 0 ? <p className={styles.muted}>{plural(r.withheld, 'result')} of a type you may not see, so not shown.</p> : null}
           {r.statement !== null ? <p className={styles.muted} role="note">{r.statement}</p> : null}
@@ -129,8 +129,8 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
 
       {s.access === 'owner' ? <ResponsesCompared scenarioId={scenarioId} /> : null}
 
-      <div className={styles.next} role="group" aria-label="Next with this scenario">
-        <LinkButton size="sm" variant="ghost" icon="arrowRight" href={scenarioHref(scenarioId)}>{r === null ? 'Open the scenario' : 'See every path'}</LinkButton>
+      <div className={styles.next} role="group" aria-label="Next with this simulation">
+        <LinkButton size="sm" variant="ghost" icon="arrowRight" href={scenarioHref(scenarioId)}>{r === null ? 'Open the simulation' : 'See every path'}</LinkButton>
         {r !== null && r.status === 'completed' && canRun && latest.data?.graphChanged === true ? (
           <Button size="sm" variant="ghost" icon="play" pending={run.pending} blocked={run.blocked} onClick={runIt}>Run it again</Button>
         ) : null}
@@ -186,7 +186,7 @@ export function WhatIf({ queryId, ask }: { queryId: string; ask: (body: Input<'s
         hint="See what depends on it. Costs a question." />
       <span className={styles.whatIfBar}>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
-        <Button size="sm" variant="primary" type="submit" icon="branch" disabled={how.trim() === '' || pick === undefined}>Set up the scenario</Button>
+        <Button size="sm" variant="primary" type="submit" icon="branch" disabled={how.trim() === '' || pick === undefined}>Set up the simulation</Button>
       </span>
     </form>
   );

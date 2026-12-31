@@ -126,8 +126,8 @@ export const TUTORIALS = {
   ] },
   // Scenarios
   'scenarios.list': { need: ['types'], steps: [
-    { icon: 'ontology', title: 'Map what depends on what', copy: 'Observed from history and stated by people.', link: { label: 'Dependency graph', href: '/scenarios/graph/' } },
-    { icon: 'play', title: 'Run a scenario', copy: 'Once, or many times with chance, over those dependencies; compare runs.' },
+    { icon: 'ontology', title: 'Map what depends on what', copy: 'Observed from history and stated by people.', link: { label: 'Dependency graph', href: '/simulations/graph/' } },
+    { icon: 'play', title: 'Run a simulation', copy: 'Once, or many times with chance, over those dependencies; compare runs.' },
   ] },
   'scenarios.branches': { need: ['types'], steps: [
     { icon: 'branch', title: 'Open a branch', copy: 'Stage Actions in it.' },

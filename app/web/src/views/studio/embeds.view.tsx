@@ -198,9 +198,9 @@ export function ScenarioControl({ w }: { w: Of<'scenarioControl'> }) {
   const scenarios = [...(mine.data?.scenarios ?? []), ...(shared.data?.scenarios ?? []).filter((s) => !(mine.data?.scenarios ?? []).some((m) => m.id === s.id))];
   const branch: Branch | undefined = branches.data?.branches.find((b) => b.id === current);
   return (
-    <section aria-label="Scenario control" className={styles.stackTight}>
+    <section aria-label="Simulation control" className={styles.stackTight}>
       {mine.error !== undefined ? <ErrorMessage error={mine.error} onRetry={mine.refetch} /> : null}
-      <SelectField label="Scenario" value={scenarioId} placeholder={mine.data === undefined ? 'Listing…' : 'Choose a scenario'}
+      <SelectField label="Simulation" value={scenarioId} placeholder={mine.data === undefined ? 'Listing…' : 'Choose a simulation'}
         onChange={(e) => setScenarioId(e.target.value)} options={scenarios.map((s) => ({ value: s.id, label: s.name }))} />
       {scenarioId !== '' && branches.data !== undefined ? (
         <>
@@ -232,7 +232,7 @@ export function ScenarioControl({ w }: { w: Of<'scenarioControl'> }) {
               <li key={a.id}>{humanise(a.operation)} on {plural(a.targets, 'object')}: {a.properties.join(', ') || 'no properties'} <span className={styles.muted}>({humanise(a.staleness).toLowerCase()})</span>{a.statement !== null ? `: ${a.statement}` : ''}</li>
             ))}</ul>
           )}
-          <LinkButton href={scenarioHref(scenarioId)} variant="link">Open the scenario to compare, resolve and promote</LinkButton>
+          <LinkButton href={scenarioHref(scenarioId)} variant="link">Open the simulation to compare, resolve and promote</LinkButton>
         </div>
       ) : null}
     </section>

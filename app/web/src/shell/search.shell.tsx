@@ -37,7 +37,7 @@ function commandOf(entry: { key: string; label: string; detail?: string | undefi
   if (entry.key.startsWith('t:')) return 'open_type';
   if (entry.key.startsWith('Saved answer:') || entry.key.startsWith('Saved object set:')) return 'open_view';
   if (entry.key.startsWith('App:')) return 'open_app';
-  if (entry.key.startsWith('Scenario:')) return 'open_scenario';
+  if (entry.key.startsWith('Simulation:')) return 'open_scenario';
   if (entry.key.startsWith('Ask thread:')) return 'open_thread';
   if (entry.key === 'n:App') return 'new_app';
   const own = entry.key.startsWith('pc:') ? entry.key.slice(3) : undefined;
@@ -230,7 +230,7 @@ function Palette({ initial }: { initial: string }) {
           kind === 'object_set' ? 'Saved object set' : 'Saved answer', 'star', (id) => viewHref(id, kind));
       }
       saved((apps.data?.apps ?? []).map((a) => ({ id: a.id, name: a.name, archived: a.archivedAt !== null })), 'App', 'studio', (id) => appHref(id));
-      saved((scenarios.data?.scenarios ?? []).map((c) => ({ id: c.id, name: c.name, archived: false })), 'Scenario', 'scenarios', scenarioHref);
+      saved((scenarios.data?.scenarios ?? []).map((c) => ({ id: c.id, name: c.name, archived: false })), 'Simulation', 'scenarios', scenarioHref);
       saved((threads.data?.threads ?? []).map((t) => ({ id: t.id, name: t.title, archived: t.archivedAt !== null })), 'Ask thread', 'ask', threadHref);
     }
     if (typed !== '') {

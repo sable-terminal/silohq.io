@@ -78,7 +78,7 @@ const RESOURCES: Readonly<Record<string, string>> = {
   dependency_edge: 'A dependency',
   staged_action: 'A tried change',
   heal_proposal: 'A connector fix',
-  scenario_branch: 'A scenario branch',
+  scenario_branch: 'A simulation branch',
   connector_batch: 'Connectors added together',
   detector_run: 'A run of checks for findings',
   ask_thread: 'An Ask thread',

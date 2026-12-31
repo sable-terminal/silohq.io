@@ -4,5 +4,5 @@ import { Suspense } from 'react';
 import { SectionPage } from '../../../../views/section.view.tsx';
 
 export default function Page() {
-  return <Suspense fallback={null}><SectionPage href="/scenarios/graph/" /></Suspense>;
+  return <Suspense fallback={null}><SectionPage href="/simulations/list/" /></Suspense>;
 }

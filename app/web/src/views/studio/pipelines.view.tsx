@@ -497,11 +497,11 @@ function BranchChooser({ value, onChange }: { value: string; onChange: (branchId
   const open = (branches.data?.branches ?? []).filter((b) => b.status === 'open');
   return (
     <div className={styles.fields}>
-      <SelectField label="In a scenario" value={scenarioId} placeholder="As things are now" onChange={(e) => { setScenarioId(e.target.value); onChange(''); }}
+      <SelectField label="In a simulation" value={scenarioId} placeholder="As things are now" onChange={(e) => { setScenarioId(e.target.value); onChange(''); }}
         options={[{ value: '', label: 'As things are now' }, ...(scenarios.data?.scenarios ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
       {scenarioId !== '' ? (
         <SelectField label="Branch" value={value} placeholder="Choose a branch" onChange={(e) => onChange(e.target.value)}
-          options={open.map((b) => ({ value: b.id, label: b.name }))} hint={open.length === 0 ? 'This scenario has no open branch: stage changes in one first.' : 'Its staged changes are laid over the inputs.'} />
+          options={open.map((b) => ({ value: b.id, label: b.name }))} hint={open.length === 0 ? 'This simulation has no open branch: stage changes in one first.' : 'Its staged changes are laid over the inputs.'} />
       ) : null}
     </div>
   );
@@ -535,7 +535,7 @@ function StagePlanPanel({ pipelineId, doc }: { pipelineId: string; doc: Doc }) {
   const chosenType = (types.data?.actionTypes ?? []).find((t) => t.id === actionTypeId);
   const objectTypeId = chosenType?.current?.objectTypeId;
   return (
-    <Section title="Stage the plan" description="The chosen rows' objects, with the Action type staged on them in one of your scenario branches. Each record gets the values its row gives the Action's rules. Nothing is written until the branch is promoted and approved.">
+    <Section title="Stage the plan" description="The chosen rows' objects, with the Action type staged on them in one of your simulation branches. Each record gets the values its row gives the Action's rules. Nothing is written until the branch is promoted and approved.">
       <form className={styles.stack} data-grow-host="" aria-label="Stage the plan" onSubmit={(e) => {
         e.preventDefault();
         if (objectTypeId === undefined) return;

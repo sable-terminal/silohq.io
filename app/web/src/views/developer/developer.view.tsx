@@ -46,7 +46,7 @@ export const DEVELOPER_AREAS: readonly { id: string; label: string; what: string
   { id: 'files', label: 'Files', what: 'files and their exports' },
   { id: 'apps', label: 'Apps and workflows', what: 'apps, workflows, canvases and Crons' },
   { id: 'workspace', label: 'Workspace', what: 'skills, work, notebooks, pipelines, reports, background jobs and notifications' },
-  { id: 'simulations', label: 'Simulations', what: 'scenarios and their runs' },
+  { id: 'simulations', label: 'Simulations', what: 'simulations and their runs' },
   { id: 'fde', label: 'AI engineer', what: 'engagements and their work' },
   { id: 'admin', label: 'Organisation', what: 'people, roles, scopes, governance and audit' },
   { id: 'billing', label: 'Billing and usage', what: 'plan, tokens and usage' },

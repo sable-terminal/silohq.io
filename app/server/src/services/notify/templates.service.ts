@@ -102,7 +102,7 @@ const ABOUT: Readonly<Record<(typeof NOTIFICATION_KINDS)[number], string>> = {
   cron_escalate: 'A Cron escalation needs your acknowledgement',
   approval_waiting: 'An approval is waiting for you',
   finding_new: 'There is a new finding',
-  scenario_run_complete: 'A scenario run has finished',
+  scenario_run_complete: 'A simulation run has finished',
   operator_access_waiting: 'A Silo operator access request is waiting for you',
   operator_access_emergency: 'A Silo operator has opened emergency access',
   action_completed: 'An Action has completed',

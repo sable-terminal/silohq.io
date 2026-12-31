@@ -57,7 +57,7 @@ export function Graph() {
   const typeName = (id: string) => lookup?.typeName(id) ?? 'a type';
   return (
     <Page title="Dependency graph" description="A link says one record points at another; it does not say one waits on the other. Each dependency here is a person's statement of that, and only confirmed dependencies are walked."
-      crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}
+      crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}
       meta={edges.data !== undefined && edges.data.graphVersion > 0 ? <span className={styles.muted}>Changed {edges.data.graphVersion === 1 ? "once" : `${edges.data.graphVersion} times`} since it was started.</span> : undefined}
       actions={
         <div className={styles.row}>
@@ -76,7 +76,7 @@ export function Graph() {
           <QueryView query={edges} what="The graph" isEmpty={(d) => d.edges.length === 0}
             empty={status === 'proposed'
               ? <Tutorial of="scenarios.graph" icon="ontology" title="No proposed dependencies">Propose dependencies from the model&apos;s links, or state one.</Tutorial>
-              : <EmptyState icon="ontology" title={`No ${status} dependencies`}>{status === 'confirmed' ? 'Confirm a proposed dependency for a scenario to walk it.' : 'Retired dependencies stay here, with why.'}</EmptyState>}>
+              : <EmptyState icon="ontology" title={`No ${status} dependencies`}>{status === 'confirmed' ? 'Confirm a proposed dependency for a simulation to walk it.' : 'Retired dependencies stay here, with why.'}</EmptyState>}>
             {(d) => (
               <ul className={styles.stack} data-grow-host="" aria-label="Dependencies">
                 {d.edges.map((e) => (

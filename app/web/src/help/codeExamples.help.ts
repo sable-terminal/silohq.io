@@ -248,7 +248,7 @@ export const CODE_EXAMPLES: readonly CodeExample[] = [
   },
   {
     id: 'simulation', title: 'Run a simulation',
-    what: 'A saved scenario, run now: it answers at once with the run, which you read until it has finished, with what it reached.',
+    what: 'A saved simulation, run now: it answers at once with the run, which you read until it has finished, with what it reached.',
     needs: ['SILO_SCENARIO_ID'],
     code: {
       typescript: [

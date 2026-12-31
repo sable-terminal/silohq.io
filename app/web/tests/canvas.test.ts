@@ -316,7 +316,7 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     assert.deepEqual(problems, []);
   });
 
-  test('time and scenarios (30.8, 30.9): without Capture the past is not drawn, and the bar says why; with no scenario chosen, nothing is overlaid', async () => {
+  test('time and simulations (30.8, 30.9): without Capture the past is not drawn, and the bar says why; with no simulation chosen, nothing is overlaid', async () => {
     const canvas = page.getByRole('article', { name: 'Pipeline' });
     const time = canvas.getByRole('form', { name: 'Time' });
     await time.getByLabel('Show the set at').fill('2026-11-20T09:00');
@@ -324,8 +324,8 @@ describe('the Clone Canvas in a browser (spec 29)', { skip }, () => {
     await time.getByText(/Siloes are switched off for this organisation, so there is no Capture history/).waitFor();
     assert.equal(await time.getByRole('button', { name: 'Back to live' }).count(), 0, 'nothing past is drawn');
     await openTray(canvas);
-    const overlay = canvas.getByRole('region', { name: 'Scenario overlay' });
-    await overlay.getByRole('combobox', { name: 'Scenario overlay' }).waitFor();
+    const overlay = canvas.getByRole('region', { name: 'Simulation overlay' });
+    await overlay.getByRole('combobox', { name: 'Simulation overlay' }).waitFor();
     assert.equal(await canvas.getByText(/is overlaid: simulated, not current/).count(), 0);
     assert.deepEqual(problems, []);
   });

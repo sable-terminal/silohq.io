@@ -45,7 +45,7 @@ export function scopeText(scope: Scope): string {
     case 'object': return 'One object';
     case 'object_set': return 'An object set';
     case 'app': return 'An app';
-    case 'scenario': return 'A scenario';
+    case 'scenario': return 'A simulation';
     case 'saved_view': return 'A saved answer';
     default: return 'A part of Silo';
   }

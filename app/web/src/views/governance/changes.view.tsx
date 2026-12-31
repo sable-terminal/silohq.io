@@ -48,7 +48,7 @@ export const STATUS: Record<Status, { label: string; tone: 'ok' | 'warn' | 'dang
   completed_with_divergence: { label: 'Done; some records read back differently', tone: 'warn' }, partially_failed: { label: 'Partly failed', tone: 'danger' }, failed: { label: 'Failed', tone: 'danger' },
   refused: { label: 'Refused', tone: 'danger' }, rejected: { label: 'Rejected', tone: 'neutral' }, expired: { label: 'Expired', tone: 'neutral' },
 };
-const ORIGIN: Record<Mutation['origin'], string> = { action: 'An Action', ask: 'Ask', cron: 'A Cron', scenario_promotion: 'A scenario', revert: 'A revert' };
+const ORIGIN: Record<Mutation['origin'], string> = { action: 'An Action', ask: 'Ask', cron: 'A Cron', scenario_promotion: 'A simulation', revert: 'A revert' };
 const CONFLICT: Record<Revert['conflicts'][number]['kind'], string> = {
   field_changed: 'Changed since', record_missing: 'No longer exists', record_reappeared: 'Exists again', created_record_changed: 'Created by the change, and changed since',
 };
@@ -354,7 +354,7 @@ function ChangeView({ mutationId, onClose }: { mutationId: string; onClose: () =
             <Button onClick={() => set({ receipt: m.receiptId, change: undefined })}>Open its receipt</Button>
           </>
         ) : null}
-        {m.promotion !== null ? <p className={styles.muted}>Promoted from a scenario, with {plural(m.promotion.rowsTogether, 'record')} together. <Link href={hrefWith('/scenarios/list/', { scenario: m.promotion.scenarioId })}>The scenario</Link></p> : null}
+        {m.promotion !== null ? <p className={styles.muted}>Promoted from a simulation, with {plural(m.promotion.rowsTogether, 'record')} together. <Link href={hrefWith('/simulations/list/', { scenario: m.promotion.scenarioId })}>The simulation</Link></p> : null}
       </div>
     </Dialog>
   );
@@ -406,7 +406,7 @@ export function Changes() {
               <SelectField label="State" hideLabel value={status} onChange={(e) => set({ status: e.target.value })} placeholder="Every state"
                 options={(Object.keys(STATUS) as Status[]).map((s) => ({ value: s, label: STATUS[s].label }))} />
             </Toolbar>
-            <QueryView query={list} what="Changes" isEmpty={(d) => d.mutations.length === 0} empty={<Tutorial of="governance.changes" icon="undo" title="No governed change yet">Changes made through Actions, Ask, Crons and scenarios appear here.</Tutorial>}>
+            <QueryView query={list} what="Changes" isEmpty={(d) => d.mutations.length === 0} empty={<Tutorial of="governance.changes" icon="undo" title="No governed change yet">Changes made through Actions, Ask, Crons and simulations appear here.</Tutorial>}>
               {(d) => (
                 <DataTable label="Changes" rows={d.mutations} rowKey={(m) => m.id} rowHref={(m) => hrefWith('/governance/changes/', { change: m.id, status: status || undefined })} columns={[
                   { id: 'when', header: 'Proposed', primary: true, sortValue: (m) => m.createdAt, cell: (m) => <Time value={m.createdAt} /> },

@@ -64,7 +64,7 @@ export function RunView({ run }: { run: Run }) {
       {run.setAside.length > 0 ? (
         <p className={styles.muted} role="note">
           Set aside as already finished, so nothing can hold them up: {run.setAside.map((a) => `${formatNumber(a.count)} ${(lookup?.typeName(a.objectTypeId, a.count !== 1) ?? typeName(a.objectTypeId))} (${a.values.slice(0, 4).map((v) => `${formatNumber(v.count)} ${v.value}`).join(', ')}${a.values.length > 4 ? ', …' : ''})`).join('; ')}.
-          {' '}To walk them too, make a copy of the scenario with Include records already finished.
+          {' '}To walk them too, make a copy of the simulation with Include records already finished.
         </p>
       ) : null}
       {hard.length > 0 ? <Results caption="Reached through hard dependencies only" results={hard} typeName={typeName} said={said} titles={titles} /> : null}

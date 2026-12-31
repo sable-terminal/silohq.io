@@ -62,7 +62,7 @@ export const CREATE: readonly CreateGroup[] = [
       { label: 'AI agent', description: 'An assistant with tools', icon: 'agent', href: '/studio/agents/?new=1', route: 'createAiAgent' },
       { label: 'ML model', description: 'Train and predict', icon: 'chart', href: '/studio/models/?new=1', route: 'createMlModel' },
       { label: 'Cron', description: 'Watch, notify or act on a schedule', icon: 'cron', href: '/governance/crons/?new=1', route: 'createCron' },
-      { label: 'Scenario', description: 'Test a change before you make it', icon: 'scenarios', href: '/scenarios/list/?new=1', route: 'saveSimulationScenario' },
+      { label: 'Simulation', description: 'Test a change before you make it', icon: 'scenarios', href: '/simulations/list/?new=1', route: 'saveSimulationScenario' },
     ],
   },
   {

@@ -48,9 +48,9 @@ const FILTERS: TabDef<'mine' | 'shared'>[] = [{ id: 'mine', label: 'Yours' }, { 
 const ACCESS = [
   { value: 'view' as const, label: 'View it', hint: 'See what it states and its runs' },
   { value: 'run' as const, label: 'Run it', hint: 'Run it again on current data, as them' },
-  { value: 'copy' as const, label: 'Copy it', hint: 'Save it as a scenario of their own' },
+  { value: 'copy' as const, label: 'Copy it', hint: 'Save it as a simulation of their own' },
 ];
-export const branchHref = (branchId: string) => hrefWith('/scenarios/branches/', { branch: branchId });
+export const branchHref = (branchId: string) => hrefWith('/simulations/branches/', { branch: branchId });
 
 /** What a scenario states, in words. */
 export function stated(s: Scenario, typeName: (id: string, plural?: boolean) => string): string {
@@ -69,7 +69,7 @@ export function Scenarios() {
   const run = params.get('run');
   if (scenario !== null) {
     const id = idFrom(scenario);
-    return id === undefined ? <NotFound what="a scenario" /> : <ScenarioPage key={id} scenarioId={id} />;
+    return id === undefined ? <NotFound what="a simulation" /> : <ScenarioPage key={id} scenarioId={id} />;
   }
   if (run !== null) {
     const id = idFrom(run);
@@ -80,8 +80,8 @@ export function Scenarios() {
 
 function NotFound({ what }: { what: string }) {
   return (
-    <Page title="Scenarios" crumbs={[{ label: 'Scenarios' }]}>
-      <EmptyState icon="scenarios" title={`This address does not name ${what}`} action={<LinkButton href="/scenarios/list/">All scenarios</LinkButton>}>Check the link you followed.</EmptyState>
+    <Page title="Simulations" crumbs={[{ label: 'Simulations' }]}>
+      <EmptyState icon="scenarios" title={`This address does not name ${what}`} action={<LinkButton href="/simulations/list/">All simulations</LinkButton>}>Check the link you followed.</EmptyState>
     </Page>
   );
 }
@@ -90,9 +90,9 @@ function RunRedirect({ runId }: { runId: string }) {
   const router = useRouter();
   const read = useQuery('readSimulationRun', { params: { runId } });
   useEffect(() => {
-    if (read.data !== undefined) router.replace(hrefWith('/scenarios/list/', { scenario: read.data.scenarioId, run: runId }) as never);
+    if (read.data !== undefined) router.replace(hrefWith('/simulations/list/', { scenario: read.data.scenarioId, run: runId }) as never);
   }, [read.data, router, runId]);
-  return <Page title="Scenario run" crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}><QueryView query={read} what="The run">{() => <Loading label="Opening its scenario" />}</QueryView></Page>;
+  return <Page title="Simulation run" crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}><QueryView query={read} what="The run">{() => <Loading label="Opening its simulation" />}</QueryView></Page>;
 }
 
 function Directory() {
@@ -101,20 +101,20 @@ function Directory() {
   const [filter, setFilter] = useTab(FILTERS, 'filter');
   const list = useQuery('listSimulationScenarios', { query: { filter } }, { keepPrevious: true });
   const making = params.get('new') !== null || params.get('tab') === 'new';
-  usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Scenarios' });
+  usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Simulations' });
   return (
-    <Page title="Scenarios" description="A scenario walks the dependency graph your organisation has confirmed. It names what is reached and how; it never says one thing caused another."
-      crumbs={[{ label: 'Scenarios' }]}
-      actions={<Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New scenario</Button>}>
-      <Tabs label="Which scenarios" tabs={FILTERS} current={filter} onChange={setFilter} />
+    <Page title="Simulations" description="A simulation walks the dependency graph your organisation has confirmed. It names what is reached and how; it never says one thing caused another."
+      crumbs={[{ label: 'Simulations' }]}
+      actions={<Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New simulation</Button>}>
+      <Tabs label="Which simulations" tabs={FILTERS} current={filter} onChange={setFilter} />
       <TabPanel id={filter}>
-        <QueryView query={list} what="Scenarios" isEmpty={(d) => d.scenarios.length === 0}
+        <QueryView query={list} what="Simulations" isEmpty={(d) => d.scenarios.length === 0}
           empty={filter === 'mine'
-            ? <Tutorial of="scenarios.list" icon="scenarios" title="No scenarios yet">Name what fails, and see what depends on it, through the dependencies your organisation has confirmed.</Tutorial>
-            : <EmptyState icon="scenarios" title="None shared with you">Scenarios others share with you appear here.</EmptyState>}>
+            ? <Tutorial of="scenarios.list" icon="scenarios" title="No simulations yet">Name what fails, and see what depends on it, through the dependencies your organisation has confirmed.</Tutorial>
+            : <EmptyState icon="scenarios" title="None shared with you">Simulations others share with you appear here.</EmptyState>}>
           {(d) => (
-            <DataTable label="Scenarios" rows={d.scenarios} rowKey={(s) => s.id} rowHref={(s) => scenarioHref(s.id)} columns={[
-              { id: 'name', header: 'Scenario', primary: true, cell: (s) => s.name },
+            <DataTable label="Simulations" rows={d.scenarios} rowKey={(s) => s.id} rowHref={(s) => scenarioHref(s.id)} columns={[
+              { id: 'name', header: 'Simulation', primary: true, cell: (s) => s.name },
               { id: 'what', header: 'What it states', cell: (s) => (lookup === undefined ? '…' : stated(s as Scenario, lookup.typeName)) },
               { id: 'mode', header: 'Mode', width: 'sm', cell: (s) => (s.mode === 'probabilistic' ? 'Many runs, with chance' : 'One run') },
               { id: 'held', header: 'Yours or shared', cell: (s) => HELD[s.access] ?? s.access },
@@ -174,7 +174,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
   const [titles, setTitles] = useState<Record<string, string>>({});
   const d = { value: Number(amount), unit };
   return (
-    <Dialog open onClose={onClose} title="New scenario" size="lg" busy={save.pending}
+    <Dialog open onClose={onClose} title="New simulation" size="lg" busy={save.pending}
       description="Name what fails and how; the walk follows confirmed dependencies only, and stops where a dependency is not confirmed.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
@@ -232,7 +232,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
-          <Button type="submit" variant="primary" pending={save.pending} blocked={save.blocked} disabled={name.trim() === '' || chosen.length === 0}>Save the scenario</Button>
+          <Button type="submit" variant="primary" pending={save.pending} blocked={save.blocked} disabled={name.trim() === '' || chosen.length === 0}>Save the simulation</Button>
         </FormActions>
       </form>
     </Dialog>
@@ -269,15 +269,15 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
   const shownRunId = params.get('run');
   const shown = useQuery('readSimulationRun', shownRunId === null ? null : { params: { runId: shownRunId } });
   const s = read.data;
-  usePageContext({ scope: { kind: 'scenario', scenarioId }, scopeLabel: s?.name ?? 'a scenario' });
+  usePageContext({ scope: { kind: 'scenario', scenarioId }, scopeLabel: s?.name ?? 'a simulation' });
   if (s === undefined) {
-    return <Page title="Scenario" crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}><QueryView query={read} what="The scenario">{() => null}</QueryView></Page>;
+    return <Page title="Simulation" crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}><QueryView query={read} what="The simulation">{() => null}</QueryView></Page>;
   }
   const canRun = s.kind === 'failure' && s.access !== 'view';
   const current = shownRunId !== null ? shown.data : latest.data?.run ?? undefined;
   const completed = (runs.data?.runs ?? []).filter((r) => r.status === 'completed');
   return (
-    <Page title={s.name} documentTitle={s.name} width="full" crumbs={[{ label: 'Scenarios', href: '/scenarios/list/' }]}
+    <Page title={s.name} documentTitle={s.name} width="full" crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}
       meta={<span className={styles.row}>{s.access !== 'owner' ? <Badge tone="info">{HELD[s.access]}</Badge> : null}<span className={styles.muted}>{lookup === undefined ? '' : stated(s, lookup.typeName)}</span></span>}
       actions={
         <div className={styles.row}>
@@ -319,7 +319,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
           <QueryView query={runs} what="Runs" isEmpty={(d) => d.runs.length === 0} empty={<EmptyNote>No runs yet.</EmptyNote>}>
             {(d) => (
               <div className={styles.stack} data-grow-host="">
-                <DataTable label="Runs" rows={d.runs} rowKey={(r) => r.runId} rowHref={(r) => hrefWith('/scenarios/list/', { scenario: scenarioId, run: r.runId })} columns={[
+                <DataTable label="Runs" rows={d.runs} rowKey={(r) => r.runId} rowHref={(r) => hrefWith('/simulations/list/', { scenario: scenarioId, run: r.runId })} columns={[
                   { id: 'when', header: 'Started', primary: true, cell: (r) => <Time value={r.startedAt} exact /> },
                   { id: 'state', header: 'State', width: 'sm', cell: (r) => (r.status === 'completed' ? <Badge tone="ok">Completed</Badge> : r.status === 'running' ? <Badge tone="info">Running</Badge> : <Badge tone="danger">Failed</Badge>) },
                   { id: 'graph', header: 'Graph', width: 'sm', cell: (r) => `version ${r.graphVersion}` },
@@ -363,11 +363,11 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
           {s.access === 'owner' && (branches.data?.branches.length ?? 0) > 0 ? <ResponsesCompared scenarioId={scenarioId} /> : null}
         </Section>
       </article>
-      <ShareDialog open={dialog === 'share'} onClose={() => setDialog(undefined)} title={`Share ${s.name}`} what="this scenario" access={ACCESS}
+      <ShareDialog open={dialog === 'share'} onClose={() => setDialog(undefined)} title={`Share ${s.name}`} what="this simulation" access={ACCESS}
         shares={sharesFor(shares.data?.shares)} shareBlocked={share.blocked} revokeBlocked={revoke.blocked}
         onShare={(grantee, access) => share.run({ params: { scenarioId }, body: { grantee, access } })}
         onRevoke={(shareId) => revoke.run({ params: { scenarioId, shareId } })} />
-      <NameDialog open={dialog === 'copy'} title="Copy the scenario" initial={`${s.name} (copy)`.slice(0, 200)} action="Make the copy" pending={copy.pending} error={copy.error}
+      <NameDialog open={dialog === 'copy'} title="Copy the simulation" initial={`${s.name} (copy)`.slice(0, 200)} action="Make the copy" pending={copy.pending} error={copy.error}
         hint="The copy is yours, private again."
         onClose={() => setDialog(undefined)}
         onSave={(name) => void copy.run({ params: { scenarioId }, body: { name } }).then((r) => {

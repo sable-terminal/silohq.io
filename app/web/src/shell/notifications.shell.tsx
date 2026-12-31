@@ -39,7 +39,7 @@ export const FINISHED: Record<string, string> = {
   text_finding_keep: 'Silo kept a table found in a system\u2019s text', ml_training: 'Silo finished training a model',
   function_eval_run: 'Silo finished checking an AI function', media_sync_run: 'Silo finished a media sync',
   spatial_plan_register: 'Silo finished preparing a site plan', asset_model_register: 'Silo finished preparing a 3D model',
-  export_render: 'Your export is in Files', simulation_run: 'A scenario run finished',
+  export_render: 'Your export is in Files', simulation_run: 'A simulation run finished',
   recognition_scan: 'Silo\u2019s scan finished', recognition_associations: 'Silo grouped related findings',
 };
 
@@ -50,7 +50,7 @@ export function describe(n: Notification): { text: string; href: string; icon: I
     case 'cron_escalate': return { text: 'A Cron needs your acknowledgement', href: hrefWith('/governance/crons/', { runAction: n.automationRunActionId }), icon: 'warning' };
     case 'approval_waiting': return { text: 'An approval is waiting for you', href: hrefWith('/governance/approvals/', { chain: n.approvalChainId }), icon: 'check' };
     case 'finding_new': return { text: 'A new finding on objects you follow', href: hrefWith('/explorer/findings/', { finding: n.findingId }), icon: 'sparkle' };
-    case 'scenario_run_complete': return { text: 'A scenario run finished', href: hrefWith('/scenarios/list/', { run: n.simulationRunId }), icon: 'scenarios' };
+    case 'scenario_run_complete': return { text: 'A simulation run finished', href: hrefWith('/simulations/list/', { run: n.simulationRunId }), icon: 'scenarios' };
     case 'operator_access_waiting': return { text: 'Silo staff asked for access', href: hrefWith('/governance/staff/', { session: n.operatorAccessSessionId }), icon: 'lock' };
     case 'operator_access_emergency': return { text: 'Silo staff used emergency access', href: hrefWith('/governance/staff/', { session: n.operatorAccessSessionId }), icon: 'warning' };
     case 'action_completed': return { text: 'An Action you started finished', href: hrefWith('/governance/changes/', { receipt: n.receiptId }), icon: 'success' };

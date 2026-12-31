@@ -345,7 +345,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
                     <Button blocked={watch.blocked ?? (detectors.data === undefined ? 'Reading the detectors' : undefined)} pending={watch.pending}
                       disabled={watch.data !== undefined} onClick={() => void startWatching(f)}>{watch.data !== undefined ? 'Watched' : 'Watch it'}</Button>
                   ) : null}
-                  <Link href={hrefWith('/scenarios/list/', { new: 1, finding: f.id }) as never}>Open a scenario on its objects</Link>
+                  <Link href={hrefWith('/simulations/list/', { new: 1, finding: f.id }) as never}>Open a simulation on its objects</Link>
                   <Link href={objectHref({ objectTypeId: f.objectTypeId, objectId: f.objectIds[0] ?? '' }) as never}>Propose an Action from its first object</Link>
                 </div>
                 {watch.error !== undefined ? <ErrorMessage error={watch.error} /> : null}

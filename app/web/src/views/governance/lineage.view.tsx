@@ -40,7 +40,7 @@ const KIND: Record<Kind, string> = {
   connection: 'Connection', connector_version: 'Connector version', source_field: 'Source field', object_type_version: 'Object type', link_type_version: 'Link type',
   property: 'Property', function_version: 'Function', action_type_version: 'Action type', action: 'Change', receipt: 'Receipt', view: 'Saved answer', object_set: 'Object set',
   ask_prompt: 'Ask question', app_version: 'App', workbook: 'Workbook', report: 'Report', notebook: 'Notebook', process_analysis: 'Process analysis', skill_version: 'Skill', export: 'Export',
-  import_file: 'Imported file', silo: 'Silo', finding: 'Finding', scenario: 'Scenario', simulation_result: 'Simulation result',
+  import_file: 'Imported file', silo: 'Silo', finding: 'Finding', scenario: 'Simulation', simulation_result: 'Simulation result',
 };
 const RELATION: Record<Graph['edges'][number]['relation'], string> = {
   compiles_to: 'compiles to', derives: 'derives', exported_from: 'exported from', filters_on: 'filters on', maps_to: 'maps to', member_of: 'member of', read_via: 'read via',

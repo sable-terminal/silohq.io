@@ -111,7 +111,7 @@ describe('the web client in a browser', { skip }, () => {
     // is listed for a holder of developer.use, as the Super admin is, once their permissions are known (D-45 a).
     await nav.getByRole('link', { name: 'Developer', exact: true }).waitFor();
     const areas = await nav.getByRole('link').evaluateAll((all) => all.map((el) => el.textContent?.trim() ?? '').filter((t) => t !== ''));
-    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Work', 'Approvals', 'Scenarios', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files', 'Developer']);
+    assert.deepEqual(areas.filter((a) => a !== 'Silo'), ['Home', 'Ask', 'Explore', 'Findings', 'Work', 'Approvals', 'Simulations', 'Canvas', 'Connections', 'Organisation model', 'Apps and tools', 'Governance', 'Files', 'Developer']);
     assert.equal(await nav.getByText('Siloes', { exact: true }).count(), 0, 'Siloes is absent until a Silo is enabled');
     assert.equal(await nav.getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the area is marked');
     assert.equal(await page.getByRole('navigation', { name: 'Connections sections' }).getByRole('link', { name: 'Connections', exact: true }).getAttribute('aria-current'), 'page', 'the section is marked');
@@ -614,16 +614,16 @@ describe('the web client in a browser', { skip }, () => {
     });
     const nav = page.getByRole('navigation', { name: 'Main' });
     await shot(page, 'member-sidebar');
-    assert.equal(await nav.getByText('Scenarios', { exact: true }).count(), 0, 'an area the person may not use is not listed');
+    assert.equal(await nav.getByText('Simulations', { exact: true }).count(), 0, 'an area the person may not use is not listed');
     await page.getByRole('button', { name: 'New', exact: true }).click();
     const create = page.getByRole('dialog', { name: 'Create' });
     await create.getByRole('heading').first().waitFor();
     assert.equal(await create.getByText('Invitation', { exact: true }).count(), 0, 'nor is what they may not make');
     await shot(page, 'member-create');
     await page.keyboard.press('Escape');
-    await page.goto(`${origin}/scenarios/list/`);
+    await page.goto(`${origin}/simulations/list/`);
     const refused = page.locator('[data-page-refused]');
-    await refused.getByRole('heading', { name: 'Scenarios is not part of your role' }).waitFor();
+    await refused.getByRole('heading', { name: 'Simulations is not part of your role' }).waitFor();
     const said = (await refused.textContent()) ?? '';
     assert.doesNotMatch(said, /\b[a-z_]+\.[a-z_]+(\.[a-z_]+)?\b/, 'no permission code');
     assert.match(said, /Ask .+/, 'it says whom to ask');

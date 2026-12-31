@@ -197,7 +197,7 @@ export function createStages(deps: FdeDeps) {
         const stage = await fdeStageRepo.latest(db, e.id, stageNumber);
         if (stage === undefined) throw new AppError('not_found', 'the stage has not begun', { code: 'fde.stage_unknown' });
         if (skip) {
-          if (stageNumber !== 8) throw new AppError('validation', 'only stage 8 is skipped, where Scenarios are not used', { code: 'fde.not_skippable' });
+          if (stageNumber !== 8) throw new AppError('validation', 'only stage 8 is skipped, where Simulations are not used', { code: 'fde.not_skippable' });
           if (await fdeProposalRepo.pendingOfKinds(db, e.id, STAGES[8]!.kinds) > 0) {
             throw new AppError('conflict', 'decide or defer the proposed edges first', { code: 'fde.stage_has_pending' });
           }

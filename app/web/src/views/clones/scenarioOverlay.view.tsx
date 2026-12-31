@@ -70,7 +70,7 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
   const promote = useMutation('promoteSimulationBranch', { invalidates: ['listMutations'] });
   const opened = openBranch.data;
   const scenario = scenarios.find((s) => s.id === chosen);
-  const label = scenario === undefined ? 'Scenario' : `Scenario "${scenario.name}"`;
+  const label = scenario === undefined ? 'Simulation' : `Simulation "${scenario.name}"`;
   const run = opened?.run ?? latest.data?.run ?? null;
 
   // The badges: the scenario's run, or an opened branch's run, over the objects in this set.
@@ -87,8 +87,8 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
   const reachedHere = run?.reached.filter((r) => r.objectId !== null && inSet.has(r.objectId)) ?? [];
   const error = latest.error ?? rerun.error ?? openBranch.error ?? promote.error;
   return (
-    <section aria-label="Scenario overlay" className={styles.stack} data-grow-host="">
-      <SelectField label="Scenario overlay" value={chosen} onChange={(e) => {
+    <section aria-label="Simulation overlay" className={styles.stack} data-grow-host="">
+      <SelectField label="Simulation overlay" value={chosen} onChange={(e) => {
         openBranch.reset();
         setChosen(e.target.value);
       }} placeholder="None" options={scenarios.map((s) => ({ value: s.id, label: s.name }))} />
@@ -122,7 +122,7 @@ export function ScenarioOverlay({ canvasViewId, initialScenarioId, inSet, labelO
           ) : null}
           {opened !== undefined ? (
             <>
-              <p><strong>{opened.branch.label}</strong>: Scenario: staged, not executed.</p>
+              <p><strong>{opened.branch.label}</strong>: Simulation: staged, not executed.</p>
               {opened.checks.map((c) => (
                 <div key={c.stagedActionId} className={styles.stackTight}>
                   {c.targets.slice(0, 50).map((t) => (

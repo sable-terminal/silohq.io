@@ -74,7 +74,7 @@ export function SharingPolicy() {
             {setOrg.error !== undefined ? <ErrorMessage error={setOrg.error} /> : null}
             <Section title="Your organisation">
               <div className={styles.form}>
-                <SelectField label="Sharing saved answers, apps and scenarios" value={p.organisation.viewSharingPolicy} disabled={setOrg.pending || setOrg.blocked !== undefined}
+                <SelectField label="Sharing saved answers, apps and simulations" value={p.organisation.viewSharingPolicy} disabled={setOrg.pending || setOrg.blocked !== undefined}
                   hint={setOrg.blocked?.message ?? 'Teams can narrow this, not widen it.'}
                   onChange={(e) => void setOrg.run({ body: { viewSharingPolicy: e.target.value as Level, orgWideSharingPermitted: p.organisation.orgWideSharingPermitted } })}
                   options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} />

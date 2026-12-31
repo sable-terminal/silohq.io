@@ -53,7 +53,7 @@ const WORKING: ReadonlySet<Status> = new Set(['compiling', 'assuring', 'building
 
 const BLOCK: Record<Block, string> = {
   pipeline: 'Pipeline', series: 'Spread over periods', window: 'Ranks and running totals', as_of_join: 'Join as of a time', traverse: 'Follow links to every level',
-  what_if: 'What-if in a scenario', optimise: 'Choose a plan (optimise)', code: 'Code', version_match: 'Version matching', aggregate: 'Group and measure', join: 'Join',
+  what_if: 'What-if in a simulation', optimise: 'Choose a plan (optimise)', code: 'Code', version_match: 'Version matching', aggregate: 'Group and measure', join: 'Join',
   action: 'Action', cron: 'Cron', app: 'App', extract: 'Read values from text (AI)', block: 'A registered block',
 };
 
