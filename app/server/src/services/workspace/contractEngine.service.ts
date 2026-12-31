@@ -162,7 +162,10 @@ export function createContractEngine(services: ServiceClient): QueryEngine {
         case 'computation': {
           const tokensCharged = out.charge.charged ? Number(out.charge.weight) : 0;
           const rephraseUncharged = !out.charge.charged && out.charge.reason === 'rephrase_window';
-          return { outcome: 'computation', computation: out.computation, purpose: out.purpose, draft: out.draft, tokensCharged, rephraseUncharged };
+          return {
+            outcome: 'computation', computation: out.computation, purpose: out.purpose, draft: out.draft, tokensCharged, rephraseUncharged,
+            ...(out.insteadOf === undefined ? {} : { insteadOf: { reason: askRefusalOf(out.insteadOf), narrowing: out.insteadOf.remedy ?? sayRefusal(out.insteadOf) } }),
+          };
         }
         case 'analysis': {
           // A chain answers with its last step (a comparison's first side); it runs again whole, free, and opens in Analysis.

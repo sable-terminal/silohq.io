@@ -41325,6 +41325,19 @@ op POST /api/v1/questions compileQuestion 200 query:read
           source string!
       draft object!
         {*} any
+      insteadOf object
+        bound object
+          connectionId string:uuid
+          limit number!
+          name string!
+          observed number
+        code string!
+        element object
+          id string
+          kind string! enum=calendar|connection|function|interface|link_type|object_type|parameter|plan|property|route|time_field
+          name string
+        reason string!
+        remedy string
       outcome const:%22computation%22!
       purpose string!
     |outcome=analysis object!

@@ -727,13 +727,18 @@ export async function ask(deps: AskDeps, ctx: Context, threadId: string, input: 
   // parts' answers. A part that asks for a document again is not answered as one.
   const document = first.outcome === 'document' && part !== true ? first : undefined;
   const sections = document === undefined ? undefined : await askParts(deps, ctx, threadId, input, document, at);
-  const compiled: CompileOutcome = first.outcome !== 'document' ? first
+  let compiled: CompileOutcome = first.outcome !== 'document' ? first
     : part === true ? { outcome: 'refusal', reason: 'no_plan', narrowing: 'ask this part as one question about your records' }
       : { outcome: 'reply', text: documentReply(first, sections!), tokensCharged: first.tokensCharged, rephraseUncharged: first.rephraseUncharged };
   // ENG-625: worked out, checked, and written again where the model can put it right; its own charge key each time.
   const computed = compiled.outcome === 'computation'
     ? await workOut(deps, caller, compiled, (repair) => deps.engine.compile({ ...request, chargeKey: `${chargeKey}.${repair.attempt}`, repair }, caller), at)
     : undefined;
+  // ENG-842: worked out in place of a refusal, and found nothing: the refusal, never "none" (a value no record holds is
+  // refused, ENG-783; a plan that could not be made is not answered by an empty table).
+  if (compiled.outcome === 'computation' && compiled.insteadOf !== undefined && computed?.ok === true && (computed.view.result?.total ?? 0) === 0) {
+    compiled = { outcome: 'refusal', reason: compiled.insteadOf.reason, narrowing: compiled.insteadOf.narrowing };
+  }
 
   // A plan runs under the asker's access (unless compile ran it already). A run the engine
   // cannot make now is still an answer: the plan is kept and re-running it later is free.

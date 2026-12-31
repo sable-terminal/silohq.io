@@ -144,6 +144,25 @@ describe('Ask works out what a plan cannot (ENG-625)', () => {
     assert.equal(r.modelRequests.length - asked, 3, 'planned, corrected once, then worked out');
   });
 
+  test('ENG-842: a value no record holds is worked out, and a stand-in that finds nothing is refused as the plan was, never "none"', async () => {
+    const s99 = { outcome: 'plan', plan: { nodes: [{ objectType: 'order', filters: [{ property: 'supplier_id', op: 'eq', value: 's99' }] }], select: [{ node: 0, property: 'order_id' }] } };
+    const asked = r.modelRequests.length;
+    // The plan, told where the value is held, the same again; then worked out, and its computation finds nothing.
+    r.modelReplies.push(s99, s99, draft('Orders from supplier s99', [{ op: 'filter', cel: 'supplier_id == "s99"' }]));
+    const { turn } = await ask('Which orders came from supplier s99?');
+    assert.deepEqual([turn.outcome, turn.refusalReason], ['refusal', 'no_match'], JSON.stringify(turn.computation?.result ?? null));
+    assert.equal(r.modelRequests.length - asked, 3, 'planned, told where values are held, then worked out');
+  });
+
+  test('ENG-842: a check over a column the result lacks is written again told the result\'s columns', async () => {
+    const good = draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [], [{ column: 'total_units', unit: 'count' }]);
+    r.modelReplies.push({ outcome: 'compute', needs: 'calculation' },
+      draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [{ kind: 'every_row', name: 'Shares are positive', cel: 'share > 0' }]), good);
+    const { turn } = await ask('Units ordered from each supplier, all told, please?');
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing, turn.computation?.attempts]));
+    assert.match(JSON.stringify(r.modelRequests.at(-1)!.body), /The result's columns are supplier_id, total_units/);
+  });
+
   test('ENG-839: a column named that is not at its step is written again told the columns that are, where Silo made them', async () => {
     const good = draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [], [{ column: 'total_units', unit: 'count' }]);
     r.modelReplies.push({ outcome: 'compute', needs: 'calculation' }, draft('Each supplier\'s units ordered', [BY_SUPPLIER, { op: 'select', columns: [{ from: 'supplier_id' }, { from: 'units' }] }]), good);
@@ -152,14 +171,16 @@ describe('Ask works out what a plan cannot (ENG-625)', () => {
     assert.match(turn.computation!.attempts[0]!.failure!.message, /there is no column units at this step$/, 'the person is told the column, not a list');
     assert.match(JSON.stringify(r.modelRequests.at(-1)!.body), /there is no column units at this step; the columns at this step are supplier_id, total_units/);
 
-    // After code, whose columns Silo did not name, only the missing column is said.
+    // ENG-842: after code, which may name a column after a value it read, only the names the computation's own text holds
+    // are said: here code made a column of each supplier's id, which never reaches the model.
+    const BY_ID = 'def main(rows):\n    out = {"kind": "units"}\n    for r in rows:\n        out[r["supplier_id"]] = r["total_units"]\n    return [out]\n';
     r.modelReplies.push({ outcome: 'compute', needs: 'calculation' },
-      draft('Each supplier\'s share', [BY_SUPPLIER, { op: 'code', language: 'python', source: SHARES, seconds: 10 }, { op: 'select', columns: [{ from: 'portion' }] }]), good);
+      draft('Each supplier\'s units, across', [BY_SUPPLIER, { op: 'code', language: 'python', source: BY_ID, seconds: 10 }, { op: 'select', columns: [{ from: 'portion' }] }]), good);
     ({ turn } = await ask('What portion of all units has each supplier had?'));
     assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing, turn.computation?.attempts]));
     const repair = JSON.stringify(r.modelRequests.at(-1)!.body);
-    assert.match(repair, /there is no column portion at this step/);
-    assert.doesNotMatch(repair, /the columns at this step are/);
+    assert.match(repair, /there is no column portion at this step; the columns at this step are kind/);
+    assert.doesNotMatch(repair, /s01|s02|s03/, 'a value read never reaches the model as a column name');
   });
 
   test('an optimised allocation: ten units to the best-rated suppliers, at most four each, proven optimal', async () => {

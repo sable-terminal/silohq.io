@@ -75,15 +75,23 @@ function stepFailure(doc: PipelineDocument, error: StepError): Failure {
 }
 
 /**
- * ENG-839: a column named that is not at its step: whoever writes it again is told the columns that are. Only where every
- * step before it is Silo's own, so each name is a property's, an input's or one the computation gave (code, a block or
- * an AI reading could name a column after a value read).
+ * ENG-839, ENG-842: the columns a table holds, as whoever writes the computation again may be told them: names that cannot
+ * carry a value read. Where every step up to it is Silo's own, each name is a property's, an input's or one the
+ * computation gave; after code, a block or an AI reading (which could name a column after a value), only the names the
+ * computation's own text holds.
  */
+export function sayableColumns(doc: PipelineDocument, columns: readonly string[], upTo = doc.steps.length): string[] {
+  const named = columns.filter((c) => /^[A-Za-z_][\w.]{0,99}$/.test(c));
+  if (!doc.steps.slice(0, upTo).some((s) => s.op === 'code' || s.op === 'block' || s.op === 'extract')) return named.slice(0, 60);
+  const own = JSON.stringify(doc);
+  return named.filter((c) => own.includes(c)).slice(0, 60);
+}
+
+/** ENG-839: a column named that is not at its step: whoever writes it again is told the columns that are. */
 function columnsHint(doc: PipelineDocument, error: StepError): string {
   if (error.columns === undefined || error.columns.length === 0) return '';
-  if (doc.steps.slice(0, error.step).some((s) => s.op === 'code' || s.op === 'block' || s.op === 'extract')) return '';
-  const names = error.columns.filter((c) => /^[A-Za-z_][\w.]{0,99}$/.test(c));
-  return names.length === 0 ? '' : `; the columns at this step are ${names.slice(0, 60).join(', ')}`;
+  const names = sayableColumns(doc, error.columns, error.step);
+  return names.length === 0 ? '' : `; the columns at this step are ${names.join(', ')}`;
 }
 
 /** ENG-776: a design fault as a person reads it: no expression language, no internal names. */
@@ -266,9 +274,15 @@ export async function computeDocument(deps: WorkspaceDeps, ctx: Context, c: Comp
   const checks = checkResult(c, out, read.tables);
   const broken = checks.filter((x) => x.must && !x.passed);
   if (broken.length > 0) {
+    // ENG-842: a check over a column the result lacks, or a name it does not know: whoever writes it again is told what the
+    // result holds, where those names can be said.
+    const unknown = broken.some((x) => /has no column|does not compile over the result's columns/.test(x.detail));
+    const columns = unknown ? sayableColumns(doc, out.columns) : [];
     return failed({
       class: 'design', message: `the result does not pass its checks: ${broken.map((x) => `${x.name} (${x.detail})`).join('; ')}`,
-      hint: `the result does not pass its checks: ${broken.map((x) => `${x.name} (${x.hint})`).join('; ')}`, step: null,
+      hint: `the result does not pass its checks: ${broken.map((x) => `${x.name} (${x.hint})`).join('; ')}`
+        + (columns.length === 0 ? '' : `. The result's columns are ${columns.join(', ')}`),
+      step: null,
     }, checks);
   }
   const connectionIds = [...new Set(read.lineage.filter((l) => l.node.kind === 'connection').map((l) => l.node.refId))];

@@ -35,7 +35,7 @@ import { callModel, outputSpec, parseOutput } from '../../contracts/model-gatewa
 import { computation as computationSchema, type Computation } from '../../contracts/workspace/compute.contract.ts';
 import { findValuePatterns } from '../../utils/redaction.util.ts';
 import {
-  ADVANCED_HOPS, explainPlan, EXTRACT_TYPES, PLAN_SCHEMA_VERSION, queryPlan, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
+  ADVANCED_HOPS, explainPlan, EXTRACT_TYPES, PLAN_SCHEMA_VERSION, queryPlan, refusal as refusalSchema, type MeasureFunction, type PlanExplanation, type PlanParameters, type QueryPlan, type Refusal,
 } from '../../contracts/planner/plan.contract.ts';
 import { authorise } from '../../contracts/policy/decision.contract.ts';
 import type { HandlerContext } from '../../infra/http.infra.ts';
@@ -175,7 +175,19 @@ function correctionFor(reason: string, output: unknown): string {
 const WORK_OUT_ON: ReadonlySet<string> = new Set([
   'compile.needs_values', 'compile.could_not_compile', 'compile.plan_invalid', 'compile.condition_left_out', 'compile.cross_system_ordering',
   'compile.calculation_incomplete', 'plan.too_many_hops', 'plan.calculation_input',
+  // ENG-842: a filter the planner found of the wrong type; a value no record holds (a stand-in that finds nothing is refused
+  // as the plan was, never "none").
+  'plan.filter_value_type', 'query.value_unmatched',
 ]);
+
+/**
+ * ENG-842: when compile must have answered, from when it began: inside its callers' wait (compileQuestion's 270 s, the
+ * most a contract may wait), so a caller never gives up and asks again while it still runs. Every model call is given only
+ * the time left; a retry, or working a question out, is begun only with time for it.
+ */
+const COMPILE_DEADLINE_MS = 250_000;
+/** ENG-842: the least time left in which a question is worked out instead of refused. */
+const WORK_OUT_NEEDS_MS = 45_000;
 
 const CORRECTABLE: ReadonlySet<string> = new Set([
   // ENG-837: a disagreement asked about a property one system holds.
@@ -365,6 +377,8 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
     open?: OpenThing | undefined;
     /** ENG-625: a question that needs working out may be answered by a computation (with intents only). */
     computes?: boolean | undefined;
+    /** ENG-842: when compile must have answered (epoch ms): no model call outlasts it. */
+    deadline?: number | undefined;
   } = { replies: false, conversation: [], notes: [] },
   correction?: string,
   /**
@@ -464,10 +478,13 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   // ENG-839: a call that timed out, or could not reach the model, is asked once more.
   let retried = false;
   for (let attempt = 1; attempt <= 3; attempt += 1) {
+    // ENG-842: within compile's deadline.
+    const left = talk.deadline === undefined ? 60_000 : talk.deadline - Date.now();
+    if (left < 5_000) return { code: 'compile.model_unavailable', reason: 'the question took longer than Silo allows to compile it', remedy: 'try again, perhaps asking less at once' };
     try {
       const reply = await deps.services.call(callModel, {
         body: { ...body, instructions: wrong === undefined ? instructions : `${instructions}\n${outOfShapeInstruction(wrong)}` },
-      }, { ...opts(ctx), timeoutMs: 60_000 });
+      }, { ...opts(ctx), timeoutMs: Math.min(60_000, left) });
       const output = parseOutput(schemaOf(), reply.output) as ModelOutput;
       if (planKey !== undefined) await deps.data.put(compilePlanKeys, planKey, reply.output as Record<string, unknown>).catch(() => undefined);
       return output;
@@ -481,7 +498,7 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
         wrong = wrongAt(error);
         continue;
       }
-      if (!retried && worthAskingAgain(error)) {
+      if (!retried && worthAskingAgain(error) && (talk.deadline === undefined || talk.deadline - Date.now() > 20_000)) {
         retried = true;
         await pauseBeforeAgain(error);
         continue;
@@ -566,6 +583,8 @@ const NEEDS: Readonly<Record<string, string>> = {
 async function writeComputation(deps: CompileDeps, ctx: HandlerContext, input: {
   question: string; access: ReaderAccess; needs: string | undefined; conversation: readonly { by: 'person' | 'silo'; text: string }[];
   blocks: readonly ComputeBlock[]; repair?: QuestionInput['repair']; effort: Effort;
+  /** ENG-842: when compile must have answered (epoch ms). */
+  deadline?: number | undefined;
 }): Promise<{ computation: Computation; draft: ModelComputation } | Refusal> {
   const columns = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) =>
     new Map((await fieldAliasRepo.live(db)).map((a) => [columnKey(a.connectionId, a.fieldPath), a.alias])), { readOnly: true });
@@ -591,15 +610,18 @@ async function writeComputation(deps: CompileDeps, ctx: HandlerContext, input: {
       output: COMPUTATION_OUTPUT,
     };
     for (const role of body.role === 'compile_advanced' ? ['compile_advanced', 'compile'] as const : ['compile'] as const) {
+      // ENG-842: within compile's deadline.
+      const left = input.deadline === undefined ? 120_000 : input.deadline - Date.now();
+      if (left < 5_000) return { code: 'compile.model_unavailable', reason: 'there was no time left to work the question out', remedy: 'try again, perhaps asking less at once' };
       try {
-        const reply = await deps.services.call(callModel, { body: { ...body, role } }, { ...opts(ctx), timeoutMs: 120_000 });
+        const reply = await deps.services.call(callModel, { body: { ...body, role } }, { ...opts(ctx), timeoutMs: Math.min(120_000, left) });
         return parseOutput(modelComputationSchema, reply.output);
       } catch (error) {
         if (!isAppError(error)) throw error;
         if (error.code === 'model.role_unavailable' && role === 'compile_advanced') continue;
         if (error.code === 'model.output_invalid' && outOfShape === undefined) return ask(correction, wrongAt(error), retried);
         if (error.code === 'model.output_invalid') return { code: 'compile.could_not_compile', reason: 'the computation could not be written in the shape Silo runs' };
-        if (!retried && worthAskingAgain(error)) {
+        if (!retried && worthAskingAgain(error) && (input.deadline === undefined || input.deadline - Date.now() > 30_000)) {
           await pauseBeforeAgain(error);
           return ask(correction, outOfShape, true);
         }
@@ -785,6 +807,8 @@ async function recall(deps: CompileDeps, ctx: HandlerContext, key: Buffer, versi
 }
 
 export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, input: QuestionInput): Promise<CompileOutcome> {
+  // ENG-842: when compile began, so it answers within its budget.
+  const startedAt = Date.now();
   // How hard to work on it, as the person set it: low keeps to the fast model (a correction goes back to it, and nothing is
   // escalated); medium and high send corrections and escalations to the strongest.
   const effort: Effort = input.effort ?? 'medium';
@@ -842,6 +866,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     pipelines: runnable.map((p) => p.name.trim()),
     // ENG-625: Ask works out what a plan cannot; an AI agent's thread keeps to its tools.
     computes: input.computes === true && input.aiAgent === undefined,
+    deadline: startedAt + COMPILE_DEADLINE_MS,
   };
   await event('compile_requested', {
     ontology_version_id: versionId, question_length: input.question.length, prior_plans: input.priorPlanIds.length, ai_agent_id: input.aiAgent?.id ?? null,
@@ -991,7 +1016,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
 
   // ENG-625: a question that needs working out: the computation written (or written again after a failure), charged as an
   // advanced compile, returned for the caller to run as the asker.
-  const computed = async (needs: string | undefined, kept?: Awaited<ReturnType<typeof writeComputation>>): Promise<CompileOutcome> => {
+  const computed = async (needs: string | undefined, kept?: Awaited<ReturnType<typeof writeComputation>>, insteadOf?: Refusal): Promise<CompileOutcome> => {
     if (!talk.computes) {
       return refused(input.aiAgent !== undefined
         ? { code: 'compile.ai_agent_tool', reason: 'this AI agent answers from plans only, and this needs working out', remedy: 'ask it in a thread without the agent' }
@@ -999,9 +1024,10 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     }
     const written = kept ?? await writeComputation(deps, ctx, {
       question: input.question, access: narrowing?.access ?? access, needs, conversation: talk.conversation, blocks: input.blocks ?? [], repair: input.repair, effort,
+      deadline: talk.deadline,
     });
     if (isRefusal(written)) return refused(written);
-    if (kept === undefined) await keepOther('computation', { computation: written.computation, draft: written.draft });
+    if (kept === undefined) await keepOther('computation', { computation: written.computation, draft: written.draft, ...(insteadOf === undefined ? {} : { insteadOf }) });
     const charged = await chargeFor(uuidv7(), 'advanced');
     if (isRefusal(charged)) return refused(charged);
     await event('compile_computation_returned', {
@@ -1010,7 +1036,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     });
     return {
       outcome: 'computation', computation: written.computation, purpose: written.draft.purpose, draft: written.draft as unknown as Record<string, unknown>,
-      charge: charged, compileClass: 'advanced',
+      charge: charged, compileClass: 'advanced', ...(insteadOf === undefined ? {} : { insteadOf }),
     };
   };
   // ENG-834: a question no plan can hold (the model says it needs values it is never told, or cannot put it into one
@@ -1021,9 +1047,11 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // disagreement asked of what one system holds: that is the answer.
   const workedOutOr = async (refusal: Refusal): Promise<CompileOutcome> => {
     const holds = refusal.code === 'compile.outside_vocabulary' && (refusal.remedy ?? '').startsWith('Silo holds the records');
-    const misnamed = CORRECTABLE.has(refusal.code) && refusal.code !== 'compile.disagree_single_source';
+    const misnamed = CORRECTABLE.has(refusal.code);
     if (!talk.computes || input.repair !== undefined || (!WORK_OUT_ON.has(refusal.code) && !holds && !misnamed)) return refused(refusal);
-    const out = await computed('calculation');
+    // ENG-842: not past compile's own budget: it answers with what it has.
+    if (startedAt + COMPILE_DEADLINE_MS - Date.now() < WORK_OUT_NEEDS_MS) return refused(refusal);
+    const out = await computed('calculation', undefined, refusal);
     await event('compile_corrected', { code: 'compile.worked_out_instead', corrected: out.outcome === 'computation' });
     return out.outcome === 'computation' ? out : refused(refusal);
   };
@@ -1038,6 +1066,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // before (ENG-830) is used as it was kept: the same plan, so the same answer.
   const answerWith = async (plan: QueryPlan, parameters: PlanParameters, how: {
     replacing: { replaces?: string }; widened: boolean; narrowedTo: Record<string, unknown>; recalled?: { id: string; planId: string };
+    /** ENG-842: the other model's plan, answering in the first's place: not tried again. */
+    second?: true;
   }): Promise<CompileOutcome> => {
     const compileClass = classOf(plan);
     if (compileClass === 'advanced' && !await allowed(deps, ctx, 'query.advanced', input.purposeSessionIds)) {
@@ -1051,7 +1081,9 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const explanation = await bound(deps, ctx, plan, parameters, input.purposeSessionIds);
     if (isRefusal(explanation)) {
       await event('plan_bounds_refused', { code: explanation.code, ...(explanation.bound ? { bound: explanation.bound.name } : {}) });
-      return how.recalled === undefined ? workedOutOr(explanation) : refused(explanation);
+      // ENG-842: a new plan the planner refused: the other model's plan, then worked out.
+      if (how.recalled !== undefined) return refused(explanation);
+      return (how.second === true ? undefined : await secondPlanInstead()) ?? workedOutOr(explanation);
     }
     const planId = how.recalled?.planId ?? await keepPlan(deps, ctx, plan, compileClass);
     if (input.bindingId !== undefined && Object.keys(parameters).length > 0) await keepBinding(deps, ctx, input.bindingId, planId, parameters);
@@ -1120,12 +1152,13 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     // ENG-833: a computation or a document kept for the question, as it was written.
     const used = async (id: string) => inTransaction(deps.databases.pool('control'), ctx.request, (db) => questionPlanRepo.used(db, id)).catch(() => undefined);
     if (kept !== undefined && kept.kind === 'computation' && talk.computes) {
-      const value = kept.value as { computation?: unknown; draft?: unknown };
+      const value = kept.value as { computation?: unknown; draft?: unknown; insteadOf?: unknown };
       const parsed = computationSchema.safeParse(value.computation);
       if (parsed.success && value.draft !== null && typeof value.draft === 'object') {
         recalledAnswer = true;
         await used(kept.id);
-        return computed(undefined, { computation: parsed.data, draft: value.draft as never });
+        const instead = refusalSchema.safeParse(value.insteadOf);
+        return computed(undefined, { computation: parsed.data, draft: value.draft as never }, instead.success ? instead.data : undefined);
       }
     }
     if (kept !== undefined && kept.kind === 'document' && talk.replies) {
@@ -1297,8 +1330,10 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // ENG-839: the first model's plan refused even once told why, or giving a value no record holds: the other model's plan,
   // where it was asked (ENG-836), answers instead where it holds up as a plan must (nothing the question says left out,
   // every value it gives held by a record), before the question is worked out another way or refused.
+  let secondTried = false;
   const secondPlanInstead = async (): Promise<CompileOutcome | undefined> => {
-    if (rival === undefined) return undefined;
+    if (rival === undefined || secondTried) return undefined;
+    secondTried = true;
     const used = widened || narrowing === undefined ? access : narrowing.access;
     const other = await rival;
     const theirs = other === undefined || isRefusal(other) || other.outcome !== 'plan' ? undefined : translate(other, used, input.chosen, input.question);
@@ -1307,7 +1342,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     await event('compile_corrected', { code: 'compile.second_plan_instead', corrected: holds });
     if (!holds || theirs === undefined || !('plan' in theirs)) return undefined;
     return answerWith(completeOwn(theirs.plan, access.own?.calculations), theirs.parameters,
-      { replacing: {}, widened, narrowedTo: narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } } });
+      { replacing: {}, widened, narrowedTo: narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } }, second: true });
   };
   /** Whether every value a plan gives is held by a record (a plan giving none holds). */
   const valuesHeld = async (plan: QueryPlan, parameters: PlanParameters): Promise<boolean> => {
@@ -1347,7 +1382,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         output = again as typeof output;
         translated = retried;
       } else {
-        return (await secondPlanInstead()) ?? refused(unmatchedRefusal((probe as { result: z.output<typeof queryResult> }).result)!);
+        return (await secondPlanInstead()) ?? workedOutOr(unmatchedRefusal((probe as { result: z.output<typeof queryResult> }).result)!);
       }
     }
   }

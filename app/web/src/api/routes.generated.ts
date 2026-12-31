@@ -143,7 +143,7 @@ export const ROUTES = {
   compareSimulationBranch: { method: 'GET', path: '/api/v1/simulation/branches/:branchId/comparisons', keyed: false, session: 'complete', access: 'own', writes: false },
   compareSimulationResponses: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/responses', keyed: false, session: 'complete', access: 'own', writes: false, timeoutMs: 270000 },
   compareSimulationRuns: { method: 'GET', path: '/api/v1/simulation/scenarios/:scenarioId/comparisons', keyed: false, session: 'complete', access: 'own', writes: false },
-  compileQuestion: { method: 'POST', path: '/api/v1/questions', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: false, timeoutMs: 190000 },
+  compileQuestion: { method: 'POST', path: '/api/v1/questions', keyed: true, session: 'complete', access: { permission: 'query.compile' }, writes: false, timeoutMs: 270000 },
   completeCanvasImageExport: { method: 'POST', path: '/api/v1/canvas/render-jobs/:jobId/image', keyed: false, session: 'complete', access: { permission: 'file.export' }, writes: true },
   completeMediaUpload: { method: 'POST', path: '/api/v1/media-sets/:mediaSetId/uploads/:uploadId/completion', keyed: true, session: 'complete', access: { permission: 'file.upload' }, writes: true },
   completeOAuthFlow: { method: 'POST', path: '/api/v1/connect/oauth/callback', keyed: false, session: 'complete', access: 'service', writes: false },

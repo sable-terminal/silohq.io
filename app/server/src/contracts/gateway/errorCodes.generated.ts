@@ -465,7 +465,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'compile.metric_unknown', categories: ['not_found'], message: 'you have no metric by that id' },
   { code: 'compile.metric_unreadable', categories: ['conflict'], message: 'it measures something you can no longer see in full' },
   { code: 'compile.misread', categories: [], message: 'Silo could not read that as a question over your data' },
-  { code: 'compile.model_unavailable', categories: [], message: 'Silo\'s AI model refused Silo\'s credentials, so the question was not sent' },
+  { code: 'compile.model_unavailable', categories: [], message: 'the question took longer than Silo allows to compile it' },
   { code: 'compile.name_taken', categories: ['conflict'], message: '<displayName> already has something called <name>: call yours something else' },
   { code: 'compile.name_unchanged', categories: ['validation'], message: 'that is already its name: give it a different one, or remove yours' },
   { code: 'compile.name_unknown', categories: ['not_found'], message: 'you have no name by that id' },

@@ -108,7 +108,11 @@ export type CompileOutcome =
   /** D393: a pipeline of the asker's the message asks to run; Ask offers it to run. */
   | { outcome: 'pipeline_run'; pipeline: { id: string; name: string }; tokensCharged: number; rephraseUncharged: boolean }
   /** ENG-625: a question that needs working out: the computation, for Ask to run as the asker, check and repair. */
-  | { outcome: 'computation'; computation: Computation; purpose: string; draft: Record<string, unknown>; tokensCharged: number; rephraseUncharged: boolean }
+  | {
+    outcome: 'computation'; computation: Computation; purpose: string; draft: Record<string, unknown>; tokensCharged: number; rephraseUncharged: boolean;
+    /** ENG-842: the refusal it was worked out in place of: said instead where it finds nothing. */
+    insteadOf?: { reason: Extract<CompileOutcome, { outcome: 'refusal' }>['reason']; narrowing: string };
+  }
   | { outcome: 'refusal'; reason: 'no_plan' | 'bound_exceeded' | 'capability_missing' | 'unsupported' | 'daily_limit' | 'model_unavailable' | 'source_unavailable' | 'no_match'; narrowing: string | null };
 
 /** A stored plan with the binding of its values (the holder's id: a turn, a view), or a saved object set. */

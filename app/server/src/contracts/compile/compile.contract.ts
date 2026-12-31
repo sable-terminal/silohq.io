@@ -17,7 +17,7 @@
 
 import { z } from 'zod';
 import { keptStep, stepOutcome } from './analysis.contract.ts';
-import { defineContract } from '../endpoint.contract.ts';
+import { defineContract, MAX_TIMEOUT_MS } from '../endpoint.contract.ts';
 import { recordValue } from '../../utils/recordValue.util.ts';
 import { pipelineDocument } from '../workspace/pipeline.contract.ts';
 import { computation, FAILURE_CLASSES } from '../workspace/compute.contract.ts';
@@ -176,6 +176,11 @@ export const compileOutcome = z.discriminatedUnion('outcome', [
   z.object({
     outcome: z.literal('computation'), computation, purpose: recordValue(z.string()), draft: recordValue(z.record(z.string(), z.unknown())),
     charge: charged, compileClass: z.enum(COMPILE_CLASSES),
+    /**
+     * ENG-842: worked out in place of this refusal (ENG-834): a result with nothing in it is not "none" but this refusal,
+     * so a value no record holds is still refused, never answered with nothing (ENG-783).
+     */
+    insteadOf: refusal.optional(),
   }),
   /**
    * Where the caller allows chains (37.8): the question compiled into a chain of analysis steps,
@@ -228,8 +233,10 @@ const purposeSessionIds = z.array(z.uuid()).max(16);
 export const compileQuestion = defineContract({
   service: 'compile', name: 'compileQuestion', method: 'POST', path: '/v1/compilations',
   callers: CALLERS,
-  // Compiled, then run within the executor's bound.
-  timeoutMs: RUN_TIMEOUT_MS + 60_000,
+  // Compiled, then run within the executor's bound. ENG-842: the longest a contract may wait; compile answers inside it
+  // (COMPILE_DEADLINE_MS), so its caller never asks again while it runs ("the first request with this idempotency key is
+  // still running", a retry after 190 s).
+  timeoutMs: MAX_TIMEOUT_MS,
   shed: 'compile', context: 'organisation', idempotency: 'keyed',
   body: z.strictObject({
     /** Length-bounded: a model is charged by the token (spec 26.4). */
