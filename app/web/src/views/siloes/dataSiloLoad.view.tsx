@@ -155,7 +155,7 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
 
   return (
     <Dialog open onClose={onClose} title={`Load a file into ${databaseName}`} size="lg" busy={preview.pending || start.pending}
-      description="Silo reads the file and loads it as you. Nothing reaches the table unless all of it does.">
+      description="The whole file is loaded, or none of it.">
       <div className={styles.stack}>
         <Segmented label="From" name="load-source" value={kind} onChange={(v) => { setKind(v); setSeen(undefined); }}
           options={[{ value: 'upload', label: 'A file on this computer' }, { value: 'bucket', label: 'A bucket' }]} />
@@ -167,7 +167,7 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
             <SelectField label="Connection" value={connectionId} onChange={(e) => { setConnectionId(e.target.value); setSeen(undefined); }}
               placeholder="Choose a bucket connection" options={(connections.data?.connections ?? []).filter((c) => c.status === 'active').map((c) => ({ value: c.id, label: c.name }))} />
             <TextField label="Path" value={path} onChange={(e) => { setPath(e.target.value); setSeen(undefined); }}
-              hint="A file, such as exports/orders.csv, or a folder ending *, such as exports/daily/*, for every file in it." />
+              hint="A file such as exports/orders.csv, or a folder such as exports/daily/*." />
           </div>
         )}
         <FormActions>
@@ -236,7 +236,7 @@ function LoadDialog({ databaseId, databaseName, onClose }: { databaseId: string;
             {badRows === 'skip' ? (
               <SelectField label="At most" value={percent} onChange={(e) => setPercent(e.target.value)}
                 options={['1', '5', '10', '25', '50'].map((p) => ({ value: p, label: `${p}% of the rows` }))}
-                hint="More than this left out, and nothing is loaded. Those left out are counted, with why." />
+                hint="Above this, nothing is loaded." />
             ) : null}
             {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
             <FormActions>

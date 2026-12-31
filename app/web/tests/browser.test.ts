@@ -432,7 +432,7 @@ describe('the web client in a browser', { skip }, () => {
     await page.getByText('Dana Approver then has 7 days to approve it', { exact: false }).waitFor();
     await shot(page, 'entry-sign-up-approver');
     await page.getByRole('button', { name: 'Send for approval' }).click();
-    await page.getByText('Nothing goes to Dana Approver until you open it.').waitFor();
+    await page.getByText('Nothing goes to Dana Approver until you do.', { exact: false }).waitFor();
 
     // The one who asked confirms their address, which sends it.
     const asked = cell.emailed.signups.findLast((l) => l.email === 'eli@juniper.example')!;
@@ -488,7 +488,7 @@ describe('the web client in a browser', { skip }, () => {
     const page = await open();
     await page.goto(`${origin}/claim/#token=${token}`);
     await page.getByRole('heading', { name: 'Set up your organisation' }).waitFor();
-    await page.getByText('You are setting up Harbour Freight on Silo, as its first administrator.', { exact: false }).waitFor();
+    await page.getByText('You\'re setting up Harbour Freight as its admin.', { exact: false }).waitFor();
     assert.equal(await page.getByLabel('Organisation name').inputValue(), 'Harbour Freight');
     assert.equal(page.url(), `${origin}/claim/`, 'the token is taken out of the address');
     await page.getByLabel('Organisation name').fill('Harbour Freight Ltd');

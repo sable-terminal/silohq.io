@@ -91,7 +91,7 @@ function MakeDialog({ onClose }: { onClose: () => void }) {
             <p>Put these in your tool. It signs in until <Time value={made.credential.expiresAt} />, or until you revoke it.</p>
           </Banner>
           <Settings address={made.address} username={made.credential.username} password={made.password} />
-          <p className={styles.muted}>Turn on SSL or TLS in the tool: Silo refuses a connection without it. If the tool asks about prepared statements, leave them to the tool (useServerPrepStmts=false, the usual setting).</p>
+          <p className={styles.muted}>Turn on SSL or TLS in the tool. Leave prepared statements to the tool (useServerPrepStmts=false).</p>
           <FormActions><Button variant="primary" onClick={onClose}>Done</Button></FormActions>
         </div>
       </Dialog>
@@ -100,7 +100,7 @@ function MakeDialog({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onClose={onClose} title="Make a sign-in for a tool" busy={make.pending}
-      description="Your tool signs in with a user name and password made for it. It reads and changes only what you may, as on this page.">
+      description="A user name and password for your tool. It sees only what you may.">
       <div className={styles.stack}>
         <TextField label="What it is for" value={label} onChange={(e) => setLabel(e.target.value)} hint="For example Power BI on my laptop. Only you see it." />
         <Segmented name="days" label="Signs in for" value={days} onChange={setDays}
@@ -129,7 +129,7 @@ export function Tools({ address }: { address: string | null }) {
     );
   }
   return (
-    <Section title="Your own tools" description="Power BI, Tableau, Excel, a notebook or any tool that connects to MySQL can read the Data Silo as you, through Silo. What it reads and changes is what you may, and its statements are listed with yours."
+    <Section title="Your own tools" description="Power BI, Tableau, Excel or any MySQL tool can read the Data Silo as you."
       actions={<Button variant="primary" onClick={() => setMaking(true)}>Make a sign-in for a tool</Button>}>
       <Settings address={address} />
       <QueryView query={list} what="your sign-ins for tools" isEmpty={(d) => d.credentials.length === 0}
@@ -150,7 +150,7 @@ export function Tools({ address }: { address: string | null }) {
       {making ? <MakeDialog onClose={() => setMaking(false)} /> : null}
       <ConfirmDialog open={ending !== undefined} onClose={() => setEnding(undefined)} title={`Revoke ${ending?.label ?? ''}?`} confirmLabel="Revoke it" tone="danger" done="Revoked"
         onConfirm={() => revoke.run({ params: { credentialId: ending!.id } })}>
-        <p>Tools using it stop at their next statement, and it cannot sign in again. Make a new one if you need it.</p>
+        <p>Tools using it stop working.</p>
       </ConfirmDialog>
     </Section>
   );

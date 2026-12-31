@@ -180,12 +180,14 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     // Four rows of names and regions: no structure but rows, so its Table by default, the answer in words above it,
     // each supplier named (a disputed name as each system holds it).
     assert.equal(await tabs.getByRole('tab', { name: 'Table' }).getAttribute('aria-selected'), 'true');
-    await page.getByText(/^4 suppliers: .*Acme Ltd \/ Acme Ltd \(erp\).*\.$/).waitFor();
+    // ENG-859: a short headline above the table; the whole sentence is the Summary.
+    await page.getByText('4 suppliers', { exact: true }).first().waitFor();
     assert.ok(await page.getByRole('tabpanel').getByRole('row').count() >= 5, 'a header and the four north suppliers');
     // The choice is kept for the person: saved, then read again on the next visit.
     const kept = page.waitForResponse((r) => r.url().includes('/render/preferences') && r.request().method() === 'PUT');
     await tabs.getByRole('tab', { name: 'Summary' }).click();
     await kept;
+    await page.getByText(/^4 suppliers: .*Acme Ltd \/ Acme Ltd \(erp\).*\.$/).waitFor();
     await page.reload();
     await page.getByRole('tablist', { name: 'North suppliers: representation' }).getByRole('tab', { name: 'Summary', selected: true }).waitFor();
     assert.deepEqual(problems, []);
@@ -225,7 +227,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await step(3).getByLabel('Measure').selectOption('sum');
     await step(3).getByLabel('Of').selectOption({ label: 'Units' });
     await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await step(2).getByText(/^3 orders: .+\.$/).waitFor();
+    await step(2).getByText(/^3 orders(: .+\.)?$/).first().waitFor();
     // Units by supplier: a ranking (a tab away from its table), each bar by the supplier's name (D410); the bar for Acme,
     // whose name its two systems disagree on (both are shown), followed back to its orders.
     await step(3).getByRole('tab', { name: 'Visual' }).click();
@@ -234,7 +236,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     // The step names the group by its key, the supplier's reference.
     await step(4).getByText(/^The orders behind supplier s01 in step 3$/i).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await step(4).getByText(/^2 orders: .+\.$/).waitFor();
+    await step(4).getByText(/^2 orders(: .+\.)?$/).first().waitFor();
 
     await page.getByRole('button', { name: 'Save as a view' }).click();
     const saving = page.getByRole('dialog', { name: 'Save as a view' });
@@ -242,7 +244,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await saving.getByRole('button', { name: 'Save' }).click();
     await page.waitForURL(/\/ask\/views\/\?view=/);
     await page.getByRole('link', { name: 'Open in Analysis' }).waitFor();
-    await page.getByText(/^2 orders: .+\.$/).waitFor();
+    await page.getByText(/^2 orders(: .+\.)?$/).first().waitFor();
 
     // Bounded at two members, the first step is refused, naming itself, its bound and its count; nothing after it runs.
     await page.goto(start);
@@ -261,8 +263,8 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     const steps = page.getByRole('list', { name: 'Steps' });
     await steps.getByRole('listitem', { name: 'Step 2' }).waitFor();
     await page.getByRole('button', { name: 'Run', exact: true }).click();
-    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^1 order: .+\.$/).waitFor();
-    await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/^2 deliveries: .+\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^1 order(: .+\.)?$/).first().waitFor();
+    await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/^2 deliveries(: .+\.)?$/).first().waitFor();
     assert.deepEqual(problems, []);
   });
 
@@ -341,7 +343,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     const form = page.getByRole('form', { name: 'Create the Warehouse' });
     await form.getByLabel('What it is for').fill('Supplier ratings over time');
     // ENG-680: nothing to choose; it keeps the whole business as Silo maps it.
-    await form.getByText('It copies every kind of record Silo has mapped', { exact: false }).waitFor();
+    await form.getByText('A copy of every kind of record from your systems', { exact: false }).waitFor();
     assert.equal(await form.getByRole('checkbox').count(), 0, 'no types or properties to pick');
     await shot(page, 'warehousing-create');
     const warehousing = form.getByRole('group', { name: 'Warehousing' });

@@ -143,7 +143,7 @@ function IndexTypeDialog({ siloId, definition, held, onClose }: { siloId: string
           </div>
         ) : null}
         <Checkbox label="Search it by meaning too" checked={meaning} onChange={(e) => setMeaning(e.target.checked)}
-          hint="Silo's AI turns each object's text into a vector at each refresh, so a search finds what means the same, not only the same words. Only systems that let Silo's AI read their text; kept in this index, purged with it." />
+          hint="Lets search find what means the same, not only the same words. Only for systems whose text Silo's AI may read." />
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
         <FormActions>

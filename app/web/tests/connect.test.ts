@@ -111,7 +111,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await page.waitForURL(/tab=overview/);
     const steps = page.getByRole('list', { name: 'Setting up Sales CRM' });
     await steps.getByText('1 credential sealed.').waitFor();
-    await steps.getByText(/Running: \d+ done so far.*Once they pass, Silo connects it\.|Its tests passed|The last run did not pass/).waitFor();
+    await steps.getByText(/Running: \d+ done so far\.|^Passed |The last run (failed|stopped)/).waitFor();
     await shot(page, 'connect-setup-steps');
     // Sealed, never shown back.
     await page.getByRole('tab', { name: 'Settings and credentials' }).click();
@@ -200,7 +200,7 @@ describe('Connect in a browser (spec 33.3)', { skip }, () => {
     await page.getByLabel('User').waitFor();
     await page.getByRole('tab', { name: 'Overview' }).click();
     const steps = page.getByRole('list', { name: 'Setting up Orders database' });
-    await steps.getByText(/Made from your PostgreSQL database's own tables, read through your Silo Agent/).waitFor();
+    await steps.getByText(/Made from your PostgreSQL database\. Version/).waitFor();
     await steps.getByText('Its tables', { exact: true }).waitFor();
     await shot(page, 'connect-database-steps');
     assert.deepEqual(problems, []);

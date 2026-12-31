@@ -61,7 +61,7 @@ function Holds({ silo }: { silo: Silo }) {
         To chart a series on an object, give its type a time-series property whose points are this Silo&apos;s connection, object points (series field series,
         time field at, value field value), and map the property to the field naming each object&apos;s series.
       </p>
-      <Section title="Send points" description="Each line a time (ISO 8601; without an offset, UTC) and a value. A time already held is replaced.">
+      <Section title="Send points" description="Each line a time (ISO 8601, UTC if no offset) and a value.">
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await append.run({ params: { siloId: silo.id }, body: { series: [{ name: name.trim(), points: read.points }] } });
@@ -88,7 +88,7 @@ export function SeriesSiloes() {
   const { silo, picker, none } = useSiloChoice('series');
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Series' });
   return (
-    <Page title="Series" description="Copies of series, a time and a value for each point, kept with hourly and daily summaries so long ranges read quickly."
+    <Page title="Series" description="Time series, with hourly and daily summaries."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]} meta={silo !== undefined ? <Badge>{silo.name}</Badge> : undefined}>
       <div className={styles.stack} data-grow-host="">
         {picker}

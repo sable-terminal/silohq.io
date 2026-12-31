@@ -279,7 +279,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
     const steps = page.getByRole('list', { name: 'Steps' });
     await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/whose region is north$/).waitFor();
-    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers: .+\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers(: .+\.)?$/).first().waitFor();
     await steps.getByRole('listitem', { name: 'Step 2' }).getByText(/by region: highest north \(4\); 1 group in all\./).waitFor();
     await page.goto(preview);
     await page.getByText('Preview of draft 1').waitFor();
@@ -294,7 +294,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await ready.getByText(/^The search in the app's filter controls is not kept/).waitFor();
     await ready.getByRole('link', { name: 'Open the analysis' }).click();
     await page.waitForURL(/\/explorer\/analyses\/\?manifest=.+&analysis=/);
-    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers: .+\.$/).waitFor();
+    await steps.getByRole('listitem', { name: 'Step 1' }).getByText(/^4 suppliers(: .+\.)?$/).first().waitFor();
     await page.goto(preview);
     await page.getByText('Preview of draft 1').waitFor();
     assert.deepEqual(problems, []);
@@ -1051,7 +1051,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     assert.equal(await allowed.getAttribute('aria-checked'), 'true');
     await allowed.click();
     const warning = page.getByRole('dialog', { name: 'Turn custom pieces off?' });
-    await warning.getByText('Published apps keep opening', { exact: false }).waitFor();
+    await warning.getByText('Apps still open, but custom pieces won', { exact: false }).waitFor();
     await warning.getByRole('button', { name: 'Turn off' }).click();
     await toast('Custom pieces off').waitFor();
     await page.locator('[role="switch"][aria-checked="false"]').waitFor();

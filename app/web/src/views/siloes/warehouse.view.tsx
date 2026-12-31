@@ -90,8 +90,7 @@ function CreateWarehouse() {
         <TextArea label="What it is for" required rows={2} maxLength={500} value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         <TextField label="Keep for (days)" type="number" min={1} max={3650} value={retention} onChange={(e) => setRetention(e.target.value)} />
         <p className={styles.muted}>
-          It copies every kind of record Silo has mapped from your systems, with all its details, and the links Silo has proven
-          between them. When you connect a system or Silo learns more, it follows. Who may see what stays as it is.
+          A copy of every kind of record from your systems, and how they link, kept up to date. Who may see what stays the same.
         </p>
         <StoreChooser needs="warehouse" onChange={setStore} />
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
@@ -246,7 +245,7 @@ function WarehouseBody({ w }: { w: Warehouse }) {
           {/* ENG-703: exported as Parquet, never stopped by the compute allowance. */}
           <div className={styles.row}><ExportButton label="Export the Warehouse" /></div>
           <Exports />
-          <EmptyNote>A Data Silo is read through Silo. Handing it over and direct SQL access are not available for a Data Silo yet.</EmptyNote>
+          <EmptyNote>Handing over and direct SQL aren&apos;t available for a Data Silo yet.</EmptyNote>
         </>
       ) : null}
       {dialog === 'ledger' ? <LedgerDialog w={w} onClose={() => setDialog(undefined)} /> : null}
@@ -264,7 +263,7 @@ function SqlAccess({ warehouseId }: { warehouseId: string }) {
   const [identity, setIdentity] = useState('');
   const [revoking, setRevoking] = useState<string | undefined>();
   return (
-    <Section title="SQL access" description="Named Google identities that query the dataset directly. A grant ends by itself for anyone whose marked data it would show.">
+    <Section title="SQL access" description="Google accounts that query the dataset directly.">
       <div className={styles.stack} data-grow-host="">
         <QueryView query={grants} what="SQL access" isEmpty={(d) => d.grants.length === 0} empty={<EmptyNote>No one queries it directly yet.</EmptyNote>}>
           {(d) => (
@@ -341,7 +340,7 @@ function HandOver({ w, onClose }: { w: Warehouse; onClose: () => void }) {
         return r;
       }}>
       <div className={styles.stack} data-grow-host="">
-        <p>Its dataset <span className={styles.mono}>{w.dataset}</span> moves to your own project and Silo stops keeping it in step. Every SQL grant Silo made ends. This cannot be undone here.</p>
+        <p>Its dataset <span className={styles.mono}>{w.dataset}</span> moves to your own project and is no longer kept up to date. This can&apos;t be undone.</p>
         <TextField label="Your Google Cloud project" required value={destination} onChange={(e) => setDestination(e.target.value)} />
       </div>
     </ConfirmDialog>

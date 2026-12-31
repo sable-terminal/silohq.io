@@ -71,7 +71,7 @@ export function PurgeDialog({ silo, initialScope = 'silo', onClose }: { silo: Si
   const types = silo.objectTypes.length > 0 ? (vocabulary?.objectTypes ?? []).filter((t) => silo.objectTypes.some((x) => x.objectTypeId === t.id)) : vocabulary?.objectTypes ?? [];
   return (
     <Dialog open onClose={onClose} title={`Purge from ${silo.name}`} size="md" busy={preview.pending || request.pending}
-      description="It is previewed first: what stops working and who must approve. Nothing is removed until it is requested and approved.">
+      description="Previewed first. Nothing is removed until it is approved.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         if (shown === undefined) {
@@ -143,7 +143,7 @@ export function Purges() {
   const openId = idFrom(params.get('purge'));
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Purges' });
   return (
-    <Page title="Purges" description="Deleting what a Silo holds, previewed first and approved where your organisation asks for it, with a receipt of what was removed."
+    <Page title="Purges" description="Deleting what a Silo holds, with a receipt."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}
       actions={silo !== undefined ? <Button variant="danger" icon="trash" onClick={() => setRequesting(true)}>Purge from {silo.name}</Button> : undefined}>
       <div className={styles.stack} data-grow-host="">
@@ -163,7 +163,7 @@ export function Purges() {
         ) : !none ? null : (
           // UI polish, 8 Dec 2026: with no Silo, the page stood empty under its title.
           <EmptyState icon="siloes" title="No Silo to purge from" action={<LinkButton href="/siloes/overview/" icon="siloes">Siloes</LinkButton>}>
-            Purges delete what a Silo keeps. Your organisation keeps nothing in a Silo yet, so there is nothing to purge.
+            Nothing to purge yet.
           </EmptyState>
         )}
       </div>

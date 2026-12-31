@@ -120,9 +120,9 @@ function Available({ overview }: { overview: Overview }) {
       {databaseId !== '' ? <Tables database={usable.find((d) => d.id === databaseId)!} canManage={overview.canManage} /> : null}
       <Databases overview={overview} />
       {overview.warehouseViews !== null ? (
-        <Section title="The Warehouse in SQL" description="Your organisation's Warehouse, as Silo's policy lets you see it: only the types and properties you may see, masked where Silo masks them.">
+        <Section title="The Warehouse in SQL" description="Your organisation's Warehouse, showing only what you may see.">
           <p className={styles.rowEnd}>Read it as <span className={styles.mono}>{overview.warehouseViews}</span><CopyButton value={overview.warehouseViews} label="Copy name" /></p>
-          <p className={styles.muted}>A view for each object type, its changes (<span className={styles.mono}>…__history</span>) and its links. They are your own, and brought up to date before each statement you run, so a change to what you may see takes effect at once.</p>
+          <p className={styles.muted}>A view for each object type, its changes (<span className={styles.mono}>…__history</span>) and its links.</p>
         </Section>
       ) : null}
       {overview.canQuery ? <Tools address={overview.toolsAddress} /> : null}
@@ -194,7 +194,7 @@ function Worksheet({ databases, databaseId, onDatabase, opened }: {
   };
 
   return (
-    <Section title="SQL" description="Run SQL in your organisation's own databases. Ctrl or ⌘ + Enter runs it; a script runs statement by statement and stops at the first that fails.">
+    <Section title="SQL" description="Run SQL in your organisation's own databases. Ctrl or ⌘ + Enter runs it.">
       <div className={styles.stack}>
         <div className={styles.rowEnd}>
           <SelectField label="Database" value={databaseId} onChange={(e) => onDatabase(e.target.value)}
@@ -235,7 +235,7 @@ function Outcome({ statement: s, result, progress }: { statement: Statement; res
     );
   }
   const took = seconds(s);
-  if (result === null) return <p className={styles.muted} role="status">{step}Done{took === undefined ? '' : ` in ${took}`}. The result is no longer kept: run it again to see it.</p>;
+  if (result === null) return <p className={styles.muted} role="status">{step}Done{took === undefined ? '' : ` in ${took}`}. Run it again to see the result.</p>;
   if (result.columns.length === 0) {
     return <p role="status">{step}Done{took === undefined ? '' : ` in ${took}`}.{s.rowsAffected === null ? '' : ` ${plural(s.rowsAffected, 'row')} changed.`}</p>;
   }
@@ -299,8 +299,8 @@ function Tables({ database, canManage }: { database: Database; canManage: boolea
         title={`Remove deleted rows from ${removing ?? ''} now?`} confirmLabel="Remove them now" tone="danger"
         done="Started: Silo will tell you when the deleted rows have left storage"
         onConfirm={() => remove.run({ params: { databaseId: database.id, table: removing! } })}>
-        <p>Rows already deleted from this table leave storage now, rather than after seven days. Use this for a request to erase someone&apos;s data.</p>
-        <p>Every earlier version of the table goes with them, so it can no longer be read as it was at an earlier time. Its rows as they are now stay. Rows a branch or tag of the table still holds stay until that branch or tag is removed. This cannot be undone.</p>
+        <p>Deleted rows are removed from storage now, not after seven days. Use this to erase someone&apos;s data.</p>
+        <p>Earlier versions of the table go too. Its current rows stay. This can&apos;t be undone.</p>
       </ConfirmDialog>
       {read.data !== undefined ? <Functions detail={read.data} /> : null}
     </>
@@ -369,7 +369,7 @@ function NewDatabase({ prefix, iceberg, onClose }: { prefix: string; iceberg: bo
   const valid = /^[a-z][a-z0-9_]{0,39}$/.test(clean);
   return (
     <Dialog open onClose={onClose} title="New database" busy={create.pending}
-      description="A database of your organisation's own, kept in its storage. You can read and write it; give others access once it is made.">
+      description="A database of your organisation's own, to read and write.">
       <form className={styles.stack} onSubmit={async (e) => {
         e.preventDefault();
         const r = await create.run({ body: { name: clean, ...(about.trim() === '' ? {} : { description: about.trim() }), ...(format === 'iceberg' ? { format } : {}) } });
@@ -418,7 +418,7 @@ function Access({ database, onClose }: { database: Database; onClose: () => void
 function History({ onOpen }: { onOpen: (s: Statement) => void }) {
   const list = useQuery('listDataSiloStatements', { query: { limit: 25 } });
   return (
-    <Section title="Your recent statements" description="Only you see these. Results are kept for a day; statements for 30 days.">
+    <Section title="Your recent statements" description="Only you see these. Results are kept for a day.">
       <QueryView query={list} what="your statements" isEmpty={(d) => d.statements.length === 0} empty={<EmptyNote>None yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Your recent statements" dense rows={d.statements} rowKey={(s) => s.id} columns={[

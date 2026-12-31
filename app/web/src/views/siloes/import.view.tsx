@@ -54,7 +54,7 @@ export function ImportSiloes() {
   const { silo, picker, none } = useSiloChoice('import');
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Import' });
   return (
-    <Page title="Import" description="Files and watched locations read into objects, each by a definition you publish; anything read only near its label or inferred waits for a person."
+    <Page title="Import" description="Files read into objects, each by a definition you publish."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       <div className={styles.stack} data-grow-host="">
         {picker}
@@ -126,9 +126,9 @@ function ReadWithDialog({ silo, file, definitions, onClose }: { silo: Silo; file
   const [definitionId, setDefinitionId] = useState(definitions[0]?.id ?? '');
   return (
     <Dialog open onClose={onClose} title={`Read ${file.filename}`} size="md" busy={read.pending}
-      description="The definition says how the file becomes objects. Later files uploaded the same way are read with it too.">
+      description="How the file becomes objects. Later files are read the same way.">
       {definitions.length === 0 ? (
-        <EmptyNote>No definition yet. Under Definitions, choose Draft from a file, then publish it: the file is then read with it.</EmptyNote>
+        <EmptyNote>No definition yet. Under Definitions, choose Draft from a file, then publish it.</EmptyNote>
       ) : (
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
@@ -192,7 +192,7 @@ function UploadDialog({ silo, onClose }: { silo: Silo; onClose: () => void }) {
       }}>
         <SelectField label="Through" value={sourceId} onChange={(e) => setSourceId(e.target.value)}
           options={[{ value: '', label: 'A new upload point: kept, read once you choose how' }, ...uploads.map((s) => ({ value: s.id, label: `Upload point made ${new Date(s.createdAt).toLocaleDateString('en-GB')}: ${defName(s.definitionId)}` }))]}
-          hint="A file kept unread is read once you draft a definition from it (under Definitions) and publish it." />
+          hint="Not read yet. Draft a definition from it under Definitions and publish it." />
         <FileField label="File" required inputRef={input} />
         <RadioGroup label="It is" name="special" value={special} onChange={(v) => setSpecial(v as typeof special)}
           options={[{ value: '', label: 'Data or a document' }, { value: 'site_plan', label: 'A site plan, for the Clone Canvas' }, { value: 'asset_model', label: 'A 3D model of an asset' }]} />
@@ -248,7 +248,7 @@ function Sources({ silo }: { silo: Silo }) {
             onChange={(e) => setDefinitionId(e.target.value)} options={live.map((d) => ({ value: d.id, label: `Version ${d.version} (${humanise(d.route).toLowerCase()})` }))}
             hint={live.length === 0 ? 'Publish a definition first.' : undefined} />
           {kind === 'watched' ? <TextField label="Read every (minutes)" type="number" min={5} max={10_080} value={every} onChange={(e) => setEvery(e.target.value)} />
-            : <Checkbox label="Only the newest file counts" hint="Each file read replaces the rows of the ones before it, as a weekly list or a pipeline's output does. The earlier files are kept." checked={latest} onChange={(e) => setLatest(e.target.checked)} />}
+            : <Checkbox label="Only the newest file counts" hint="Each new file replaces the rows of the one before. Earlier files are kept." checked={latest} onChange={(e) => setLatest(e.target.checked)} />}
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <FormActions>
             <Button onClick={() => setMaking(false)}>Cancel</Button>
@@ -273,7 +273,7 @@ function Definitions({ silo }: { silo: Silo }) {
   const [fileId, setFileId] = useState('');
   return (
     <div className={styles.stack} data-grow-host="">
-      <Section title="Definitions" description="How a file becomes objects: each object, its identifier, and each field with where it is read from."
+      <Section title="Definitions" description="How a file becomes objects, field by field."
         actions={
           <div className={styles.row}>
             <Button onClick={() => setDialog('prebuilt')}>From the catalogue</Button>
@@ -294,7 +294,7 @@ function Definitions({ silo }: { silo: Silo }) {
           )}
         </QueryView>
       </Section>
-      <Section title="Documents read by the model" description="A model drafts how a document is laid out and reads its values, under the carve-out you acknowledged: what it reads is sent to the model provider. A person checks any value the model inferred or found only near its label.">
+      <Section title="Documents read by the model" description="An AI model reads the document; what it reads is sent to the model provider. A person checks any value it guessed.">
         <div className={styles.row}>
           <Button pending={carveout.pending} blocked={carveout.blocked} onClick={() => void carveout.run({ params: { siloId: silo.id } }).then((r) => r.ok && say('Acknowledged for this Silo'))}>Acknowledge the carve-out for this Silo</Button>
           {carveout.data !== undefined ? <span className={styles.muted}>Acknowledged <Time value={carveout.data.acknowledgedAt} />.</span> : null}
@@ -303,7 +303,7 @@ function Definitions({ silo }: { silo: Silo }) {
         {carveout.error !== undefined ? <ErrorMessage error={carveout.error} /> : null}
       </Section>
       <Dialog open={dialog === 'draft'} onClose={() => setDialog(undefined)} title="Draft a definition from a file" size="md" busy={draft.pending}
-        description="A table (CSV, TSV, Excel or fixed-width) is read from its header, positions and value types without a model; a document is read by the model, once the carve-out is acknowledged. Nothing is published until you do.">
+        description="Tables (CSV, TSV, Excel or fixed-width) are read without AI; documents are read by an AI model. Nothing is published until you do.">
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await draft.run({ params: { siloId: silo.id }, body: { fileId } });
@@ -400,7 +400,7 @@ function ToConfirm({ silo }: { silo: Silo }) {
   const [open, setOpen] = useState<string | undefined>();
   const one = useQuery('getSiloExtraction', open === undefined ? null : { params: { siloId: silo.id, extractionId: open } });
   return (
-    <Section title="To confirm" description="Values read near their label, or inferred by the model: each waits for a person before it is relied on.">
+    <Section title="To confirm" description="Values the model guessed. Each waits for a person to check it.">
       <QueryView query={list} what="Values to confirm" isEmpty={(d) => d.extractions.length === 0} empty={<EmptyState icon="check" title="Nothing waiting">Every value read from its documents is confirmed or exact.</EmptyState>}>
         {(d) => (
           <DataTable label="Values to confirm" rows={d.extractions} rowKey={(x) => x.id} columns={[

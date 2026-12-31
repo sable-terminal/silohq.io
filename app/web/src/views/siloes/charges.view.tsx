@@ -33,7 +33,7 @@ export function Charges() {
   const charges = useQuery('listSiloCharges', { query: period === '' ? {} : { period } }, { keepPrevious: true });
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Silo usage' });
   return (
-    <Page title="Usage" description="What each Silo held, read and sent in a month. You pay for storage upfront with your plan or contract, so this is counted against what you bought, never billed afterwards: Settings, Billing shows everything you hold against it." crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
+    <Page title="Usage" description="What each Silo held, read and sent in a month. It counts against the storage you bought; it is never billed afterwards." crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       <div className={styles.stack} data-grow-host="">
         <div className={styles.rowEnd}>
           <SelectField label="Month" value={period} onChange={(e) => setPeriod(e.target.value)} options={[{ value: '', label: 'The latest' }, ...months()]} />

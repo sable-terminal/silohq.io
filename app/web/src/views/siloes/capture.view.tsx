@@ -43,7 +43,7 @@ export function Capture() {
   const { silo, picker, none } = useSiloChoice('capture');
   usePageContext({ scope: { kind: 'page', page: 'siloes' }, scopeLabel: 'Capture' });
   return (
-    <Page title="Capture" description="The change history of the properties you choose: what timelines, history detectors, process mining and observed lead times read."
+    <Page title="Capture" description="The change history of the properties you choose."
       crumbs={[{ label: 'Siloes', href: '/siloes/overview/' }]}>
       <div className={styles.stack} data-grow-host="">
         {picker}
@@ -90,7 +90,7 @@ function CaptureSilo({ silo }: { silo: Silo }) {
           if (r.ok) say('No more of its history is kept');
           return r;
         }) : Promise.resolve({ ok: true }))}>
-        <p>No new change is kept. What is kept already stays until its retention ends or it is purged.</p>
+        <p>No new changes are kept. What is kept stays.</p>
       </ConfirmDialog>
     </div>
   );
@@ -164,7 +164,7 @@ function LedgerDialog({ silo, onClose }: { silo: Silo; onClose: () => void }) {
         {mode === 'values' ? (
           <Banner tone="warn" title="Values are kept">
             <div className={styles.stackTight}>
-              <span>The values before and after each change are copied into this Silo, with its retention and markings; people who may not see a value are not shown it.</span>
+              <span>The value before and after each change is kept here.</span>
               <Checkbox label="I understand values are kept here" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
             </div>
           </Banner>

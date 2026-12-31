@@ -304,7 +304,7 @@ describe('Developer Mode in a browser (ENG-722)', { skip }, () => {
     // Simulations have their own budget beside tokens (D-29, ENG-734).
     await admin.getByLabel('Each person, simulations').fill('40');
     await admin.getByLabel('Each credential or tool, simulations').fill('10');
-    await admin.getByText('the owner of the credential or tool, are told at 80% and at 100%', { exact: false }).waitFor();
+    await admin.getByText('You\'re told at 80% and 100%.', { exact: false }).waitFor();
     await admin.getByLabel('Longest a credential lasts, days').fill('30');
     // Background work from code has its own time limit, whatever its token (ENG-732).
     assert.equal(await admin.getByLabel('Longest background work from code runs, minutes').inputValue(), '360');

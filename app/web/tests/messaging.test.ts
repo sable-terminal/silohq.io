@@ -36,6 +36,7 @@ const IN_PLACE: Readonly<Record<string, string>> = {
   'views/ask/shared.view.tsx run': 'the answer, worked out for the person, appears in place, or why it could not be',
   'views/ask/artifact.view.tsx edit': 'the new version shows in the pane, and its status line says it was saved and as which version',
   'views/ask/thread.view.tsx make': 'the analysis opens',
+  'views/ask/workspaceBoard.view.tsx make': 'the answer opens in its editor, or its export says how it went (ENG-860)',
   'views/ask/thread.view.tsx ask': 'the answer appears in the thread',
   'views/ask/threads.view.tsx rename': 'the thread\'s name changes',
   'views/ontology/metrics.view.tsx branch': 'part of defining a metric, which says its own outcome: defined, or proposed',

@@ -79,7 +79,7 @@ function AllSiloes() {
   const enabled = setting.data?.enabled === true;
   const nameOf = (id: string) => web.data?.siloes.find((s) => s.id === id)?.name ?? 'a Silo';
   return (
-    <Page title="Siloes" description="What Silo keeps for you, where, for how long and why. Every Silo can be wiped."
+    <Page title="Siloes" description="What Silo keeps for you, where and for how long."
       actions={enabled ? <Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New Silo</Button> : undefined}>
       <div className={styles.stack} data-grow-host="">
         {enable.error !== undefined ? <ErrorMessage error={enable.error} /> : null}
@@ -137,7 +137,7 @@ function NewSilo({ onClose }: { onClose: () => void }) {
   // D326: an Import or series Silo may be kept in the organisation's own store; the others stay in Silo's.
   const keeps = kind === 'import' || kind === 'series';
   return (
-    <Dialog open onClose={onClose} title="New Silo" size="md" busy={pending} description="It keeps only what you choose, where your organisation's cell is, for as long as you say, and can be wiped.">
+    <Dialog open onClose={onClose} title="New Silo" size="md" busy={pending} description="It keeps only what you choose, for as long as you say.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const body = { name: name.trim(), purpose: purpose.trim(), retentionDays: Math.max(1, Math.min(36_500, Number(retention) || 365)) };
@@ -208,7 +208,7 @@ function SiloPage({ siloId }: { siloId: string }) {
             <ul className={styles.plainList}>{s.objectTypes.map((t) => <li key={t.objectTypeId}>{lookup?.typeName(t.objectTypeId, true) ?? 'A type'}: {t.properties.length === 0 ? 'every property' : t.properties.join(', ')}</li>)}</ul>
           </Section>
         ) : null}
-        <Section title="Retention" description="How long it keeps what it holds. Shorter, what is older is removed at the next sweep.">
+        <Section title="Retention" description="How long it keeps things. Older items are removed.">
           <form className={styles.rowEnd} onSubmit={async (e) => {
             e.preventDefault();
             const r = await change.run({ params: { siloId }, body: { retentionDays: Math.max(1, Math.min(36_500, Number(retention) || s.retentionDays)) } });
@@ -220,7 +220,7 @@ function SiloPage({ siloId }: { siloId: string }) {
           {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
         </Section>
         <Section title="Purges" actions={<LinkButton size="sm" variant="link" href={hrefWith('/siloes/purges/', { silo: s.id })}>Its purges and receipts</LinkButton>}>
-          <p className={styles.muted}>A purge is previewed first, approved where your organisation asks for it, and leaves a receipt.</p>
+          <p className={styles.muted}>A purge is previewed first and leaves a receipt.</p>
         </Section>
       </div>
       {purging ? <PurgeDialog silo={s} onClose={() => setPurging(false)} /> : null}

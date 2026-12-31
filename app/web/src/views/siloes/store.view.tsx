@@ -120,7 +120,7 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
         <RadioGroup name="where" label="Where the Warehouse is kept" value={place} onChange={(v) => { setWhere(v); setChecked(undefined); }}
           options={[
             ...(dataSiloOffered ? [{ value: 'data_silo' as const, label: 'Data Silo',
-              hint: 'Silo\'s own warehouse, in your organisation\'s cell: in storage of its own, under Silo\'s protection and your markings.' }] : []),
+              hint: 'Silo\'s own warehouse, in storage of its own.' }] : []),
             ...(siloOffered ? [{ value: 'silo' as const, label: 'Silo-managed BigQuery',
               hint: 'Google BigQuery, run by Silo for your organisation in your cell\'s region, under your markings.' }] : []),
             { value: 'own' as const, label: 'Your own warehouse', hint: onSite ? 'A schema in one of your databases on site, reached through your Silo Agent.'
@@ -129,7 +129,7 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
       ) : (
         <RadioGroup name="where" label="Its copy" value={place === 'own' ? 'own' : 'silo'} onChange={(v) => { setWhere(v); setChecked(undefined); }}
           options={[
-            { value: 'silo', label: 'Silo\'s storage', hint: 'In your organisation\'s cell, under Silo\'s protection and your markings. The usual choice.' },
+            { value: 'silo', label: 'Silo\'s storage', hint: 'Kept by Silo. The usual choice.' },
             { value: 'own', label: 'Your own store', hint: onSite
               ? 'One of your databases, file shares or SFTP servers on site, reached through your Silo Agent.'
               : 'One of your databases, warehouses, buckets or file stores, on site or in your cloud.' },
@@ -178,7 +178,7 @@ export function StoreChooser({ needs, onChange }: { needs: StoreNeeds; onChange:
                 if (keptIn === undefined) return;
                 void check.run({ body: keptIn }).then((r) => { if (r.ok) setChecked({ key, result: r.data }); });
               }}>{passed ? 'Check again' : 'Check the store'}</Button>
-            {result === undefined ? <span className={styles.muted}>Silo writes, reads back and removes a scratch table or file there, and leaves nothing behind.</span>
+            {result === undefined ? <span className={styles.muted}>Silo writes, reads and removes a test table or file there.</span>
               : passed ? <Badge tone="ok">Every check held</Badge> : <Badge tone="danger">A check failed</Badge>}
           </div>
           {check.error !== undefined ? <ErrorMessage error={check.error} /> : null}
@@ -208,7 +208,7 @@ function StoreGuide({ needs, onSite }: { needs: StoreNeeds; onSite: boolean }) {
     <details className={styles.muted}>
       <summary>How to get your store ready</summary>
       <ol>
-        <li>Connect the store as you connect any system, with a login of its own for Silo, and run its write tests from its page. Only a system that has passed them can keep a Silo.</li>
+        <li>Connect the store like any system, with its own login for Silo, and pass its write tests.</li>
         {needs !== 'series' ? (
           <li>For rows: make a schema for Silo ({onSite ? 'a database in MySQL' : 'a dataset in BigQuery, a database in MySQL'}) and let Silo&apos;s login create, read, change and drop tables in it, and nothing outside it. In Postgres, for example: <code>create schema silo_copies; grant usage, create on schema silo_copies to silo_login;</code></li>
         ) : null}
@@ -216,11 +216,11 @@ function StoreGuide({ needs, onSite }: { needs: StoreNeeds; onSite: boolean }) {
           <li>For files: choose a folder for Silo {onSite ? 'on the file share or SFTP server' : 'in the bucket or file store'}, and let the connection&apos;s login put, read, list and delete files under it.</li>
         ) : null}
         {onSite ? (
-          <li>This Silo keeps copies on site only: in a database, file share or SFTP server reached through your Silo Agent, as its reads are. A cloud warehouse or bucket is refused.</li>
+          <li>This Silo keeps copies on site only, reached through your Silo Agent. Cloud stores can&apos;t be used.</li>
         ) : (
-          <li>A database on site or in your own network is reached through your Silo Agent, as its reads are; Snowflake, Databricks and BigQuery over their own APIs.</li>
+          <li>On-site databases through your Silo Agent; Snowflake, Databricks and BigQuery directly.</li>
         )}
-        <li>Then check the store here. Each step says whether it held and, if not, what your system said.</li>
+        <li>Then check the store here.</li>
       </ol>
     </details>
   );

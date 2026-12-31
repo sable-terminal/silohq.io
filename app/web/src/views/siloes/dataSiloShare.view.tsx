@@ -96,7 +96,7 @@ export function ShareDatabaseDialog({ databaseId, databaseName, onClose }: { dat
 
   return (
     <Dialog open onClose={onClose} title={`Share from ${databaseName}`} size="lg" busy={offer.pending}
-      description="Another organisation in this Silo reads what you choose, and nothing else. They cannot change it, and you can withdraw it at any time.">
+      description="Another organisation can read what you choose. Withdraw it at any time.">
       <div className={styles.stack}>
         <QueryView query={read} what="the database's tables" isEmpty={(d) => d.tables.length === 0} empty={<EmptyNote>This database has no tables to share yet.</EmptyNote>}>
           {() => (
@@ -118,7 +118,7 @@ export function ShareDatabaseDialog({ databaseId, databaseName, onClose }: { dat
           )}
         </QueryView>
         <TextField label="Name of the share" value={name} onChange={(e) => setName(e.target.value.toLowerCase())}
-          hint="Lower-case letters, digits and underscores. They choose the name it has on their side." />
+          hint="Lower-case letters, digits and underscores." />
         <TextField label="About it (optional)" value={about} onChange={(e) => setAbout(e.target.value)} />
         <p className={styles.muted}>{COPY_NOTE}</p>
         {offer.error !== undefined ? <ErrorMessage error={offer.error} /> : null}
@@ -181,7 +181,7 @@ function AcceptShareDialog({ onClose }: { onClose: () => void }) {
               <p>The offer runs out <Time value={seen.offerExpiresAt} />.</p>
             </Banner>
             <TextField label="Name of the database here" value={name} onChange={(e) => setName(e.target.value.toLowerCase())}
-              hint="You can read it at once under this name; give your people access as to any database. Nobody here can change it." />
+              hint="Read it under this name. Nobody here can change it." />
             <p className={styles.muted}>Your people can copy what is shared into your own databases. A copy stays if {seen.from} withdraws the share; the share itself ends at once.</p>
             {accept.error !== undefined ? <ErrorMessage error={accept.error} /> : null}
             <FormActions>

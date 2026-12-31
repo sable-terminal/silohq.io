@@ -145,7 +145,7 @@ function StreamDialog({ databaseId, databaseName, onClose }: { databaseId: strin
 
   return (
     <Dialog open onClose={onClose} title={`Stream from Kafka into ${databaseName}`} size="lg" busy={topics.pending || sample.pending || create.pending}
-      description="Silo reads the topic through the connection and loads it batch by batch, as you. Each batch reaches the table whole or not at all.">
+      description="Silo loads the topic into the table, batch by batch.">
       <div className={styles.stack}>
         <div className={styles.rowEnd}>
           <SelectField label="Kafka connection" value={connectionId} onChange={(e) => { setConnectionId(e.target.value); setFound(undefined); setSeen(undefined); setObject(''); }}
@@ -226,7 +226,7 @@ function StreamDialog({ databaseId, databaseName, onClose }: { databaseId: strin
             {badRows === 'skip' ? (
               <SelectField label="At most" value={percent} onChange={(e) => setPercent(e.target.value)}
                 options={['1', '5', '10', '25', '50'].map((p) => ({ value: p, label: `${p}% of a batch's rows` }))}
-                hint="More than this in a batch, and the batch is not loaded: the stream pauses and says why. Those left out are counted." />
+                hint="Above this, the batch isn't loaded and the stream pauses." />
             ) : null}
             {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
             <FormActions>
@@ -303,7 +303,7 @@ function StreamDetail({ stream, name, onClose }: { stream: Stream; name: string;
         </p>
         {now.messagesExpired > 0 ? (
           <Banner tone="warn" title={`${plural(now.messagesExpired, 'message')} had gone from the topic before Silo read ${now.messagesExpired === 1 ? 'it' : 'them'}`}>
-            The topic keeps messages for a limited time. Keep them longer there, or keep the stream running, so none are missed.
+            The topic keeps messages for a limited time. Keep the stream running so none are missed.
           </Banner>
         ) : null}
         {now.failureMessage !== null ? (
@@ -315,7 +315,7 @@ function StreamDetail({ stream, name, onClose }: { stream: Stream; name: string;
         {failed ? (
           <SelectField label="When resumed, leave out rows that do not fit" value={allow} onChange={(e) => setAllow(e.target.value)} placeholder={`As now: ${now.maxRejectedPercent}% of a batch`}
             options={['1', '5', '10', '25', '50'].map((p) => ({ value: p, label: `Up to ${p}% of a batch's rows` }))}
-            hint="Try the batch again allowing this share of its rows to be left out, or go on past it: its messages are then not loaded." />
+            hint="Try the batch again allowing this share of rows to be left out, or skip it." />
         ) : null}
         {now.batches !== undefined && now.batches.length > 0 ? (
           <DataTable label="Latest batches" dense rows={now.batches} rowKey={(b) => String(b.sequence)} columns={[
@@ -343,7 +343,7 @@ function StreamDetail({ stream, name, onClose }: { stream: Stream; name: string;
       </div>
       <ConfirmDialog open={stopping} onClose={() => setStopping(false)} title={`Stop the stream into ${now.table}?`} confirmLabel="Stop it" tone="danger" done="Stopped"
         onConfirm={() => stop.run({ params: { streamId: stream.id } })}>
-        <p>It reads nothing more from the topic. The rows it loaded stay in the table, and another stream can fill the table.</p>
+        <p>It stops reading the topic. Rows already loaded stay.</p>
       </ConfirmDialog>
     </Dialog>
   );

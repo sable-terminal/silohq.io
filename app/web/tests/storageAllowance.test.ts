@@ -86,7 +86,7 @@ describe('Storage on the billing page (ENG-682; D-59: every store)', { skip }, (
     await shot(page, 'billing-data-silo-storage');
     await section.getByRole('button', { name: 'Add more storage' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add more storage' });
-    await dialog.getByText('Nothing is charged', { exact: false }).waitFor();
+    await dialog.getByText('Nothing changes until you approve it.', { exact: false }).waitFor();
     await dialog.getByLabel('More storage (TB)').fill('1.5');
     await dialog.getByLabel('Anything Silo should know (optional)').fill('A new plant joins in March');
     await dialog.getByRole('button', { name: 'Ask for a quote' }).click();
@@ -110,7 +110,7 @@ describe('Storage on the billing page (ENG-682; D-59: every store)', { skip }, (
     await shot(page, 'billing-data-silo-compute-used');
     await section.getByRole('button', { name: 'Add more compute' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add more compute' });
-    await dialog.getByText('Nothing is charged', { exact: false }).waitFor();
+    await dialog.getByText('Nothing changes until you approve it.', { exact: false }).waitFor();
     await dialog.getByLabel('More compute (hours)').fill('20');
     await dialog.getByRole('button', { name: 'Ask for a quote' }).click();
     await page.getByText('Sent to Silo for a quote', { exact: false }).waitFor();

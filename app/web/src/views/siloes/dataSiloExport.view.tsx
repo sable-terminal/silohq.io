@@ -37,7 +37,7 @@ export function ExportButton({ databaseId, label = 'Export' }: { databaseId?: st
     <>
       <Button icon="download" pending={start.pending} blocked={start.blocked}
         onClick={() => void start.run({ body: databaseId === undefined ? {} : { databaseId } })
-          .then((r) => r.ok && say('Export started: it is made in the background. Download its files from Your exports when it is ready.'))}>{label}</Button>
+          .then((r) => r.ok && say('Export started. Download it from Your exports when it is ready.'))}>{label}</Button>
       {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
     </>
   );
@@ -52,7 +52,7 @@ export function Exports({ names }: { names?: ReadonlyMap<string, string> }) {
   const what = (e: Export): string => (e.databaseId === null ? 'The Warehouse' : names?.get(e.databaseId) ?? 'A database');
   const shown = list.data?.exports.find((e) => e.id === open);
   return (
-    <Section title="Your exports" description="Exports you made, as Parquet files with their schema. Exporting is never stopped by your compute allowance. Only you see these.">
+    <Section title="Your exports" description="Your exports, as Parquet files. Only you see these.">
       <QueryView query={list} what="your exports" isEmpty={(d) => d.exports.length === 0} empty={<EmptyNote>None yet. Export a database from its tables.</EmptyNote>}>
         {(d) => (
           <DataTable label="Your exports" dense rows={d.exports} rowKey={(e) => e.id} columns={[
@@ -132,8 +132,7 @@ function ExportFiles({ exported }: { exported: Export }) {
       {e.status === 'succeeded' && e.removedAt === null ? (
         <>
           <p className={styles.muted}>
-            {plural(e.tables ?? 0, 'table')}, {plural(e.rows ?? 0, 'row')}, kept until <Time value={e.expiresAt!} />.
-            Whole numbers, floating-point numbers and true-or-false values are written as such; every other value as the Data Silo's own text, exactly. schema.json names each column's type.
+            {plural(e.tables ?? 0, 'table')}, {plural(e.rows ?? 0, 'row')}, kept until <Time value={e.expiresAt!} />. schema.json names each column's type.
           </p>
           {saving !== undefined ? <Banner tone="info" title={`Saving ${saving.name}`}>{saving.total > 0 ? `${formatBytes(saving.done)} of ${formatBytes(saving.total)}` : 'Starting'}</Banner> : null}
           {failed !== undefined ? <ErrorMessage error={isApiError(failed) ? failed : new Error(failed instanceof Error ? failed.message : 'The file could not be saved')} /> : null}
