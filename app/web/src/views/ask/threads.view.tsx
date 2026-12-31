@@ -7,6 +7,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import { BrandIcon } from '../../components/brand.component.tsx';
 import { Badge } from '../../components/badge.component.tsx';
 import { Button, IconButton } from '../../components/button.component.tsx';
 import { ConfirmDialog, Dialog } from '../../components/dialog.component.tsx';
@@ -113,7 +114,7 @@ export function Threads() {
       <section className={styles.main} aria-label="Thread">
         {threadId === undefined ? (
           <div className={styles.hello}>
-            <span className={styles.helloMark} aria-hidden="true"><Icon name="sparkle" size={26} /></span>
+            <span className={styles.helloMark} aria-hidden="true"><BrandIcon /></span>
             <h2 className={styles.helloTitle}>What would you like to know?</h2>
             <p className={styles.helloLead}>Ask in plain words. Every figure says where it came from.</p>
             <Composer large onAsk={async (body) => start({}, body.question, body.effort)} pending={create.pending} blocked={create.blocked} error={create.error} />
@@ -205,7 +206,8 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
         <h2 className={styles.threadHeading}>
           <button type="button" className={styles.titleButton} onClick={() => setRenaming(true)} disabled={rename.blocked !== undefined}
             title="Rename this thread" aria-label={`${title ?? 'Thread'}: rename`}>
-            <span className={styles.titleText}>{title ?? 'Thread'}</span>
+            {/* ENG-859: a thread nobody named is headed by its first question, as the list shows it. */}
+            <span className={styles.titleText}>{title === 'New thread' && questions[0] !== undefined ? questions[0] : title ?? 'Thread'}</span>
             <Icon name="edit" size={13} />
           </button>
         </h2>

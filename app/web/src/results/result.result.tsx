@@ -14,6 +14,7 @@ import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Badge } from '../components/badge.component.tsx';
 import { Button } from '../components/button.component.tsx';
+import { Icon } from '../components/icon.component.tsx';
 import { SelectField } from '../components/field.component.tsx';
 import { ResultTable, type TableChoice } from '../components/result.component.tsx';
 import { ErrorMessage, Loading } from '../components/states.component.tsx';
@@ -358,56 +359,63 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
       </div>
     );
   }
+  const source = readFrom(result, names);
   return (
     <div className={styles.result}>
-      {/* The answer in words leads, whichever representation is shown below it. */}
-      {current !== 'prose' && said[0] !== undefined ? <p className={styles.lead}>{said[0]}</p> : null}
-      {/* Where it came from and when, in every representation (the systems read is the first thing a reviewer asks). */}
-      {current !== 'prose' && readFrom(result, names) !== undefined ? <p className={styles.muted}>{readFrom(result, names)}</p> : null}
-      <div className={styles.bar}>
-        <Tabs label={`${label}: representation`} tabs={REPRESENTATIONS} current={current} onChange={choose} group={group} />
-        {current === 'view' && shape.fits.length > 1 ? (
-          <span className={styles.showAs}>
-            <SelectField label="Show as" value={shown} onChange={(e) => overrideTo(e.target.value as Archetype)}
-              options={shape.fits.map((a) => ({ value: a, label: a === authored && a !== chosen ? `${ARCHETYPE_LABEL[a]} (the author's choice)` : ARCHETYPE_LABEL[a] }))} />
-          </span>
-        ) : null}
-      </div>
-      <Flags result={result} />
-      <TabPanel id={current} group={group}>
-        {current === 'prose' ? (
-          <div className={styles.prose}>
-            {sentences.slice(0, sentences.length - context.length).map((s, i) => <p key={i} className={i === 0 ? styles.lead : undefined}>{s}</p>)}
-            <Narrative queryId={result.queryId} question={question} />
-            {context.length > 0 ? <ul className={styles.context}>{context.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
-          </div>
-        ) : current === 'view' ? (
-          <>
-            {!shape.whole ? <p className={styles.muted}>The answer runs to {plural(result.page.count, 'page')}; it is drawn as a table, since a picture of part of it would mislead.</p> : null}
-            {archetype !== undefined && authored === undefined && override === undefined ? (
-              <p className={styles.muted}>Drawn as {articled(ARCHETYPE_LABEL[chosen])}: this answer&rsquo;s shape does not fit {articled(ARCHETYPE_LABEL[archetype])}, the author&rsquo;s choice.</p>
-            ) : null}
-            {shown === 'table' && counted !== undefined ? (
-              <>
-                <p className={styles.muted}>The {plural(result.total, 'record')} counted by {counted.column.displayName.toLowerCase()}; each one is in Table.</p>
-                <RankingView {...props} result={counted.result} shape={shapeOf(counted.result)} selected={undefined} onSelect={() => undefined} />
-              </>
-            ) : <Archetypal archetype={shown} {...props} />}
-          </>
-        ) : (
-          <>
-            {dataPage !== undefined ? <ResultTable page={dataPage} columns={result.columns} label={label} selected={selection} rowAction={rowAction}
-              choice={table === undefined ? undefined : { ...table, whole: result.page.count <= 1, pages: result.page.count }} /> : page.status === 'error' ? <ErrorMessage error={page.error} onRetry={page.refetch} /> : <Loading label="Reading the page" block={false} />}
-            {result.page.count > 1 ? (
-              <div className={styles.pager}>
-                <Button size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)} icon="chevronLeft">Previous</Button>
-                <span className={styles.muted}>Page {index + 1} of {result.page.count}</span>
-                <Button size="sm" disabled={index + 1 >= result.page.count} onClick={() => setIndex(index + 1)} iconEnd="chevronRight">Next</Button>
+      {/* The answer in words leads, whichever representation is shown below it: above a table or a picture, in brief
+          (ENG-859: "10 cost lines", not every one named; Summary says it whole). */}
+      {current !== 'prose' && said[0] !== undefined ? <p className={styles.lead}>{headlineOf(said[0])}</p> : null}
+      {/* ENG-859: the answer in one card: how it is shown at its head, where it was read at its foot. */}
+      <div className={styles.card} data-showing={current}>
+        <div className={styles.bar}>
+          <Tabs label={`${label}: representation`} tabs={REPRESENTATIONS} current={current} onChange={choose} group={group} />
+          {current === 'view' && shape.fits.length > 1 ? (
+            <span className={styles.showAs}>
+              <SelectField label="Show as" hideLabel value={shown} onChange={(e) => overrideTo(e.target.value as Archetype)}
+                options={shape.fits.map((a) => ({ value: a, label: a === authored && a !== chosen ? `${ARCHETYPE_LABEL[a]} (the author's choice)` : ARCHETYPE_LABEL[a] }))} />
+            </span>
+          ) : null}
+        </div>
+        <Flags result={result} />
+        <div className={styles.cardBody}>
+          <TabPanel id={current} group={group}>
+            {current === 'prose' ? (
+              <div className={styles.prose}>
+                {sentences.slice(0, sentences.length - context.length).map((s, i) => <p key={i} className={i === 0 ? styles.lead : undefined}>{s}</p>)}
+                <Narrative queryId={result.queryId} question={question} />
+                {context.length > 0 ? <ul className={styles.context}>{context.map((s, i) => <li key={i}>{s}</li>)}</ul> : null}
               </div>
-            ) : null}
-          </>
-        )}
-      </TabPanel>
+            ) : current === 'view' ? (
+              <>
+                {!shape.whole ? <p className={styles.muted}>The answer runs to {plural(result.page.count, 'page')}; it is drawn as a table, since a picture of part of it would mislead.</p> : null}
+                {archetype !== undefined && authored === undefined && override === undefined ? (
+                  <p className={styles.muted}>Drawn as {articled(ARCHETYPE_LABEL[chosen])}: this answer&rsquo;s shape does not fit {articled(ARCHETYPE_LABEL[archetype])}, the author&rsquo;s choice.</p>
+                ) : null}
+                {shown === 'table' && counted !== undefined ? (
+                  <>
+                    <p className={styles.muted}>The {plural(result.total, 'record')} counted by {counted.column.displayName.toLowerCase()}; each one is in Table.</p>
+                    <RankingView {...props} result={counted.result} shape={shapeOf(counted.result)} selected={undefined} onSelect={() => undefined} />
+                  </>
+                ) : <Archetypal archetype={shown} {...props} />}
+              </>
+            ) : (
+              <>
+                {dataPage !== undefined ? <ResultTable page={dataPage} columns={result.columns} label={label} selected={selection} rowAction={rowAction}
+                  choice={table === undefined ? undefined : { ...table, whole: result.page.count <= 1, pages: result.page.count }} /> : page.status === 'error' ? <ErrorMessage error={page.error} onRetry={page.refetch} /> : <Loading label="Reading the page" block={false} />}
+                {result.page.count > 1 ? (
+                  <div className={styles.pager}>
+                    <Button size="sm" disabled={index === 0} onClick={() => setIndex(index - 1)} icon="chevronLeft">Previous</Button>
+                    <span className={styles.muted}>Page {index + 1} of {result.page.count}</span>
+                    <Button size="sm" disabled={index + 1 >= result.page.count} onClick={() => setIndex(index + 1)} iconEnd="chevronRight">Next</Button>
+                  </div>
+                ) : null}
+              </>
+            )}
+          </TabPanel>
+        </div>
+        {/* Where it came from and when, in every representation (the systems read is the first thing a reviewer asks). */}
+        {current !== 'prose' && source !== undefined ? <p className={styles.source}><Icon name="plug" size={13} />{source}</p> : null}
+      </div>
       {selection !== undefined ? <Selected result={result} shape={shape} names={names} selection={selection} onClear={() => select(undefined)} actions={selectionActions} behind={behind} /> : null}
       {current !== 'prose' && context.length > 0 ? (
         <details className={styles.context}>
@@ -417,6 +425,15 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
       ) : null}
     </div>
   );
+}
+
+/**
+ * ENG-859: an answer's first sentence in brief, above a table or a picture that holds what it names: "10 cost lines: A,
+ * B, C and 5 more." is said "10 cost lines". A sentence that is not a count followed by its list is said whole.
+ */
+export function headlineOf(sentence: string): string {
+  const m = /^([^:]{2,90}):\s+(.+)$/.exec(sentence);
+  return m !== null && /\d/.test(m[1]!) && /,| and /.test(m[2]!) ? m[1]! : sentence;
 }
 
 /** A result by its reference: read again from the data plane (header and first page), or said to have expired. */

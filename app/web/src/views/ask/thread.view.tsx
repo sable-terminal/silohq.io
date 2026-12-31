@@ -13,7 +13,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import type { Input, Output } from '../../api/client.api.ts';
 import { Badge } from '../../components/badge.component.tsx';
 import { Banner } from '../../components/banner.component.tsx';
-import { Button, LinkButton } from '../../components/button.component.tsx';
+import { Button, IconButton, LinkButton } from '../../components/button.component.tsx';
 import { Icon } from '../../components/icon.component.tsx';
 import { QueryView } from '../../components/query.component.tsx';
 import { ErrorMessage, Loading } from '../../components/states.component.tsx';
@@ -460,8 +460,8 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
         {asked.has(turn.id) || turn.question !== null ? <p className={styles.question}>{asked.get(turn.id) ?? turn.question}</p>
           : <p className={styles.questionSealed}><Icon name="lock" size={12} />{turn.questionRetained ? 'Question kept on the thread' : 'Question not kept'}</p>}
       </div>
+      {/* ENG-859: the answer reads straight on from the question, as Claude's does: no avatar tile. */}
       <div className={styles.reply}>
-        <span className={styles.mark} aria-hidden="true"><Icon name="sparkle" size={14} /></span>
         <div className={styles.replyBody}>
       {turn.outcome === 'reply' ? <Reply text={turn.reply} /> : null}
       {turn.outcome === 'reply' && turn.made !== null ? <MadeDocument turn={turn} latest={latest} /> : null}
@@ -479,15 +479,20 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
         )) : null}
       {turn.outcome === 'answer' && turn.computation !== null ? <ComputedAnswer threadId={threadId} turn={turn} /> : null}
       {turn.outcome === 'refusal' && turn.computation !== null ? <ComputationFailed turn={turn} /> : null}
+      {/* ENG-859: a question Silo could not answer, said calmly as a note, not an alarm. */}
       {turn.outcome === 'refusal' && turn.computation === null ? (
-        <Banner tone="info" title={REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}>
-          {(() => {
-            const said = turn.narrowing ?? advice.get(turn.id) ?? null;
-            if (said === null) return undefined;
-            return turn.refusalReason === 'bound_exceeded' ? <>A narrower question would work: {said}</> : <>What to do: {said}.</>;
-          })()}
-          {/not been given/.test(turn.narrowing ?? advice.get(turn.id) ?? '') ? <GiveYourselfAccess /> : null}
-        </Banner>
+        <div className={styles.refused} role="status">
+          <Icon name="info" size={16} className={styles.refusedIcon} />
+          <div className={styles.refusedText}>
+            <p className={styles.refusedTitle}>{REFUSALS[turn.refusalReason ?? ''] ?? 'That could not be answered.'}</p>
+            {(() => {
+              const said = turn.narrowing ?? advice.get(turn.id) ?? null;
+              if (said === null) return null;
+              return <p className={styles.muted}>{turn.refusalReason === 'bound_exceeded' ? <>A narrower question would work: {said}</> : <>What to do: {said}.</>}</p>;
+            })()}
+            {/not been given/.test(turn.narrowing ?? advice.get(turn.id) ?? '') ? <GiveYourselfAccess /> : null}
+          </div>
+        </div>
       ) : null}
       {turn.outcome === 'clarification' && turn.clarificationOptions !== null ? (
         <div className={styles.clarify}>
@@ -653,7 +658,7 @@ export function Composer({ onAsk, pending, blocked, error, placeholder, tool, in
           {context}
           <EffortSlider value={effort} onChange={setEffort} />
           <span className={styles.boxEnd}>
-            {preview ? <Button size="sm" variant="ghost" disabled={question.trim() === ''} onClick={() => setChecking(true)}>Check how it would be read</Button> : null}
+            {preview ? <IconButton size="sm" icon="eye" label="Check how it would be read" disabled={question.trim() === ''} onClick={() => setChecking(true)} /> : null}
             <Button type="submit" variant="primary" icon="send" className={styles.send} pending={pending} blocked={blocked} disabled={question.trim() === ''}>
               <span className="visually-hidden">Ask</span>
             </Button>
@@ -711,7 +716,6 @@ function Pending({ threadId, waiting }: { threadId: string; waiting: Waiting }) 
     <article className={styles.turn} aria-label={working ? 'Asking' : 'Not answered'}>
       <div className={styles.asked}><p className={styles.question}>{waiting.question ?? 'Your question'}</p></div>
       <div className={styles.reply}>
-        <span className={styles.mark} data-working={working ? '' : undefined} aria-hidden="true"><Icon name={working ? 'sparkle' : 'warning'} size={14} /></span>
         <div className={styles.replyBody}>
           {working ? (
             <div className={styles.work} role="status" aria-live="polite">

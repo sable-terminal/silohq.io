@@ -1,21 +1,47 @@
 /* A result in its three representations (spec 31). Marks are neutral; the accent marks only what is selected; an outlier is
    marked with a sign and a word, and its colour is never the only thing that says so (31.6). Nothing animates. */
 
-.result { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.result { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
 .bar { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-2); }
+
+/* ENG-859: the answer in one card: how it is shown at its head, the answer, where it was read at its foot. */
+.card { display: flex; flex-direction: column; min-width: 0; border: 1px solid var(--border); border-radius: 14px; background: var(--surface-raised); box-shadow: 0 1px 2px rgb(16 16 24 / 4%); overflow: hidden; }
+.card > .bar { align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--text) 2%, var(--surface-raised)); }
+.card > .flags { padding: 10px 16px 0; }
+.cardBody { display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; padding: 16px; }
+.cardBody > [role="tabpanel"] { padding-top: 0; }
+/* A table fills the card edge to edge: the card is its frame. */
+.card[data-showing="data"] .cardBody { padding: 0; gap: 0; }
+.card[data-showing="data"] [data-result-table] { border: 0; border-radius: 0; }
+.card[data-showing="data"] .pager { padding: 10px 16px; border-top: 1px solid var(--border); }
+.source { display: flex; align-items: center; gap: 6px; margin: 0; padding: 9px 16px; border-top: 1px solid var(--border); color: var(--text-muted); font-size: var(--text-xs); }
+
+/* The way it is shown, as a segmented switch at the card's head. */
+.card > .bar [role="tablist"] { gap: 2px; padding: 3px; border: 0; border-radius: 10px; background: var(--surface-sunken); }
+.card > .bar [role="tab"] { height: 28px; padding: 0 12px; border-radius: 7px; font-size: var(--text-sm); }
+.card > .bar [role="tab"][aria-selected="true"] { background: var(--surface-raised); box-shadow: 0 1px 2px rgb(16 16 24 / 10%), 0 0 0 1px var(--border); }
+.card > .bar [role="tab"][aria-selected="true"]::after { display: none; }
+.card > .bar .showAs { width: 168px; }
+.card > .bar .showAs select { height: 32px; font-size: var(--text-sm); }
 /* The picture's chooser, kept small beside the tabs. */
 .showAs { width: 180px; max-width: 100%; }
 .flags { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .prose { display: flex; flex-direction: column; gap: var(--space-2); max-width: 70ch; }
 .prose p { margin: 0; line-height: 1.5; }
-.lead { font-size: var(--text-md); }
+/* The answer said in brief, above its card. */
+.lead { margin: 0; font-size: 16px; font-weight: var(--weight-medium); line-height: 1.5; }
 /* One figure, as a stat: what it is above, the number large in mono. */
 .headline { display: flex; flex-direction: column; gap: 2px; }
 .headlineLabel { color: var(--text-muted); font-size: var(--text-sm); }
 .headlineValue { font: var(--weight-strong) 2.25rem/1.1 var(--font-mono); font-variant-numeric: tabular-nums; }
 .muted { color: var(--text-muted); font-size: var(--text-sm); }
 .context { font-size: var(--text-sm); color: var(--text-muted); }
-.context summary { cursor: pointer; }
+.context summary { display: flex; align-items: center; gap: 10px; list-style: none; cursor: pointer; }
+.context summary::-webkit-details-marker { display: none; }
+/* ENG-859: a chevron that turns as it opens, as Ask's other details do. */
+.context summary::before { content: ""; flex: none; width: 6px; height: 6px; margin-left: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); }
+.context[open] summary::before { transform: rotate(45deg); }
+.context summary:hover { color: var(--text); }
 .context ul { margin: var(--space-2) 0 0; padding-left: var(--space-4); display: flex; flex-direction: column; gap: var(--space-1); }
 
 .figure { margin: 0; display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }

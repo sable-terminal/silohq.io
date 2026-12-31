@@ -116,7 +116,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
     return (
       <>
         {choice !== undefined ? <ColumnsMenu all={all} shown={shown} labelOf={humanise} choice={choice} fixed={undefined} /> : null}
-        <div className={styles.scroll}>
+        <div className={styles.scroll} data-result-table="">
           <table className={styles.table} aria-label={label}>
             <thead><tr>{shown.map((k) => <th key={k} scope="col" aria-sort={ariaSort(choice, k)}><SortHeader column={k} label={humanise(k)} choice={choice} /></th>)}</tr></thead>
             <tbody ref={body}>
@@ -154,7 +154,7 @@ export function ResultTable({ page, label = 'Result', selected, columns: resultC
   return (
     <>
     {choice !== undefined ? <ColumnsMenu all={all} shown={columns} labelOf={labelOf} choice={choice} fixed={all[0]} /> : null}
-    <div className={styles.scroll}>
+    <div className={styles.scroll} data-result-table="">
       <table className={styles.table} aria-label={label}>
         <thead><tr>
           {columns.map((c, i) => <th key={c} scope="col" aria-sort={ariaSort(choice, c)} className={i > 0 && ['integer', 'decimal', 'money'].includes(property(c)?.dataType ?? '') ? styles.number : undefined}><SortHeader column={c} label={labelOf(c)} choice={choice} /></th>)}
