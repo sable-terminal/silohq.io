@@ -129,7 +129,10 @@ export async function recordCall(databases: Databases, record: CallRecord): Prom
     if (sent && usage.inputTokens + usage.outputTokens + usage.thinkingTokens > 0) {
       await publish(db, record, modelUsageMessage, modelUsageMessage.schema.parse({
         callId: record.callId, callerService: record.caller, role: record.role, requestType: record.requestType,
-        route: record.route.name, model: record.model, outcome: record.outcome, ...usage,
+        // ENG-840: the counts metering takes; a cache's share stays in the ledger (spreading the usage sent its cache counts,
+        // which the message does not take, so a call that hit a cache could not be recorded and its output was withheld).
+        route: record.route.name, model: record.model, outcome: record.outcome,
+        inputTokens: usage.inputTokens, outputTokens: usage.outputTokens, thinkingTokens: usage.thinkingTokens,
         membershipId: record.request.membershipId ?? null, servicePrincipalId: record.request.servicePrincipalId ?? null,
         engagementId: record.engagementId ?? null, taskId: record.taskId ?? null, siloFileId: record.extraction?.fileId ?? null,
       }));

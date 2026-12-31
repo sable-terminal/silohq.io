@@ -21,7 +21,7 @@ import path from 'node:path';
 import { after, before, describe, test } from 'node:test';
 import pg from 'pg';
 import { z } from 'zod';
-import { vertexSchema } from '../../src/infra/modelProvider.infra.ts';
+import { geminiThinking, vertexSchema } from '../../src/infra/modelProvider.infra.ts';
 import { loadConfig, type Config } from '../../src/config/index.config.ts';
 import type { ServiceName } from '../../src/config/service.config.ts';
 import { callModel, outputSpec, parseOutput } from '../../src/contracts/model-gateway/call.contract.ts';
@@ -241,7 +241,7 @@ before(async () => {
   };
   const routes = routesFile(dir, [
     // Priced in pounds per million tokens (D106); recognition is not priced.
-    { ...vertexRoute, role: 'compile', maxOutputTokens: 2048, pricing: { inputPerMillion: '0.25', outputPerMillion: '2' } },
+    { ...vertexRoute, role: 'compile', maxOutputTokens: 2048, pricing: { inputPerMillion: '0.25', outputPerMillion: '2', cacheReadPerMillion: '0.025' } },
     { ...vertexRoute, role: 'recognition', name: 'recognition-uk' },
     { ...vertexRoute, role: 'document_extraction', documentMediaTypes: ['text/plain', 'application/pdf'] },
     { role: 'resolution', provider: 'self_hosted', endpoint: selfHosted.url, model: 'open-weights-test', region: 'uk-lon-1', zeroRetention: true,
@@ -311,6 +311,16 @@ describe('a vocabulary call (spec 7.8, 62.1)', () => {
     for (const expected of ['"Customer"', '"Invoice"', '"rowCount":120000', QUESTION, '2026-11-01']) assert.ok(user.includes(expected), expected);
   });
 
+  test('ENG-840: Ask\'s effort reaches Gemini\'s thinking: Low thinks little, High fully, Medium as the model would', () => {
+    assert.equal(geminiThinking('gemini-3.5-flash', 'medium'), undefined);
+    assert.equal(geminiThinking('gemini-3.5-flash', undefined), undefined);
+    assert.deepEqual(geminiThinking('gemini-3.5-flash', 'low'), { thinkingLevel: 'low' });
+    assert.deepEqual(geminiThinking('gemini-3.5-flash', 'high'), { thinkingLevel: 'high' });
+    assert.deepEqual(geminiThinking('gemini-2.5-flash', 'low'), { thinkingBudget: 1024 });
+    assert.deepEqual(geminiThinking('gemini-2.5-flash', 'high'), { thinkingBudget: -1 });
+    assert.equal(geminiThinking('gemini-test', 'low'), undefined, 'a model Silo does not know is left its own');
+  });
+
   test('Vertex AI is sent the schema without maxItems, which it refuses in a large schema; a property of that name is kept (D364)', () => {
     assert.deepEqual(vertexSchema({
       type: 'object', properties: { list: { type: 'array', maxItems: 3, items: { type: 'object', properties: { maxItems: { type: 'string' } } } } },
@@ -348,6 +358,18 @@ describe('a vocabulary call (spec 7.8, 62.1)', () => {
     // At the route's prices: 120 input at £0.25 a million, 30 output and 12 thinking at £2 a million.
     assert.equal(row!.providerCost, '0.00011400');
     assert.ok(!JSON.stringify(row).includes('Which customers'), 'never the prompt');
+
+    // ENG-840: input Vertex read from its cache is recorded and priced at the route's cache price: 100 of the 120 at £0.025.
+    const cachedId = uuidv7();
+    const was = vertex.reply;
+    vertex.reply = () => vertexReply(plan, { promptTokenCount: 120, candidatesTokenCount: 30, thoughtsTokenCount: 12, cachedContentTokenCount: 100 } as never);
+    try {
+      await client('compile').call(callModel, { body: compileBody() }, { ...asMember(), correlationId: cachedId });
+    } finally {
+      vertex.reply = was;
+    }
+    const [cached] = await ledger(cachedId);
+    assert.deepEqual([cached!.inputTokens, cached!.cacheReadTokens, cached!.providerCost], [120, 100, '0.00009150']);
 
     const messages = await outbox(correlationId);
     assert.deepEqual(messages.map((m) => `${m.topic} ${m.event}`), ['metering.usage model_usage', 'audit.events audit_event']);

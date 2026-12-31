@@ -189,9 +189,22 @@ const vertexReply = z.object({
     promptTokenCount: z.int().min(0).optional(),
     candidatesTokenCount: z.int().min(0).optional(),
     thoughtsTokenCount: z.int().min(0).optional(),
+    /** ENG-840: of the prompt's tokens, those read from Vertex's cache (counted in promptTokenCount too). */
+    cachedContentTokenCount: z.int().min(0).optional(),
   }).optional(),
   modelVersion: z.string().optional(),
 });
+
+/**
+ * ENG-840: how hard Gemini thinks, at the caller's effort (Ask's, as the person set it): Low thinks little, High fully;
+ * Medium, or none given, leaves the model its own (pure). Gemini 2.x takes a budget of thinking tokens, Gemini 3 a level.
+ */
+export function geminiThinking(model: string, effort: 'low' | 'medium' | 'high' | undefined): Record<string, unknown> | undefined {
+  if (effort === undefined || effort === 'medium') return undefined;
+  if (/^gemini-2\./.test(model)) return effort === 'low' ? { thinkingBudget: 1024 } : { thinkingBudget: -1 };
+  if (/^gemini-\d/.test(model)) return { thinkingLevel: effort };
+  return undefined;
+}
 
 const VERTEX_FINISH: Readonly<Record<string, FinishReason>> = {
   STOP: 'stop', MAX_TOKENS: 'length', SAFETY: 'filtered', RECITATION: 'filtered', BLOCKLIST: 'filtered',
@@ -307,6 +320,7 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
       return { vectors: checkedVectors(vectors, route, request.texts.length), model: route.model, usage: { inputTokens: tokens, outputTokens: 0, thinkingTokens: 0 } };
     },
     async generate(request) {
+      const thinking = geminiThinking(route.model, request.effort);
       const parts: unknown[] = [{ text: request.user }];
       if (request.document) parts.push({ inlineData: { mimeType: request.document.mediaType, data: request.document.data.toString('base64') } });
       const reply = await http(url, {
@@ -321,6 +335,7 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
           maxOutputTokens: request.maxOutputTokens,
           responseMimeType: 'application/json',
           responseJsonSchema: vertexSchema(request.output.schema),
+          ...(thinking === undefined ? {} : { thinkingConfig: thinking }),
         },
       }, request.signal);
       const parsed = vertexReply.safeParse(reply.json);
@@ -334,6 +349,7 @@ function vertexAi(route: ModelRoute, http: Http): ModelProvider {
           inputTokens: usage?.promptTokenCount ?? 0,
           outputTokens: usage?.candidatesTokenCount ?? 0,
           thinkingTokens: usage?.thoughtsTokenCount ?? 0,
+          ...(usage?.cachedContentTokenCount === undefined || usage.cachedContentTokenCount === 0 ? {} : { cacheReadTokens: usage.cachedContentTokenCount }),
         },
         finish: VERTEX_FINISH[candidate?.finishReason ?? ''] ?? 'other',
       };

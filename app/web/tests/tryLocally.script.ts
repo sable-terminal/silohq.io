@@ -213,10 +213,11 @@ if (vertexProject !== undefined) {
 // ENG-783: what each model costs, in pounds per million tokens (list prices at about $1.25 to the pound), so every call's
 // cost is recorded (platform.model_calls.provider_cost) and a run's spend can be added up.
 const PRICES: Record<string, { inputPerMillion: string; outputPerMillion: string; cacheReadPerMillion?: string; cacheWritePerMillion?: string }> = {
-  'gemini-2.5-flash': { inputPerMillion: '0.24', outputPerMillion: '2.00' },
-  'gemini-2.5-pro': { inputPerMillion: '1.00', outputPerMillion: '8.00' },
+  // ENG-840: input Vertex reads from its cache at a tenth of the input price, as Google lists it.
+  'gemini-2.5-flash': { inputPerMillion: '0.24', outputPerMillion: '2.00', cacheReadPerMillion: '0.024' },
+  'gemini-2.5-pro': { inputPerMillion: '1.00', outputPerMillion: '8.00', cacheReadPerMillion: '0.10' },
   // ENG-786: Vertex AI's list price for a regional (non-global) endpoint such as europe-west2: $1.65 in, $9.90 out.
-  'gemini-3.5-flash': { inputPerMillion: '1.32', outputPerMillion: '7.92' },
+  'gemini-3.5-flash': { inputPerMillion: '1.32', outputPerMillion: '7.92', cacheReadPerMillion: '0.132' },
   'gemini-embedding-001': { inputPerMillion: '0.12', outputPerMillion: '0' },
   'claude-sonnet-5-5': { inputPerMillion: '1.60', outputPerMillion: '8.00', cacheReadPerMillion: '0.08', cacheWritePerMillion: '2.00' },
   'claude-opus-5-5': { inputPerMillion: '3.20', outputPerMillion: '16.00', cacheReadPerMillion: '0.16', cacheWritePerMillion: '4.00' },
