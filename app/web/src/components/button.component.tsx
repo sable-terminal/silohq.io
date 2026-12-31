@@ -83,7 +83,7 @@ export function IconButton({ label, icon, shortcut, badge, tooltip = true, ...re
 }
 
 /** A link that looks like a button: for a control that goes to a page (Settings, "Open"). */
-export function LinkButton({ href, variant = 'secondary', size = 'md', icon, iconEnd, children, label, className }: {
+export function LinkButton({ href, variant = 'secondary', size = 'md', icon, iconEnd, children, label, className, current }: {
   href: string;
   variant?: ButtonVariant;
   size?: 'sm' | 'md';
@@ -93,10 +93,12 @@ export function LinkButton({ href, variant = 'secondary', size = 'md', icon, ico
   /** For an icon-only link: its name, read out and shown on hover. */
   label?: string | undefined;
   className?: string | undefined;
+  /** ENG-853: it leads to the part of Silo the person is in (aria-current="page"). */
+  current?: boolean | undefined;
 }) {
   const iconOnly = children === undefined || children === null;
   const link = (
-    <Link href={href as never} aria-label={iconOnly ? label : undefined}
+    <Link href={href as never} aria-label={iconOnly ? label : undefined} aria-current={current ? 'page' : undefined}
       className={[styles.button, styles[variant], styles[size], iconOnly ? styles.iconOnly : '', className ?? ''].filter(Boolean).join(' ')}>
       {icon !== undefined ? <Icon name={icon} size={size === 'sm' ? 14 : 16} /> : null}
       {iconOnly ? null : <span className={styles.label}>{children}</span>}

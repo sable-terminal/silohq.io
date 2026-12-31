@@ -17,3 +17,8 @@
   border-radius: 50% !important;
   background: var(--surface-sunken) !important;
 }
+
+/* ENG-853: on the account's own pages, marked as the header's other icons are. */
+.avatar[aria-current="page"] {
+  background: var(--accent-soft) !important;
+}

@@ -11,7 +11,7 @@ import { useListedPlace } from './listed.shell.ts';
 import { useWorkspace } from './context.shell.tsx';
 import styles from './profile.shell.module.css';
 
-export function ProfileMenu() {
+export function ProfileMenu({ current = false }: { current?: boolean } = {}) {
   const workspace = useWorkspace();
   const listed = useListedPlace();
   const [theme, setTheme] = useTheme();
@@ -39,7 +39,7 @@ export function ProfileMenu() {
         </div>
       )}
       renderTrigger={(props) => (
-        <IconButton {...props} label={`Your account: ${name}`} icon="user" className={styles.avatar} />
+        <IconButton {...props} label={`Your account: ${name}`} icon="user" className={styles.avatar} aria-current={current ? 'page' : undefined} />
       )} />
   );
 }

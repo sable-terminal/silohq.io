@@ -21,6 +21,12 @@ let origin: string;
 let page: Page;
 const problems: string[] = [];
 const nav = () => page.getByRole('navigation', { name: 'Settings' });
+/** ENG-853: a settings page by its link in the list, its group opened first where it is closed (one is open at a time). */
+async function goTo(group: string, link: string): Promise<void> {
+  const toggle = nav().getByRole('button', { name: group, exact: true });
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await nav().getByRole('link', { name: link }).click();
+}
 
 describe('Settings in a browser (spec 33.4)', { skip }, () => {
   before(async () => {
@@ -72,7 +78,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   });
 
   test('a scope created beneath another, in the tree; a member added to it and listed there', async () => {
-    await nav().getByRole('link', { name: 'Teams' }).click();
+    await goTo('People', 'Teams');
     const form = page.getByRole('form', { name: 'New team', exact: true });
     await form.getByLabel('Team name', { exact: true }).fill('payments');
     await form.getByLabel('Kind').selectOption({ index: 1 });
@@ -93,7 +99,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   });
 
   test('a purpose marking; a purpose that opens it; everyone in a scope made eligible to declare it', async () => {
-    await nav().getByRole('link', { name: 'Markings and clearances' }).click();
+    await goTo('Security', 'Markings and clearances');
     // D342: none yet, so the page is its setup screen, its next step the button.
     await page.getByRole('region', { name: 'No markings' }).getByRole('button', { name: 'New marking' }).click();
     const making = page.getByRole('dialog', { name: 'New marking' });
@@ -101,7 +107,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await making.getByLabel('Kind').selectOption('purpose');
     await making.getByRole('button', { name: 'Make it' }).click();
     await page.getByText(/^Payroll made. Next, clear people for it/).waitFor();
-    await nav().getByRole('link', { name: 'Purposes' }).click();
+    await goTo('Security', 'Purposes');
     await page.getByRole('button', { name: 'New purpose' }).click();
     const draft = page.getByRole('dialog', { name: 'New purpose' });
     await draft.getByLabel('Name').fill('Payroll run');
@@ -121,7 +127,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   });
 
   test('a second person approves each clearance; the organisation renamed (walkthrough, 6 Dec 2026)', async () => {
-    await nav().getByRole('link', { name: 'Markings and clearances' }).click();
+    await goTo('Security', 'Markings and clearances');
     await page.getByRole('button', { name: 'New marking' }).click();
     const making = page.getByRole('dialog', { name: 'New marking' });
     await making.getByLabel('Name').fill('Operations');
@@ -144,7 +150,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await rule.click();
     await page.getByText('Clearances now take effect when granted, with no second person.').waitFor();
 
-    await nav().getByRole('link', { name: 'Name and logo' }).click();
+    await goTo('Organisation', 'Name and logo');
     const name = page.getByRole('form', { name: 'The organisation\'s name' });
     // ENG-660: the memberships are read slowly, as under load. The new name shows at once all the same, and the second rename is
     // typed while that read is still on its way.
@@ -165,12 +171,12 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
   });
 
   test('the sharing ceiling changed; web context off for the organisation, then in one scope', async () => {
-    await nav().getByRole('link', { name: 'Sharing policy' }).click();
+    await goTo('Sharing', 'Sharing policy');
     await page.getByLabel(/^Sharing saved answers/).selectOption('explicit_only');
     await page.getByText('Saved', { exact: true }).waitFor();
     assert.equal(await page.getByLabel(/^Sharing saved answers/).inputValue(), 'explicit_only');
 
-    await nav().getByRole('link', { name: 'Ask and the web' }).click();
+    await goTo('Sharing', 'Ask and the web');
     const web = page.getByRole('switch', { name: 'Ask may search the web' });
     await web.waitFor();
     const before = await web.getAttribute('aria-checked');
@@ -194,6 +200,36 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await page.getByText('root@acme.example').first().waitFor();
     await page.goto(`${origin}/account/security/`);
     await page.getByRole('heading', { name: 'Second factors' }).waitFor();
+    // ENG-853: on the account's pages, the header's account icon is the one marked.
+    const header = page.getByRole('banner');
+    assert.equal(await header.getByRole('button', { name: /^Your account/ }).getAttribute('aria-current'), 'page');
+    assert.equal(await header.getByRole('link', { name: 'Settings' }).getAttribute('aria-current'), null);
+    assert.deepEqual(problems, []);
+  });
+
+  test('ENG-853: the list\'s groups are dropdowns, one open at a time, the page\'s own open and marked; the header\'s Settings is marked', async () => {
+    await page.goto(`${origin}/settings/people/`);
+    const people = nav().getByRole('button', { name: 'People', exact: true });
+    const security = nav().getByRole('button', { name: 'Security', exact: true });
+    await people.waitFor();
+    assert.deepEqual([await people.getAttribute('aria-expanded'), await security.getAttribute('aria-expanded')], ['true', 'false']);
+    assert.equal(await nav().getByRole('link', { name: 'Purposes' }).isVisible(), false);
+    await security.click();
+    assert.deepEqual([await people.getAttribute('aria-expanded'), await security.getAttribute('aria-expanded')], ['false', 'true']);
+    await nav().getByRole('link', { name: 'Purposes' }).waitFor();
+    assert.equal(await nav().getByRole('link', { name: 'Members and invitations' }).isVisible(), false);
+    assert.notEqual(await people.getAttribute('data-here'), null, 'the closed group holding this page is marked');
+    assert.equal(await security.getAttribute('data-here'), null);
+    // Closed again, none is open; reaching a page opens its own group.
+    await security.click();
+    assert.equal(await nav().locator('[aria-expanded="true"]').count(), 0);
+    await goTo('Sharing', 'Sharing policy');
+    await page.waitForURL(`${origin}/settings/sharing/`);
+    assert.deepEqual([await nav().getByRole('button', { name: 'Sharing', exact: true }).getAttribute('aria-expanded'),
+      await people.getAttribute('aria-expanded')], ['true', 'false']);
+    const header = page.getByRole('banner');
+    assert.equal(await header.getByRole('link', { name: 'Settings' }).getAttribute('aria-current'), 'page');
+    assert.equal(await header.getByRole('button', { name: /^Notifications/ }).getAttribute('aria-current'), null);
     assert.deepEqual(problems, []);
   });
 });
