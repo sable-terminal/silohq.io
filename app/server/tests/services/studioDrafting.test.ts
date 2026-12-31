@@ -30,9 +30,9 @@ after(async () => {
 });
 
 /** The request once Silo has finished with it. */
-async function finished(id: string): Promise<AppDraftingView> {
+async function finished(id: string, forApp = appId): Promise<AppDraftingView> {
   for (let i = 0; i < 150; i += 1) {
-    const found = (await r.gateway.call(listAppDrafting, { params: { appId } }, r.cell.as(r.root))).drafting.find((d) => d.id === id)!;
+    const found = (await r.gateway.call(listAppDrafting, { params: { appId: forApp } }, r.cell.as(r.root))).drafting.find((d) => d.id === id)!;
     if (found.state !== 'queued' && found.state !== 'working') return found;
     await sleep(200);
   }
@@ -116,6 +116,26 @@ describe('an app from a description', () => {
       { code: 'studio.version_stale' });
     await assert.rejects(r.gateway.call(askToChangeApp, { params: { appId }, body: { request: 'Make it a map', effort: 'low', lockVersion: draft.lockVersion } }, r.cell.as(r.viewer)),
       { code: 'studio.app_not_found' });
+  });
+
+  test('ENG-841: an answer out of the app\'s shape is asked for again, told where; a custom piece reads object sets only', async () => {
+    // The first answer is no app at all; asked again, it is one.
+    r.modelReplies.push({ name: 'Suppliers' }, { name: 'Suppliers by rating', description: '', app: board(['name', 'rating']), assumptions: [], notDone: [] });
+    const before = r.modelRequests.length;
+    const made = await r.gateway.call(draftApp, { body: { description: 'A board of our suppliers by their rating', effort: 'medium' } }, r.keyed(r.root));
+    const done = await finished(made.drafting.id, made.app.id);
+    assert.equal(done.state, 'done', done.failureMessage ?? '');
+    const asked = r.modelRequests.slice(before);
+    assert.equal(asked.length, 2, 'asked again once');
+    assert.match(String(asked[1]!.body.messages[0].content), /did not match the required structure/);
+
+    // A custom piece reading a selection (what is picked) is found: rows are read of an object set only; the pick reaches it as data.selection.
+    const draft = await r.gateway.call(getAppVersion, { params: { appId: made.app.id, version: 1 } }, r.cell.as(r.root));
+    const def = structuredClone(draft.definition) as unknown as { pages: { widgets: unknown[] }[] };
+    def.pages[0]!.widgets.push({ id: 'cards', kind: 'custom', grid: [1, 9, 6, 4], title: 'Picked', sources: [{ variable: 'picked', properties: [r.prop('supplier', 'name')] }],
+      actions: [], code: 'function main(data: unknown) { return { html: \'\', css: \'\' }; }' });
+    const saved = await r.gateway.call(saveDraft, { params: { appId: made.app.id }, body: { definition: def as never, lockVersion: draft.lockVersion } }, r.cell.as(r.root));
+    assert.ok(saved.findings.some((f) => f.code === 'variable_kind' && f.path.endsWith('.sources.0.variable')), JSON.stringify(saved.findings));
   });
 
   test('a custom piece is drawn in the sandbox for an editor previewing its draft, said where it fails, and for no one else', async () => {

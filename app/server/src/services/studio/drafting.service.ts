@@ -84,7 +84,7 @@ const INSTRUCTIONS = [
   '  - markdown: a heading and a few short lines (# or ## for headings, - for a list). {{count:<objectSet variable>}} puts in how many records',
   '    it holds, {{label:<object type>}} the type\'s name.',
   '  - custom: a piece you write, only for what no other kind shows (a timeline of due dates, a grid coloured by status, cards, a gauge, a',
-  '    calendar). sources: up to 4, each { variable, properties } (an objectSet or a selection and the properties it reads); actions: Actions it',
+  '    calendar). sources: up to 4, each { variable, properties } (an objectSet and the properties it reads; what is picked comes in data.selection); actions: Actions it',
   '    may open; selects: where a picked record goes; code: TypeScript defining function main(data) that returns { html, css } as text.',
   '    data.sources[<variable>] is { columns: [{ name, label, type }], rows: [{ id, values: { <property name>: value } }], total } (a value the',
   '    viewer may not see is null); data.selection[<variable>] the picked ids; data.actions [{ name, label }]; data.size { width, height } in',
@@ -358,22 +358,49 @@ async function askModel(deps: StudioDeps, ctx: Context, input: {
   chargeKey: string; customPieces: boolean;
 }): Promise<{ answer: DraftAnswer; role: Role }> {
   const options = { request: ctx.request, correlationId: ctx.correlationId };
-  const send = (role: Role) => deps.services.call(callModel, { body: {
+  const send = (role: Role, again?: string) => deps.services.call(callModel, { body: {
     role, instructions: `${INSTRUCTIONS}${input.customPieces ? '' : `\n\n${NO_CUSTOM_PIECES}`}`
-      + `${input.correction === undefined ? '' : `\n\nYour previous answer was not right: ${input.correction}\nAnswer again, the whole app, corrected.`}`,
+      + `${input.correction === undefined ? '' : `\n\nYour previous answer was not right: ${input.correction}\nAnswer again, the whole app, corrected.`}`
+      + `${again === undefined ? '' : `\n\n${again}`}`,
     vocabulary: { ...vocabularyFor(input.lookup), ...(input.documentation.length === 0 ? {} : { documentation: input.documentation.slice(0, 100) }) },
     question: input.request, output: outputSpec('studio_app_draft', draftAnswer),
     ...(input.effort === 'medium' ? {} : { effort: input.effort }),
   } }, options);
   let role = input.role;
+  // ENG-841: an answer out of the app's structure is asked for again once, told where (or that it was cut off at its length,
+  // so a smaller app); a call that timed out or could not reach the model is asked once more.
+  const attempt = async (r: Role): Promise<Awaited<ReturnType<typeof send>>> => {
+    let again: string | undefined;
+    let retried = false;
+    for (;;) {
+      try {
+        return await send(r, again);
+      } catch (error) {
+        if (!isAppError(error)) throw error;
+        if (error.code === 'model.output_invalid' && again === undefined) {
+          const first = typeof error.details['first'] === 'string' ? (error.details['first'] as string).slice(0, 200) : '';
+          again = error.details['finish'] === 'length'
+            ? 'Your previous answer was cut off at its length limit. Answer again with a smaller app: fewer pages and widgets, shorter text, the whole app in one JSON object.'
+            : `Your previous answer did not match the required structure${first === '' ? '' : ` (at ${first})`}. Return only that structure: one JSON object, every name as the vocabulary writes it.`;
+          continue;
+        }
+        if (!retried && (error.category === 'timeout' || error.code === 'model.provider_unreachable')) {
+          retried = true;
+          await new Promise((resolve) => setTimeout(resolve, 1_000));
+          continue;
+        }
+        throw error;
+      }
+    }
+  };
   let result: Awaited<ReturnType<typeof send>>;
   try {
-    result = await send(role);
+    result = await attempt(role);
   } catch (error) {
     // A cell with no strongest route drafts with the one it has.
     if (!isAppError(error) || error.code !== 'model.role_unavailable' || role !== 'compile_advanced') throw error;
     role = 'compile';
-    result = await send(role);
+    result = await attempt(role);
   }
   await deps.services.call(charge, { body: { operation: role === 'compile_advanced' ? 'advanced_compile' : 'compile', correlationId: result.callId } },
     { ...options, idempotencyKey: `${input.chargeKey}.${result.callId}` });

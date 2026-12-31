@@ -200,7 +200,8 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
           const types = w.sources.map((s, k) => {
             if (seen.has(s.variable)) find(`${path}.sources.${k}.variable`, 'duplicate_source', `${s.variable} is read twice`);
             seen.add(s.variable);
-            const t = needVariable(`${path}.sources.${k}.variable`, s.variable, ['objectSet', 'selection'], w.id);
+            // ENG-841: rows are read of an object set only (runVariable); what is picked reaches the piece as data.selection.
+            const t = needVariable(`${path}.sources.${k}.variable`, s.variable, ['objectSet'], w.id);
             s.properties.forEach((c, j) => needProperty(`${path}.sources.${k}.properties.${j}`, t, c, w.id));
             return t;
           });
