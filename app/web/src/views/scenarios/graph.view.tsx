@@ -56,7 +56,7 @@ export function Graph() {
   usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'The dependency graph' });
   const typeName = (id: string) => lookup?.typeName(id) ?? 'a type';
   return (
-    <Page title="Dependency graph" description="A link says one record points at another; it does not say one waits on the other. Each dependency here is a person's statement of that, and only confirmed dependencies are walked."
+    <Page title="Dependency graph" description="What waits on what. Only dependencies a person confirmed are used."
       crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}
       meta={edges.data !== undefined && edges.data.graphVersion > 0 ? <span className={styles.muted}>Changed {edges.data.graphVersion === 1 ? "once" : `${edges.data.graphVersion} times`} since it was started.</span> : undefined}
       actions={
@@ -128,7 +128,7 @@ function EdgeCard({ edge: e, typeName }: { edge: Edge; typeName: (id: string) =>
             .then((r) => r.ok && say('Confirmed: it is now walked.'))} />
       ) : null}
       <Dialog open={dialog === 'revise'} onClose={() => setDialog(undefined)} title="Revise the dependency" size="md" busy={revise.pending}
-        description="A lead time true in March may not be true in September. The revision moves the graph's version; earlier runs keep what they walked.">
+        description="Earlier runs keep the lead time they used.">
         <EdgeForm edge={e} label="Revise the dependency" action="Revise" pending={revise.pending} error={revise.error} blocked={revise.blocked}
           onSubmit={(v) => void revise.run({ params: { edgeId: e.id }, body: { kind: v.kind, leadTime: v.leadTime, buffer: v.buffer, reason: v.reason, version: e.version, ...(v.capacity === undefined ? {} : { capacity: v.capacity }) } })
             .then((r) => {

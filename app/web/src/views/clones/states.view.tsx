@@ -52,7 +52,7 @@ function ProposeDialog({ type, current, open, onClose }: { type: ObjectType; cur
   };
   return (
     <Dialog open={open} onClose={onClose} title={`A state rule for ${type.pluralName}`} size="lg" busy={propose.pending}
-      description="Conditions are tried in order; the first true one sets the state; none true is normal. A condition over an empty or hidden value is unknown, never false.">
+      description="Conditions are tried in order; the first true one sets the state.">
       <form className={styles.form} onSubmit={submit}>
         <fieldset className={styles.choices}>
           <legend>Properties it reads</legend>
@@ -164,7 +164,7 @@ function Staleness() {
   const [minutes, setMinutes] = useState('');
   const [typeId, setTypeId] = useState('');
   return (
-    <Section title="When a value is stale" description="Per connection, and per type it feeds: how old a value may be before its clone shows stale. Looser than the connector's cadence is allowed, and marked.">
+    <Section title="When a value is stale" description="How old a value may be before it shows as stale.">
       <Toolbar><SelectField label="Connection" value={connectionId ?? ''} onChange={(e) => set({ connection: e.target.value })} options={live.map((c) => ({ value: c.id, label: c.name }))} /></Toolbar>
       <QueryView query={list} what="Thresholds" isEmpty={(d) => d.thresholds.length === 0} empty={<EmptyNote>The defaults apply.</EmptyNote>}>
         {(d) => (

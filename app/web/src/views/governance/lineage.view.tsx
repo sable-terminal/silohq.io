@@ -160,7 +160,7 @@ export function Lineage() {
   const nameOf = useNodeNames();
   const heading = root === null ? undefined : nameOf(kind, refId);
   return (
-    <Page title="Lineage" description="Where anything came from and what depends on it, with the markings each part carries. What you may not see is counted, never shown."
+    <Page title="Lineage" description="Where anything came from, and what depends on it."
       crumbs={[{ label: 'Governance' }]}>
       <RootPicker key={kind} kind={kind} refId={refId} onPick={(k, r) => set({ kind: k, ref: r, version: undefined })} />
       {root === null ? <EmptyState icon="branch" ghost="none" title="Choose where to start">Pick a connection, a type, a saved answer or anything else, or open Lineage from its own page.</EmptyState> : (

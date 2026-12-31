@@ -64,7 +64,7 @@ function Map() {
     <QueryView query={estate} what="The estate">
       {(e) => e.nodes.length === 0 ? (
         <Tutorial of="clones.estate" icon="clones" title="Nothing on the map yet">
-          The estate map shows every system Silo is connected to, the types each feeds, the agents that reach them and the changes they stream, with each one&apos;s health.
+          Every connected system, what it feeds and how healthy it is.
         </Tutorial>
       ) : (
         <div className={styles.stack} data-grow-host="">
@@ -154,7 +154,7 @@ export function EstateMap() {
   const tabs: readonly TabDef<'map' | 'snapshots'>[] = [{ id: 'map', label: 'Now' }, { id: 'snapshots', label: 'Snapshots' }];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="Estate map" description="Every connected system, the types it feeds, the agents that reach it and the changes it streams, with each one's health." crumbs={[{ label: 'Canvas' }]}
+    <Page title="Estate map" description="Every connected system, what it feeds and how healthy it is." crumbs={[{ label: 'Canvas' }]}
       actions={<Link href="/connect/discovery/">Find more systems</Link>}>
       <Tabs label="Estate map" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>{tab === 'map' ? <Map /> : <Snapshots />}</TabPanel>

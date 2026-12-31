@@ -229,8 +229,7 @@ export function ApproveSignUp({ token, info }: { token: string; info: Link }) {
         ) : null}
         {ssoOnly ? (
           <Banner tone="info" title="This address signs in through its organisation">
-            {info.email} signs in through an identity provider, with no Silo password, so it cannot approve this here. Decline it, or ask Silo support
-            to set it up.
+            {info.email} signs in through an identity provider, so can&apos;t approve this here. Decline it, or ask Silo support.
           </Banner>
         ) : declining ? null : (
           <div className={styles.form}>

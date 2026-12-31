@@ -48,7 +48,7 @@ function NewSync({ mediaSetId, onClose }: { mediaSetId: string; onClose: () => v
   const [schedule, setSchedule] = useState(SCHEDULES[0]!.value);
   return (
     <Dialog open onClose={onClose} title="Keep a folder in step" size="md" busy={set.pending}
-      description="New and changed files in the folder are added on the schedule, as you; a file changed at its source replaces its item.">
+      description="New and changed files in the folder are added on the schedule.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const where = reads === 'folder' ? { folder: folder.trim() } : { object: folder.trim() };

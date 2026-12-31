@@ -94,7 +94,7 @@ function RegisterDialog({ kind, open, onClose }: { kind: 'plan' | 'model'; open:
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
         {kind === 'plan' ? (
           <TextArea label="Control points (optional)" rows={4} value={points} onChange={(e) => setPoints(e.target.value)} spellCheck={false} placeholder={'120, 340, 51.5072, -0.1276\n880, 340, 51.5074, -0.1251\n500, 900, 51.5061, -0.1264'}
-            hint="Three or more, one per line: pixel x, pixel y, latitude, longitude. With them the plan lines up with a map and located objects place themselves." />
+            hint="Three or more, one per line: pixel x, pixel y, latitude, longitude." />
         ) : null}
         {error !== undefined ? <ErrorMessage error={error} /> : null}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={plan.pending || model.pending} blocked={kind === 'plan' ? plan.blocked : model.blocked}
@@ -292,7 +292,7 @@ export function Spatial() {
         <Button icon="plus" blocked={permits('startAssetModelRegistration')} onClick={() => set({ new: 'model' })}>Register a model</Button>
         <Button variant="primary" blocked={permits('setSpatialAnchor')} onClick={() => set({ anchor: '1' })}>Anchor objects</Button>
       </>}>
-      {preparing ? <p className={styles.muted} role="status">Reading and preparing what you registered. You can leave this page: Silo carries on, and lists it here when it is done.</p> : null}
+      {preparing ? <p className={styles.muted} role="status">Preparing it. You can leave this page.</p> : null}
       <QueryView query={assets} what="Plans and models" isEmpty={(d) => d.plans.length === 0 && d.models.length === 0}
         empty={<Tutorial of="clones.spatial" icon="cube" title="No plan or model yet" action={<Button variant="primary" blocked={planBlocked} onClick={() => set({ new: 'plan' })}>Register a plan</Button>}>Upload a plan image or a .glb model to an Import Silo, then register it here.</Tutorial>}>
         {(d) => (
@@ -369,7 +369,7 @@ export function Spatial() {
           const r = purging!.kind === 'plan' ? await purgePlan.run({ params: { planId: purging!.id } }) : await purgeModel.run({ params: { assetModelId: purging!.id } });
           if (r.ok) say('Purged from the Silo');
           return r;
-        }}><p>The file is removed from the Silo for good, with its anchors. Canvases laid out on it fall back to another layout.</p></ConfirmDialog>
+        }}><p>The file is removed for good. Canvases using it switch to another layout.</p></ConfirmDialog>
       <Panel><p className={styles.muted}>Upload plans and models in <Link href="/siloes/import/">Import Siloes</Link>.</p></Panel>
     </Page>
   );

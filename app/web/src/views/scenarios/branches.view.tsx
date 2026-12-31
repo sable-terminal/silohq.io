@@ -64,7 +64,7 @@ function Directory() {
   usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Simulation branches' });
   const scenarios = [...(mine.data?.scenarios ?? []), ...(shared.data?.scenarios ?? []).filter((s) => !(mine.data?.scenarios ?? []).some((m) => m.id === s.id))];
   return (
-    <Page title="Branches" description="Stage changes in a branch and see their effects before anything runs. A branch is opened from its simulation, or from an object, a finding or the canvas."
+    <Page title="Branches" description="Try changes in a branch and see their effects before anything runs."
       crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}>
       <QueryView query={mine} what="Simulations" isEmpty={() => scenarios.length === 0}
         empty={<Tutorial of="scenarios.branches" icon="branch" title="No simulations yet" action={<LinkButton href="/simulations/list/?new=1" variant="primary">New simulation</LinkButton>}>A branch belongs to a simulation: make one first.</Tutorial>}>
@@ -146,7 +146,7 @@ function BranchPage({ branchId }: { branchId: string }) {
             ['Kept for', b.basesPurged ? 'Its bases are purged' : b.basesPurgeAt !== null ? <>its bases until <Time key="p" value={b.basesPurgeAt} exact /></> : `${plural(b.retentionDays, 'day')} after it closes`],
           ]} />
         </Panel>
-        {!isOpen ? <Banner tone="info" title={BRANCH_STATUS[b.status].label}>Nothing more is staged or promoted in it. It can still be opened and compared until its bases are purged.</Banner> : null}
+        {!isOpen ? <Banner tone="info" title={BRANCH_STATUS[b.status].label}>Nothing more can be done in it. It can still be opened.</Banner> : null}
         {open.pending ? <Loading label="Checking each staged Action against the record now" block={false} /> : null}
         {open.error !== undefined ? <ErrorMessage error={open.error} onRetry={reopen} /> : null}
         {promote.error !== undefined ? <ErrorMessage error={promote.error} /> : null}
@@ -182,7 +182,7 @@ function BranchPage({ branchId }: { branchId: string }) {
         onConfirm={() => close.run({ params: { branchId }, body: { version: b.version } }).then((r) => {
           if (r.ok) say('Closed');
           return r;
-        })}><p>No more staging or promotion. Its bases are purged when its retention ends; until then it can still be opened.</p></ConfirmDialog>
+        })}><p>Nothing more can be done in it. It can still be opened.</p></ConfirmDialog>
     </Page>
   );
 }
@@ -262,7 +262,7 @@ function StageDialog({ branchId, onClose, onStaged }: { branchId: string; onClos
   const action = actions.find((a) => a.actionTypeId === actionTypeId);
   return (
     <Dialog open onClose={onClose} title="Stage an Action" size="lg" busy={stage.pending}
-      description="It is checked as a proposal would be and simulated over the graph. Nothing is written until the branch is promoted and the proposal approved.">
+      description="Nothing is written until the branch is promoted and approved.">
       <div className={styles.form}>
         <ObjectPicker label="On" value={picked} onChange={(p) => {
           setPicked(p);

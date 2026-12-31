@@ -101,7 +101,7 @@ function useRecent(): [string[], (text: string) => void, (text: string) => void]
 
 const HOW_IT_WORKS: readonly { icon: IconName; title: string; copy: string }[] = [
   { icon: 'search', title: 'By title and text, in every system', copy: `Each source is searched where it is, by title and by the words in its text where it can search them, up to ${PER_SOURCE} matches a source, or the Object Index where one is kept.` },
-  { icon: 'filter', title: 'Narrow by type', copy: 'Tick types on the left to see only theirs. Each says how many it matched, and whether that is exact.' },
+  { icon: 'filter', title: 'Narrow by type', copy: 'Tick types on the left to see only theirs.' },
   { icon: 'panelRight', title: 'Preview without leaving', copy: 'Choose a match to see its values and the system each came from. Open goes to its page.' },
   { icon: 'keyboard', title: 'From anywhere', copy: 'Press / or ⌘K on any page to search pages, settings and objects at once.' },
 ];
@@ -355,7 +355,7 @@ export function Search() {
   if (v !== undefined && v.objectTypes.length === 0) {
     return (
       <Page title="Search" description={description} crumbs={[{ label: 'Explore', href: '/explorer/types/' }]} width="full" fill>
-        <Start title="Nothing to search yet" lead="Search finds objects in every system by their titles, and needs object types to search. There are none you may see yet: set up the first ones." />
+        <Start title="Nothing to search yet" lead="Connect a system first, so there is something to search." />
       </Page>
     );
   }
@@ -373,7 +373,7 @@ export function Search() {
           <span className={styles.noneIcon} aria-hidden="true"><Icon name="warning" size={22} /></span>
           <div>
             <p className={styles.noneTitle}>No system could be searched for “{text}”</p>
-            <p className={styles.muted}>Search asks each source to filter on its objects’ titles where they are. None of these could: each is listed with why.</p>
+            <p className={styles.muted}>These systems couldn&apos;t be searched. Each says why.</p>
           </div>
         </div>
         <NotSearched reply={reply} />

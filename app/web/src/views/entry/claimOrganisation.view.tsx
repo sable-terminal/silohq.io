@@ -80,7 +80,7 @@ export function ClaimOrganisation() {
         <TextField label="Job title (optional)" autoComplete="organization-title" value={title} onChange={(e) => setTitle(e.target.value)} />
         <TextField label="Your work email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
         <TextField label="Password" type="password" autoComplete="new-password" required value={password} onChange={(e) => setPassword(e.target.value)}
-          hint="A long passphrase is best. Silo refuses passwords known from breaches. You can add single sign-on and two-step sign-in in Settings." />
+          hint="A long passphrase is best. Known breached passwords are refused." />
         <Button type="submit" variant="primary" className={styles.wide} pending={busy} disabled={!ready}>Set up and sign in</Button>
       </form>
     </EntryFrame>

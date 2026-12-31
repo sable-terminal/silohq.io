@@ -67,7 +67,7 @@ function PutOff({ forWhom, pending, error, onPut, onClose }: {
   const ready = choice === 'worse' || until !== undefined;
   return (
     <Dialog open onClose={onClose} title={forWhom === 'you' ? 'Put it off for you' : 'Put it off for the organisation'} size="sm" busy={pending}
-      description="It leaves What Silo found and Home until it comes back. A later scan of the same thing keeps it put off until then.">
+      description="It is hidden until then.">
       <form className={styles.stack} onSubmit={(e) => { e.preventDefault(); if (ready) onPut(choice === 'worse' ? { orWorse: true } : { until: until!, orWorse: sooner }); }}>
         <SelectField label="Bring it back" value={choice} onChange={(e) => setChoice(e.target.value as ComeBack)} options={COME_BACK.map((c) => ({ value: c.value, label: c.label }))} />
         {choice === 'date' ? <TextField label="On" type="date" required min={tomorrow} value={date} onChange={(e) => setDate(e.target.value)} /> : null}
@@ -268,7 +268,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
               {f.usefulness !== null ? <p className={styles.muted}>{f.usefulness.statement}</p> : null}
               {f.detector === 'name_screening' ? <ScreeningExplanation findingId={f.id} /> : null}
               {f.detector === 'clause_comparison' ? <ClauseExplanation findingId={f.id} /> : null}
-              <Section title="For you" description="Only you see your decision: a finding you dismiss is hidden from you, and still counts for Crons and for everyone else.">
+              <Section title="For you" description="Only you see your decision. Others still see it.">
                 <div className={styles.row}>
                   {f.yourDisposition !== null ? <Badge tone={DISPOSITION[f.yourDisposition].tone}>{DISPOSITION[f.yourDisposition].label}</Badge> : <span className={styles.muted}>Not decided</span>}
                   {f.yourDisposition !== null && holdsWords(f.yourDisposition, f.yourDecided) !== undefined ? <span className={styles.muted}>{holdsWords(f.yourDisposition, f.yourDecided)}</span> : null}
@@ -410,7 +410,7 @@ function FindingsList() {
         </p>
       ) : null}
       <QueryView query={findings} what="Findings" isEmpty={(d) => d.findings.length === 0}
-        empty={<Tutorial of="explorer.findings" icon="sparkle" title="No findings">Silo raises findings as its detectors run over the types set up for them (Organisation model › More › Detectors).</Tutorial>}>
+        empty={<Tutorial of="explorer.findings" icon="sparkle" title="No findings">Nothing found yet.</Tutorial>}>
         {(d) => (
           <>
             <DataTable label="Findings" rows={rows} rowKey={(f) => f.id} rowHref={(f) => findingHref(f.id)} columns={[
@@ -446,7 +446,7 @@ function Outcomes() {
   const chosen = type === '' ? undefined : lookup?.types.get(type);
   return (
     <div className={styles.stack} data-grow-host="">
-      <p className={styles.muted}>An outcome is what the organisation cares about (a property, or a detector's findings) on a type. Associations say which findings occur with it.</p>
+      <p className={styles.muted}>Which findings tend to go with an outcome you care about.</p>
       <Panel>
         <form className={styles.filters} onSubmit={(e) => {
           e.preventDefault();
@@ -580,7 +580,7 @@ function NoChecksYet() {
     <EmptyState icon="sparkle" title="No checks are on yet"
       action={may ? <Button variant="primary" pending={scan.pending} onClick={async () => {
         const r = await scan.run({});
-        if (r.ok) say('Silo is setting its checks up and running them: what it finds shows here, and you are told when it is done');
+        if (r.ok) say('Looking for problems. You\'ll be told when it\'s done');
       }}>Look for problems</Button> : undefined}>
       {may
         ? 'Silo sets its checks up itself from what it understands of your systems (work running late, prices creeping up, failures, overdue records, single sources), then runs them. Nothing has been checked yet, so an empty list says nothing.'
@@ -608,9 +608,9 @@ function FoundList() {
         // ENG-778: no check is on, so an empty list says nothing about the systems: say so, and who turns them on.
         ? <NoChecksYet />
         : live
-        ? <EmptyState icon="sparkle" title="Nothing found going wrong">Silo's scan looks for work running late, prices creeping up, failures, overdue records and single sources. Nothing stands out now.</EmptyState>
+        ? <EmptyState icon="sparkle" title="Nothing found going wrong">Nothing stands out now.</EmptyState>
         : <EmptyState icon="plug" title="Nothing to look at yet" action={<LinkButton variant="primary" href="/connect/connections/?new=1">Connect a system</LinkButton>}>
-          None of the systems you can see is live yet, so Silo has nothing to scan. Once one is, Silo looks for work running late, prices creeping up, failures, overdue records and single sources.
+          Connect a system and Silo looks for late work, rising prices and other problems.
         </EmptyState>}>
       {(d) => (
         <>
@@ -646,7 +646,7 @@ export function Findings() {
   const blockedOf = usePermits();
   usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Findings' });
   return (
-    <Page title="Findings" description="What Silo found going wrong in your systems, ranked by what matters. Each is a fact Silo worked out; you decide what it means."
+    <Page title="Findings" description="What Silo found going wrong, most important first."
       meta={<span>Decide for yourself, or for the organisation: only a decision for the organisation changes what others see</span>}
       actions={<Button icon="search" blocked={blockedOf('investigateRecognition')} onClick={() => setInvestigating(true)}>Investigate a type</Button>}>
       <Tabs label="Findings" tabs={TABS} current={tab} onChange={setTab} />

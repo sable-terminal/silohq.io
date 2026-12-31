@@ -218,7 +218,7 @@ export function AuditLog() {
   ];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="Audit log" description="A record of everything done in your organisation: who or what did it, to what, and when. No one can change or remove an entry, Silo included." crumbs={[{ label: 'Governance' }]}>
+    <Page title="Audit log" description="Everything done in your organisation: who did it, to what, and when. Entries can&apos;t be changed." crumbs={[{ label: 'Governance' }]}>
       <Tabs label="Audit log" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>
         {tab === 'events' ? <Events /> : null}

@@ -146,7 +146,7 @@ function MediaDirectory() {
   const create = useMutation('createMediaSet', { invalidates: ['listMediaSets'] });
   usePageContext({ scope: { kind: 'page', page: 'files' }, scopeLabel: 'Media sets' });
   return (
-    <Directory area="Files" title="Media sets" what="media set" icon="image" description="Images, video, audio and PDFs kept in an Import Silo, with what each file says about itself, linked to objects."
+    <Directory area="Files" title="Media sets" what="media set" icon="image" description="Images, video, audio and PDFs, linked to records."
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.mediaSets.map((s) => ({ ...s, access: s.access === 'contribute' ? 'contribute' : s.access }))} hrefOf={mediaSetHref}
       columns={[{ id: 'items', header: 'Items', width: 'sm', align: 'end', cell: (s) => String(s.itemCount) }]}
       createBlocked={create.blocked} renderNew={(close) => <NewMediaSet onClose={close} />}
@@ -186,7 +186,7 @@ function NewMediaSet({ onClose }: { onClose: () => void }) {
             <SelectField label="From" required value={connectionId} placeholder="Choose a connection" onChange={(e) => setConnectionId(e.target.value)}
               options={(connections.data?.connections ?? []).filter((c) => c.status === 'active').map((c) => ({ value: c.id, label: c.name }))} />
             <TextField label="Listing" required value={object} onChange={(e) => setObject(e.target.value)} spellCheck={false}
-              hint="The connection's object that lists files, as its manifest names it. Each person sees it only where they hold the connection." />
+              hint="Where the connection lists its files." />
           </>
         ) : siloes.data !== undefined && imports.length === 0 ? <p className={styles.muted}>A media set is kept in an Import Silo. An administrator makes one under Siloes.</p> : (
           <SelectField label="Kept in" required value={siloId} placeholder={siloes.data === undefined ? 'Listing…' : 'Choose an Import Silo'} onChange={(e) => setSiloId(e.target.value)}
@@ -482,7 +482,7 @@ function LinkRule({ set, onClose, onChanged }: { set: MediaSet; onClose: () => v
   const keyed = (type?.properties ?? []).filter((p) => ['string', 'enum', 'integer', 'decimal'].includes(p.dataType));
   return (
     <Dialog open onClose={onClose} title="Link rule" size="md" busy={setRule.pending || apply.pending}
-      description="Each item's name, read through the pattern, gives a key: it is linked to the objects whose property holds that key, among those the person adding it may see.">
+      description="Each file's name gives a key, which links it to the matching records.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const r = await setRule.run({ params: { mediaSetId: set.id }, body: { rule: { objectTypeId: typeId, propertyId, pattern } } });

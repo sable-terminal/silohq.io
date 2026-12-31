@@ -368,7 +368,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
             <fieldset className={styles.fieldset}>
               <legend>Standing approval</legend>
               <Checkbox label="Carry it out without waiting, within these bounds" checked={execute} onChange={() => setExecute(!execute)}
-                hint="You approve, now, every change it makes inside them. Outside them, or where a policy asks for more than one approver or a qualification only a person can show, its changes wait for people." />
+                hint="You approve now every change it makes within these limits. Anything else waits for people." />
               {execute ? (
                 <>
                   <div className={styles.checks} role="group" aria-label="Properties it may change">{Object.keys(mutateVersion.properties).map((p) => (
@@ -380,7 +380,7 @@ function CreateDialog({ open, onClose }: { open: boolean; onClose: () => void })
                   <TextField label="Records each run, at most" type="number" min={1} max={99} value={maxRows} onChange={(e) => setMaxRows(e.target.value)} hint="Over 99 is always proposed." />
                   <TextField label="Records a day, at most (optional)" type="number" min={1} value={maxPerDay} onChange={(e) => setMaxPerDay(e.target.value)} />
                   <Checkbox label="It may make changes that cannot be undone" checked={irreversible} onChange={(e) => setIrreversible(e.target.checked)}
-                    hint="I understand that some of what it writes unattended may not be reversible. Unticked, such a change is proposed and the people approving it confirm." />
+                    hint="I understand some unattended changes may not be reversible." />
                   <TextField label="Until" type="datetime-local" required value={until} onChange={(e) => setUntil(e.target.value)} />
                   <TextArea label="Only when its values meet (optional)" className={styles.mono} rows={2} spellCheck={false} value={valueCondition} onChange={(e) => setValueCondition(e.target.value)}
                     hint="A condition over each change: targets (each record's before and after), params, rows. For example targets.all(t, t.after.amount <= 5000)" />

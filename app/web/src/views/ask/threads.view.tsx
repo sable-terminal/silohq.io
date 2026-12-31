@@ -306,7 +306,7 @@ function KeepLive({ title, answers, onClose }: { title: string; answers: { id: s
   return (
     <Dialog open onClose={onClose} title="Keep it live" size="sm" busy={saveView.pending || cron.pending}>
       <form onSubmit={(e) => { e.preventDefault(); void run(); }}>
-        <p>Silo runs {answers.length === 1 ? 'its answer' : `each of its ${answers.length} answers`} again, as you, and tells you on Home when one differs from the time before. Each becomes a Cron of yours, to change or stop under Crons.</p>
+        <p>Silo runs {answers.length === 1 ? 'its answer' : `each of its ${answers.length} answers`} again and tells you on Home when an answer changes. Stop it under Crons.</p>
         <SelectField label="How often" value={every} onChange={(e) => setEvery(e.target.value)} options={EVERY.map((e) => ({ value: e.value, label: e.label }))} />
         {done > 0 && done < answers.length ? <p className="muted">{done} of {answers.length} kept live</p> : null}
         {saveView.error !== undefined ? <ErrorMessage error={saveView.error} /> : null}

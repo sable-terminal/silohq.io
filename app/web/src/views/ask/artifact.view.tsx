@@ -255,7 +255,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
           </div>
         )}
         <p className={styles.note}>
-          Every figure here is an answer Silo worked out from your systems, read as whoever opens it; none is typed in.
+          Every figure is worked out live from your systems, for whoever opens it.
           {a.keptReportId !== null ? <> Kept as <Link href={reportHref(a.keptReportId) as never}>a report</Link>.</> : null}
           {a.keptWorkbookId !== null ? <> Kept as <Link href={workbookHref(a.keptWorkbookId) as never}>a workbook</Link>.</> : null}
           {a.keptNotebookId !== null ? <> Kept as <Link href={notebookHref(a.keptNotebookId) as never}>a notebook</Link>.</> : null}
@@ -263,7 +263,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
       </div>
       <ConfirmDialog open={askNew !== undefined} onClose={() => setAskNew(undefined)} title={`Keep it as a new ${askNew ?? 'report'}?`} confirmLabel={`Keep as a new ${askNew ?? 'report'}`}
         onConfirm={() => keepIt(askNew ?? 'report', true)}>
-        <p>The {askNew ?? 'report'} it was kept as has been changed in Apps and tools since, so it is not overwritten. Keep this as a new {askNew ?? 'report'} instead? The other stays as it is.</p>
+        <p>The {askNew ?? 'report'} it was kept as has changed since. Keep this as a new {askNew ?? 'report'} instead? The other stays as it is.</p>
       </ConfirmDialog>
     </aside>
   );

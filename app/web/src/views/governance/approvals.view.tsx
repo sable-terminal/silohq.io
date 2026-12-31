@@ -619,7 +619,7 @@ export function Approvals() {
       <div className={q.rail}>
         <div className={q.railTop}>
           <h1 className={q.railTitle}><Icon name="check" size={18} />Approvals</h1>
-          <p className={q.railLead}>Nothing is written until it is approved. You approve exactly what you read: if it changes after you looked, your decision is refused.</p>
+          <p className={q.railLead}>Nothing is written until it is approved. If it changes after you look, you&apos;ll be asked again.</p>
           <AccessRequests />
           <Tabs tabs={tabs} current={view} label="Which approvals" onChange={(v) => set({ view: v === 'mine' ? undefined : v, all: undefined, chain: undefined })} />
         </div>
@@ -648,8 +648,7 @@ export function Approvals() {
         ) : view === 'mine' && approver === false ? (
           <div className={q.clear}>
             <EmptyState icon="check" kind="none" title="You do not approve changes" action={<Link href="?view=asked">What you asked for</Link>}>
-              Your role does not approve changes, so nothing waits for you here. When you propose a change, it waits for those who
-              approve it under You asked, and you are told when it is decided.
+              Nothing waits for you. Changes you ask for are under You asked.
             </EmptyState>
           </div>
         ) : view === 'mine' ? (

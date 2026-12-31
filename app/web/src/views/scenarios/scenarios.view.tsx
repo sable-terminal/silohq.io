@@ -103,7 +103,7 @@ function Directory() {
   const making = params.get('new') !== null || params.get('tab') === 'new';
   usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Simulations' });
   return (
-    <Page title="Simulations" description="A simulation walks the dependency graph your organisation has confirmed. It names what is reached and how; it never says one thing caused another."
+    <Page title="Simulations" description="See what a failure or change would reach, through confirmed dependencies."
       crumbs={[{ label: 'Simulations' }]}
       actions={<Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New simulation</Button>}>
       <Tabs label="Which simulations" tabs={FILTERS} current={filter} onChange={setFilter} />
@@ -228,7 +228,7 @@ function NewScenario({ onClose }: { onClose: () => void }) {
           <TextField label="Hops" type="number" min={1} max={8} value={hops} onChange={(e) => setHops(e.target.value)} hint="How far the walk goes, at most 8." />
         </div>
         <Checkbox label="Include records already finished" checked={walkFinished} onChange={(e) => setWalkFinished(e.target.checked)}
-          hint="Off: jobs and orders whose status says they are done (completed, shipped, closed, cancelled) are set aside, as nothing can hold them up now, and counted." />
+          hint="Off: finished jobs and orders are left out." />
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
@@ -348,7 +348,7 @@ function ScenarioPage({ scenarioId }: { scenarioId: string }) {
             )}
           </QueryView>
         </Section>
-        <Section title="Branches" description="In a branch, Actions are staged against the record now and simulated over the graph. Nothing is written until they are promoted, as proposals, through approval."
+        <Section title="Branches" description="Try Actions in a branch. Nothing is written until they are approved."
           actions={<Button size="sm" icon="plus" blocked={create.blocked} onClick={() => setDialog('branch')}>Open a branch</Button>}>
           <QueryView query={branches} what="Branches" isEmpty={(d) => d.branches.length === 0} empty={<EmptyNote>No branches yet.</EmptyNote>}>
             {(d) => (

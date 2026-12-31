@@ -34,7 +34,7 @@ export function LeadTimes() {
   usePageContext({ scope: { kind: 'page', page: 'scenarios' }, scopeLabel: 'Lead times' });
   const typeName = (id: string) => lookup?.typeName(id) ?? 'a type';
   return (
-    <Page title="Lead times" description="How long one thing waits on another, observed from the history Siloes Capture keeps. An observed lead time is proposed with its evidence; a person still confirms the edge."
+    <Page title="Lead times" description="How long one thing waits on another, seen from history. A person confirms each."
       crumbs={[{ label: 'Simulations', href: '/simulations/list/' }]}>
       <QueryView query={edges} what="Proposed dependencies" isEmpty={(d) => d.edges.length === 0}
         empty={<Tutorial of="scenarios.leadTimes" icon="clock" title="No proposed dependencies">Propose dependencies on the dependency graph first; their lead times are observed here.</Tutorial>}>

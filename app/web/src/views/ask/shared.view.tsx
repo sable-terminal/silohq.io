@@ -28,7 +28,7 @@ export function SharedThread({ threadId }: { threadId: string }) {
           <header>
             <h2 className={styles.threadHeading}>{d.thread.title}</h2>
             <span className={styles.muted}>Shared with you by {people.nameOf(d.thread.ownerMembershipId)} <Time value={d.thread.sharedAt} />. <Badge>Read as you</Badge></span>
-            <p className={styles.muted}>The questions are {people.nameOf(d.thread.ownerMembershipId)}&rsquo;s. Each answer is worked out again for you, from what you may see now: it may differ from theirs.</p>
+            <p className={styles.muted}>The questions are {people.nameOf(d.thread.ownerMembershipId)}&rsquo;s. Each answer is worked out again for you, so it may differ from theirs.</p>
           </header>
           <ol className={styles.turns}>
             {d.turns.map((t) => (

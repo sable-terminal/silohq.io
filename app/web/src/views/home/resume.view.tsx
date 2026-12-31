@@ -150,7 +150,7 @@ function MostUsed({ learning }: { learning: Learning | undefined }) {
   if (!learning.on) {
     return (
       <Nothing action={<LinkButton size="sm" href="/account/model/" icon="settings">Your model</LinkButton>}>
-        Silo is not learning from how you work: you switched it off. Switch it on and what you use most is put first, here and across Silo.
+        Learning from how you work is off. Turn it on to see what you use most first.
       </Nothing>
     );
   }
@@ -177,7 +177,7 @@ function MostUsed({ learning }: { learning: Learning | undefined }) {
   if (cards.length === 0) {
     return (
       <Nothing action={<LinkButton size="sm" href="/account/model/" icon="settings">What Silo learns</LinkButton>}>
-        Nothing learned yet. As you work, what you open and ask about most is put here, and first across Silo. Only what you used is counted, never what it held.
+        Nothing yet. What you use most appears here.
       </Nothing>
     );
   }
@@ -189,7 +189,7 @@ function Dashboard({ section }: { section: Briefing['dashboard'] }) {
   if (section.items.length === 0) {
     return (
       <Nothing action={<LinkButton size="sm" href="/ask/views/" icon="star">Your saved answers</LinkButton>}>
-        Nothing on your dashboard. Favourite a saved answer in Explore or Ask and it appears here, run again each time you open it.
+        Nothing here yet. Favourite a saved answer to add it.
       </Nothing>
     );
   }

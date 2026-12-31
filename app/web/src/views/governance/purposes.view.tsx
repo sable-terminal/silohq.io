@@ -60,7 +60,7 @@ function DeclareDialog({ open, onClose }: { open: boolean; onClose: () => void }
   };
   return (
     <Dialog open={open} onClose={onClose} title="Declare a purpose" size="md" busy={declare.pending}
-      description="Data marked for a purpose is open to you only inside a session for it. Everything you read is recorded against the session.">
+      description="Data marked for a purpose opens only in a session for it.">
       <form className={styles.form} onSubmit={submit}>
         <SelectField label="Purpose" required value={definitionId} onChange={(e) => setDefinitionId(e.target.value)} placeholder={approved.length === 0 ? 'None you may declare' : 'Choose a purpose'}
           options={approved.map((d) => ({ value: d.id, label: `${d.name} (${USE[d.use]})` }))} />
@@ -90,7 +90,7 @@ export function Purposes() {
   usePageContext({ scope: { kind: 'page', page: 'governance' }, scopeLabel: 'Purpose sessions' });
   const nameOf = (id: string) => definitions.data?.purposeDefinitions.find((d) => d.id === id)?.name ?? 'a purpose';
   return (
-    <Page title="Purpose sessions" description="Data marked for a purpose opens only inside a session declared for it, for a limited time, recorded against the session."
+    <Page title="Purpose sessions" description="Data marked for a purpose opens only in a session for it."
       crumbs={[{ label: 'Governance' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Declare a purpose</Button>}>
       <QueryView query={sessions} what="Purpose sessions" isEmpty={(d) => d.purposeSessions.length === 0}
         empty={<Tutorial of="governance.purposes" icon="key" title="No purpose session">Declare one when you need data marked for a purpose.</Tutorial>}>

@@ -229,7 +229,7 @@ function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () =>
         </div>
       )}
       <Dialog open={reverting} onClose={() => setReverting(false)} title="Revert this change" size="sm" busy={revert.pending}
-        description="A revert is a governed change of its own: it is previewed, may need approval, and has its own receipt. Records that moved on since are put to you one by one.">
+        description="Undoing is a change of its own, previewed and approved like any other.">
         <div className={styles.form}>
           <RadioGroup name="revert-scope" label="Revert" value={scope} onChange={setScope} options={[
             { value: 'full', label: 'All of it' }, { value: 'succeeded_half', label: 'Only what succeeded', hint: 'Where part of it failed.' },
@@ -251,7 +251,7 @@ function ReceiptView({ receiptId, onClose }: { receiptId: string; onClose: () =>
             set({ purge: out.data.id });
           }
           return out;
-        }}><p>The values it holds (before and after) are destroyed once approved; what happened, when and by whom is kept. A purged receipt can no longer be reverted.</p></ConfirmDialog>
+        }}><p>Its values are deleted once approved; what happened is kept. It can no longer be undone.</p></ConfirmDialog>
     </Dialog>
   );
 }

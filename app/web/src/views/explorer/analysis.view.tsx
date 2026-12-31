@@ -94,7 +94,7 @@ function Begin({ types, linkTypes, onStart }: { types: readonly ObjectType[]; li
         <span className={styles.beginIcon} aria-hidden="true"><Icon name="chart" size={22} /></span>
         <div className={styles.beginText}>
           <h2 id="analysis-begin" className={styles.beginTitle}>Start an analysis</h2>
-          <p className={styles.muted}>Choose the objects to begin with. Then filter them, follow their links, group and compare them, and see what each step gives as you go.</p>
+          <p className={styles.muted}>Choose what to start with, then filter, follow links, group and compare.</p>
         </div>
       </div>
       <h3 className={styles.label}>Begin with</h3>
@@ -123,7 +123,7 @@ function Begin({ types, linkTypes, onStart }: { types: readonly ObjectType[]; li
       </div>
       <p className={styles.beginFoot}>
         <Icon name="shield" size={14} />
-        Each step has a size limit: one that goes over it is stopped and says which limit, and the steps before it stay. Built by hand, an analysis costs nothing.
+        A step that gets too big stops and says why. Analyses built by hand cost nothing.
       </p>
     </section>
   );
@@ -286,7 +286,7 @@ export function Analyses() {
 
   return (
     <Page title="Analysis" crumbs={crumbs} width="full"
-      description="Work something out step by step over your objects: start with a set, then filter, follow links, group and compare, seeing what each step gives. Built by hand, it costs nothing."
+      description="Work something out step by step: filter, follow links, group and compare."
       actions={steps.length > 0 ? (
         <div className={styles.bar}>
           <Menu label="Add a step" items={menu} renderTrigger={(p) => <Button {...p} icon="plus">Add a step</Button>} />
@@ -297,7 +297,7 @@ export function Analyses() {
       <div className={styles.stack} data-grow-host="">
         {steps.length === 0 ? (
           vocabulary.objectTypes.length === 0
-            ? <Start title="Nothing to analyse yet" lead="An analysis is a chain of steps over the objects your systems hold, and needs object types to begin with. There are none you may see yet: set up the first ones." />
+            ? <Start title="Nothing to analyse yet" lead="Connect a system first, so there are records to work with." />
             : <Begin types={vocabulary.objectTypes} linkTypes={vocabulary.linkTypes} onStart={(typeId) => change([{ operation: 'filter', base: typeId, filters: [] }])} />
         ) : null}
         {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}

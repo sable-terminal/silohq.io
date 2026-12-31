@@ -179,8 +179,7 @@ export function UnseenTypes() {
   return (
     <EmptyState icon="lock" title="No object types you have access to yet"
       action={<LinkButton href="/connect/connections/" icon="plug">See the connections</LinkButton>}>
-      Your organisation has object types, but each is read from connected systems, and you see one only once you have access to every system it comes from.
-      Ask the owner of the connection, or a super admin, to give you access on the connection's Access tab.
+      You don&apos;t have access to any connected systems yet. Ask a connection&apos;s owner or a super admin to give you access.
     </EmptyState>
   );
 }
@@ -723,7 +722,7 @@ function OverviewPage({ vocabulary, missing }: { vocabulary: ReturnType<typeof u
   usePageContext({ scope: { kind: 'page', page: 'explorer' }, scopeLabel: 'Explore' });
   const none = vocabulary.data !== undefined && vocabulary.data.objectTypes.length === 0;
   return (
-    <Page title="Explore your data" description="Every kind of object your systems hold, read live. Choose one to see its objects, narrow them, and open any one." width="full" fill={none}>
+    <Page title="Explore your data" description="Every kind of record your systems hold. Choose one to see them." width="full" fill={none}>
       {missing ? <EmptyState icon="lock" title="That type is not available to you">It may have been retired, or you may not have access to it.</EmptyState> : null}
       <QueryView query={vocabulary} what="What you may see">
         {(v) => <Overview vocabulary={v} />}
