@@ -412,11 +412,11 @@ export function browserStepError(reason: string, index: number, signIn: number, 
     case 'login':
       return new AppError('unauthenticated', `the system asked for its login again at ${at}: it does not accept the connection's login`, { code: 'source.auth', details });
     case 'blocked':
-      return new AppError('forbidden', `${at} went to a page outside the connection's addresses: name its origin in the manifest, and its host in the agent's targets`, {
+      return new AppError('forbidden', `${at} left the allowed addresses: add it to the manifest and the agent's targets`, {
         code: 'browser.blocked', details,
       });
     case 'read_only':
-      return new AppError('forbidden', `${at} would send a form, which a read never does: where this system's pages are forms posted back, the agent's owner sets browserReadsPost for this connection`, {
+      return new AppError('forbidden', `${at} would submit a form, which reads don't do: turn on browserReadsPost if this system needs it`, {
         code: 'browser.read_only', details,
       });
     case 'navigation':
@@ -524,11 +524,11 @@ function industrialRefusal(frame: Extract<ResultFrame, { type: 'error' }>): AppE
     case 'login':
       return new AppError('unauthenticated', 'the server refused the connection\'s login', { code: 'source.login_refused' });
     case 'untrusted':
-      return new AppError('forbidden', 'the server does not trust the endpoint\'s application certificate: trust it on the server, then verify the endpoint', {
+      return new AppError('forbidden', 'the server doesn\'t trust this endpoint\'s certificate: trust it on the server, then verify', {
         code: 'industrial.endpoint_untrusted',
       });
     case 'server_certificate':
-      return new AppError('forbidden', 'the server presented a certificate other than the one pinned for the endpoint; nothing was sent to it', {
+      return new AppError('forbidden', 'the server\'s certificate doesn\'t match the pinned one; nothing was sent', {
         code: 'industrial.server_certificate_mismatch',
       });
     case 'policy':
@@ -573,12 +573,12 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
         : 'the agent did not take the connection\'s login', { code: 'agent.login_refused', details: { reason } });
     }
     if (frame.category === 'target_refused') {
-      return new AppError('forbidden', 'the agent\'s host does not let it reach this address: its owner adds it to targets in the agent\'s configuration', {
+      return new AppError('forbidden', 'the agent can\'t reach this address: add it to the agent\'s targets', {
         code: 'agent.target_refused',
       });
     }
     if (frame.category === 'actuation_refused') {
-      return new AppError('forbidden', 'the agent refused the physical write: its signed allow-list does not let it be sent now', {
+      return new AppError('forbidden', 'the agent refused this write: its allow-list doesn\'t allow it now', {
         code: 'actuation.refused_by_agent', details: { reason: frame.reason ?? 'not_listed' },
       });
     }
@@ -731,7 +731,7 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
         if (frame.type === 'error') {
           if (frame.category === 'source_refused') {
             throw industrialRefusal(frame)
-              ?? new AppError('not_found', 'the server refused the read: the root node or its namespace is not as the manifest says', { code: 'source.not_found' });
+              ?? new AppError('not_found', 'the server refused the read: the root node doesn\'t match the manifest', { code: 'source.not_found' });
           }
           throw refusal(frame);
         }
@@ -951,12 +951,12 @@ export function tunnelChannel(tunnels: AgentTunnels): AgentChannel {
 function browserFailure(frame: Extract<ResultFrame, { type: 'error' }>, signIn: number): AppError {
   if (frame.category === 'step_failed') return browserStepError(frame.reason ?? 'failed', frame.index ?? 0, signIn, frame.httpStatus);
   if (frame.category === 'source_unreachable' && frame.reason === 'no_browser') {
-    return new AppError('source_unreachable', 'the connection\'s Silo Agent has no browser to run the session in: its host\'s owner names one in the agent\'s configuration (browser.executable)', {
+    return new AppError('source_unreachable', 'the agent has no browser: set browser.executable in its configuration', {
       code: 'browser.no_browser',
     });
   }
   if (frame.category === 'source_unreachable' && frame.reason === 'browser_failed') {
-    return new AppError('source_unreachable', 'the browser on the agent\'s host would not start: see the agent\'s log on that host', { code: 'browser.failed' });
+    return new AppError('source_unreachable', 'the agent\'s browser wouldn\'t start: check the agent\'s log', { code: 'browser.failed' });
   }
   if (frame.category === 'target_refused') {
     return new AppError('forbidden', 'the agent\'s host does not let it reach this system: its owner adds the host to targets in the agent\'s configuration', { code: 'agent.target_refused' });

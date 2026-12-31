@@ -18,7 +18,7 @@ import { holds } from './developerCredentials.service.ts';
 import { kindOfGrant, requireCredentialCurrent, requireGrantCurrent, requireKind, rulesIn, type DeveloperRules } from './developerPolicy.service.ts';
 
 const accessEnded = () => new AppError('forbidden',
-  'the credential or sign-in this work was asked through can no longer be used, so it was not started', { code: 'jobs.developer_access_ended' });
+  'the credential for this work can no longer be used, so it didn\'t start', { code: 'jobs.developer_access_ended' });
 
 type Work = Pick<Session, 'organisationId' | 'activeMembershipId' | 'developerCredentialId' | 'oauthGrantId'>;
 

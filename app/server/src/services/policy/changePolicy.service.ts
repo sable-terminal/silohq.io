@@ -25,7 +25,7 @@ const MAX_FREEZE_MS = 366 * 24 * 3_600_000;
 
 const applies = (deps: AdminDeps): boolean => deps.cellKind !== undefined && deps.cellKind !== 'commercial';
 const notApplicable = (): AppError => new AppError('conflict',
-  'this is a shared cell: it takes releases in Silo\'s waves; change windows and freezes are for dedicated, sovereign and on-premises cells',
+  'change windows are only for dedicated, sovereign and on-site Silos',
   { code: 'policy.change_windows_not_applicable' });
 const iso = (value: string): string => new Date(Date.parse(value)).toISOString();
 

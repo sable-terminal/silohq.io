@@ -144,7 +144,7 @@ export function requireCredentialCurrent(rules: DeveloperRules, credential: Pick
   }
   const due = rotationDueAt(rules, credential);
   if (due !== null && Date.parse(due) <= at) {
-    throw new AppError('forbidden', `your organisation requires a credential's secret to be rotated every ${rules.lifetime.rotationDays} days: rotate it in Developer, Credentials and tools`, {
+    throw new AppError('forbidden', `rotate this credential's secret: it's due every ${rules.lifetime.rotationDays} days`, {
       code: 'developer.rotation_due', details: { rotationDays: rules.lifetime.rotationDays!, dueAt: due },
     });
   }
@@ -160,7 +160,7 @@ export function requireGrantCurrent(rules: DeveloperRules, grant: Pick<OauthGran
 }
 
 export function addressRefusal(): AppError {
-  return new AppError('forbidden', 'this credential may not be used from this address: an admin sets the addresses allowed in Settings, Developer Mode', {
+  return new AppError('forbidden', 'this credential can\'t be used from this address: an admin can allow it in Settings › Developer Mode', {
     code: 'developer.ip_not_allowed',
   });
 }

@@ -401,7 +401,7 @@ describe('the admin portal (spec 13)', () => {
       const organisation = { organisationId: cell.org } as RequestContext;
       assert.deepEqual(await glass.policy(organisation), { approvalRequired: false, requiredByCell: true });
       await assert.rejects(glass.request(ctx as never, { ...ask, emergency: true }),
-        (error: { code?: string; message?: string }) => error.code === 'operator_access.no_emergency_here' && /no emergency access/.test(error.message ?? ''));
+        (error: { code?: string; message?: string }) => error.code === 'operator_access.no_emergency_here' && /no emergency staff access/.test(error.message ?? ''));
       const asked = await glass.request(ctx as never, { ...ask, emergency: false });
       assert.deepEqual([asked.customerApprovalRequired, asked.emergency, asked.status], [true, false, 'requested']);
       // The same organisation on a Silo cell, with the same policy, is not required to approve.

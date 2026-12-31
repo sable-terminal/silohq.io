@@ -134,7 +134,7 @@ const responseView = (r: { status: number; headers: Record<string, string>; body
 const requestView = (r: Request) => ({ method: r.method, path: r.path, query: r.query, headers: r.headers, body: r.body ?? null });
 
 function tooManyPages(limit: number): AppError {
-  return new AppError('bounds', 'the source has more pages than the manifest allows one read; refused rather than returned in part', {
+  return new AppError('bounds', 'the source has more pages than allowed in one read', {
     code: 'connect.max_pages', details: { bound: 'max_pages', limit },
   });
 }

@@ -70,7 +70,7 @@ function needStore(deps: AccessDeps): NonNullable<AccessDeps['store']> {
 }
 
 /** A marking on what is loaded could not be kept in the organisation's databases: refused, saying so. */
-const marked = () => new AppError('forbidden', 'marked data cannot be loaded into your own databases: its marking could not be kept there', { code: 'data_silo.load_marked' });
+const marked = () => new AppError('forbidden', 'marked data can\'t be loaded into your own databases', { code: 'data_silo.load_marked' });
 
 /**
  * The connection, as the person may read it, unmarked. absent: for a person who is not here (a stream's owner, before
@@ -115,7 +115,7 @@ async function filesOf(deps: AccessDeps, ctx: Context, source: LoadSource | Stor
     case 'upload': {
       if ('contentBase64' in source) {
         const bytes = Buffer.from(source.contentBase64, 'base64');
-        if (bytes.length > LOAD_UPLOAD_MAX_BYTES) throw new AppError('validation', 'a file uploaded here is at most 48 MiB: load a larger one from a bucket', { code: 'data_silo.load_too_large' });
+        if (bytes.length > LOAD_UPLOAD_MAX_BYTES) throw new AppError('validation', 'uploads are limited to 48 MiB: load larger files from a bucket', { code: 'data_silo.load_too_large' });
         return [fromBuffer(source.name, bytes)];
       }
       return [fromBuffer(source.name, await needStore(deps).get('files', source.stagedKey as ObjectKey))];
@@ -200,7 +200,7 @@ async function firstRows(file: SourceFile, format: LoadFormat): Promise<Read> {
   let objects: Record<string, unknown>[];
   if ((format.layout ?? 'lines') === 'array') {
     if (file.bytes > PREVIEW_BYTES) {
-      throw new AppError('validation', 'a JSON array this large is not previewed: save it a line per object (JSON lines) to see its first rows', { code: 'data_silo.load_preview_json' });
+      throw new AppError('validation', 'this JSON is too large to preview: save it as JSON lines', { code: 'data_silo.load_preview_json' });
     }
     const parsed = JSON.parse(text) as unknown;
     if (!Array.isArray(parsed)) throw new AppError('validation', 'the JSON is not an array of objects', { code: 'data_silo.load_json' });
@@ -282,7 +282,7 @@ export async function writable(deps: AccessDeps, ctx: Context, membershipId: str
     if (database === undefined || database.status !== 'active' || level === undefined) {
       throw new AppError('not_found', 'no such database, or you have not been given access to it', { code: 'data_silo.database_not_found' });
     }
-    if (level !== 'write') throw new AppError('forbidden', 'you can read this database but not load into it: ask someone who manages the Data Silo for write access', { code: 'data_silo.load_write_denied' });
+    if (level !== 'write') throw new AppError('forbidden', 'you can\'t load into this database: ask a Data Silo manager for write access', { code: 'data_silo.load_write_denied' });
     return { project, database };
   }, { readOnly: true });
 }
@@ -316,7 +316,7 @@ export function mustBeKey(input: Pick<StartInput, 'table' | 'mapping' | 'key'>):
   const key = input.key ?? [];
   if (key.length === 0) return [];
   if (input.table.kind !== 'new') {
-    throw new AppError('validation', 'columns that identify a row are chosen when a load makes a new table: a table that exists keeps the key it was made with', { code: 'data_silo.load_key_existing' });
+    throw new AppError('validation', 'an existing table keeps its key: choose key columns only for new tables', { code: 'data_silo.load_key_existing' });
   }
   const seen = new Set<string>();
   for (const k of key) {
@@ -324,7 +324,7 @@ export function mustBeKey(input: Pick<StartInput, 'table' | 'mapping' | 'key'>):
     if (m === undefined) throw new AppError('validation', `${k} is not one of the new table's columns`, { code: 'data_silo.load_key' });
     if (seen.has(k)) throw new AppError('validation', `${k} is chosen twice to identify a row`, { code: 'data_silo.load_key' });
     if (!KEYABLE_TYPES.has(m.type ?? 'string')) {
-      throw new AppError('validation', `${k} is ${m.type === 'json' ? 'JSON' : 'a floating-point number'}, which cannot identify a row: choose other columns, or make it a decimal`, { code: 'data_silo.load_key_type' });
+      throw new AppError('validation', `${k} is ${m.type === 'json' ? 'JSON' : 'a floating-point number'} and can't be a key: choose another column`, { code: 'data_silo.load_key_type' });
     }
     seen.add(k);
   }
@@ -351,7 +351,7 @@ export async function startLoad(deps: AccessDeps, ctx: Context, input: StartInpu
     if (sources.has(m.source)) throw new AppError('validation', `the file's column ${m.source} fills one column at most`, { code: 'data_silo.load_mapping' });
     // JSON and Parquet are read by name: a name the engine's load can carry.
     if (input.format.format !== 'csv' && !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(m.source)) {
-      throw new AppError('validation', `the file's column "${m.source}" is read by its name, which must be letters, digits and underscores: rename it in the file, or save the file as CSV`, { code: 'data_silo.load_source_name' });
+      throw new AppError('validation', `rename column "${m.source}" to letters, digits and underscores, or save the file as CSV`, { code: 'data_silo.load_source_name' });
     }
     targets.add(m.target.toLowerCase());
     sources.add(m.source);

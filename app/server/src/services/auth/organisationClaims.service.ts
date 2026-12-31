@@ -24,7 +24,7 @@ import { login } from './login.service.ts';
 import { checkNewPassword } from './passwordReset.service.ts';
 
 const invalid = (): AppError =>
-  new AppError('unauthenticated', 'this link has expired, was already used or was replaced: ask Silo for a new one', { code: 'claim.invalid' });
+  new AppError('unauthenticated', 'this link has expired or was used: ask Silo for a new one', { code: 'claim.invalid' });
 
 const staffOf = (ctx: Pick<HandlerContext, 'request'>): string => {
   if (ctx.request.operatorId === undefined) {

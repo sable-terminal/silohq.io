@@ -223,7 +223,7 @@ export const odataEngine: ProtocolEngine = {
       if (rows.length > ctx.maxRows) throw rowsBound(ctx);
       if (next === undefined) return rows;
       if (page >= source.maxPages) {
-        throw new AppError('bounds', 'the source has more pages than the manifest allows one read; refused rather than returned in part', {
+        throw new AppError('bounds', 'the source has more pages than allowed in one read', {
           code: 'connect.max_pages', details: { bound: 'max_pages', limit: source.maxPages },
         });
       }

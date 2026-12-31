@@ -35,16 +35,16 @@ function refusal(error: unknown): AppError {
   const name = (error as { name?: string }).name ?? '';
   const message = String((error as { message?: string }).message ?? '');
   if (/SASL|Authentication/i.test(name) || /SASL|authentication/i.test(message)) {
-    return new AppError('unauthenticated', 'the Kafka brokers refused the login: check the connection\'s username and password, and its SASL mechanism', { code: 'kafka.login_refused' });
+    return new AppError('unauthenticated', 'Kafka refused the login: check the username, password and SASL mechanism', { code: 'kafka.login_refused' });
   }
   if (/private address|EgressRefused/i.test(message) || (error as { cause?: unknown }).cause instanceof Error && /private address/.test(String((error as { cause: Error }).cause.message))) {
-    return new AppError('forbidden', 'a Kafka broker is at an address Silo does not reach: a private address is reached only inside the organisation\'s private link', { code: 'egress.private_address' });
+    return new AppError('forbidden', 'Silo can\'t reach this Kafka broker: private addresses need your private link', { code: 'egress.private_address' });
   }
   if (/UNKNOWN_TOPIC_OR_PARTITION|does not host this topic-partition|This server does not host/i.test(message)) {
     return new AppError('not_found', 'there is no such topic on the brokers', { code: 'kafka.topic_not_found' });
   }
   if (/TOPIC_AUTHORIZATION_FAILED|GROUP_AUTHORIZATION_FAILED|Not authorized/i.test(message)) {
-    return new AppError('forbidden', 'the login may not read that topic: the brokers must allow it to read the topic and to use a consumer group', { code: 'kafka.not_authorised' });
+    return new AppError('forbidden', 'this login can\'t read that topic: allow it the topic and a consumer group', { code: 'kafka.not_authorised' });
   }
   return new AppError('source_unreachable', 'the Kafka brokers could not be reached', { code: 'kafka.unreachable', retryable: true });
 }

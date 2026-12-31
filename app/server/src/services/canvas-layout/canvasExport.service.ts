@@ -82,7 +82,7 @@ export async function exportCanvas(deps: SpatialDeps, ctx: Context & { idempoten
   const drawn = DRAWN[view.layoutKind];
   const asModel = input.format === 'ifc' || input.format === 'glb';
   if (asModel && (view.layoutKind !== 'spatial_3d' || view.assetModelId === null)) {
-    return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: `an ${input.format.toUpperCase()} is a 3D canvas's model: export this canvas as a PDF or a DXF` };
+    return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: `a 3D canvas exports as PDF or DXF, not ${input.format.toUpperCase()}` };
   }
   if (!asModel && drawn === undefined && view.layoutKind !== 'list' && input.rendered === undefined && input.stampOnly === undefined) {
     return { outcome: 'refused', code: 'canvas.export_layout_unsupported', reason: `a ${view.layoutKind} canvas is not exported yet` };

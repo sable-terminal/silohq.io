@@ -129,7 +129,7 @@ export async function downloadFile(deps: FilesDeps, ctx: Context, fileId: string
     } catch (error) {
       // Larger than a reply: the person is pointed at the download link, not refused.
       if (isAppError(error) && error.code === 'import.read_too_large') {
-        throw new AppError('bounds', 'the file is too large to open in one reply: ask for a download link', {
+        throw new AppError('bounds', 'too large to open: use a download link', {
           code: 'files.download_link_needed', details: error.details,
         });
       }

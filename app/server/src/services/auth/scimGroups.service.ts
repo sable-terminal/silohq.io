@@ -370,7 +370,7 @@ export async function createScimGroupMapping(deps: AuthDeps, ctx: HandlerContext
     if (existing) return { mapping: mappingView(existing), granted: 0, refused: 0 };
     const refusal = await roleAssignmentRepo.grantRefusal(db, organisationId, membershipId, input.roleId, input.scopeId);
     if (refusal !== null) {
-      throw new AppError('forbidden', `you could not give that role there yourself, so you cannot map a group to it: ${refusal}`, { code: 'scim.mapping_refused' });
+      throw new AppError('forbidden', `you can't give that role there, so you can't map a group to it: ${refusal}`, { code: 'scim.mapping_refused' });
     }
     const mapping = await scimGroupMappingRepo.insert(db, {
       id: uuidv7(), organisationId, groupId: input.groupId, roleId: input.roleId, scopeId: input.scopeId, createdBy: membershipId,

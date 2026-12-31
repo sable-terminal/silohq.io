@@ -114,7 +114,7 @@ export function whoseSignIn(connection: Pick<Connection, 'signIn' | 'owningMembe
   if (connection.signIn !== 'per_person') return null;
   if (caller.request.membershipId !== undefined) return caller.request.membershipId;
   if (reason === undefined || reason === 'probe' || reason === 'refresh' || reason === 'rotation') return connection.owningMembershipId;
-  throw new AppError('forbidden', `${connection.name} reads each person's own account, so it is read only for a person who asks`, {
+  throw new AppError('forbidden', `${connection.name} reads each person's own account: it can only be read for a person`, {
     code: 'credential.no_person', details: { reason },
   });
 }
@@ -142,7 +142,7 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
 
   /** D376: a person who has not signed in to a connection that reads each person's own account, told how. */
   const signInYourself = (connection: Connection): AppError => new AppError('unauthenticated',
-    `${connection.name} reads each person's own account, and you have not signed in to yours yet: sign in on its page (Connections, ${connection.name}, Settings and credentials) to see your records`,
+    `sign in to ${connection.name} on its page to see your records`,
     { code: 'credential.personal_sign_in_needed', details: { connectionId: connection.id } });
 
   /**
@@ -314,7 +314,7 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
       // A user and a password; or, for SFTP (14.4), a user and a private key with its optional passphrase.
       const sshKey = manifest.auth.strategy === 'ssh_key';
       if (manifest.auth.strategy !== 'username_password' && manifest.auth.strategy !== 'basic' && !sshKey) {
-        throw new AppError('validation', 'a login the cell passes to the Silo Agent is a user name with a password or a private key', {
+        throw new AppError('validation', 'agent logins must be a username with a password or private key', {
           code: 'credential.agent_strategy', details: { strategy: manifest.auth.strategy },
         });
       }
@@ -323,7 +323,7 @@ export function createConnectionCredentials(deps: ConnectionCredentialDeps) {
         throw new AppError('forbidden', 'that agent does not serve this connection', { code: 'credential.agent_not_in_pool' });
       }
       if (agent.sealingKey === null) {
-        throw new AppError('conflict', 'the agent has no key to take a login sealed to it; it gets one at its next renewal or update', {
+        throw new AppError('conflict', 'the agent has no key yet: it gets one at its next update', {
           code: 'agent.no_sealing_key',
         });
       }

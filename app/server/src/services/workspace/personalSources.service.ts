@@ -97,7 +97,7 @@ export async function addMyFileNow(deps: WorkspaceDeps, ctx: Keyed, input: z.out
   const me = member(ctx);
   await demand(deps, ctx, { permission: 'member.own_data' });
   if (documentNamed(input.filename) && !input.readWithModel) {
-    throw new AppError('validation', 'a document is read by Silo\'s AI: say it may read it, or add a spreadsheet', { code: 'workspace.own_document_consent' });
+    throw new AppError('validation', 'allow Silo\'s AI to read this document, or add a spreadsheet', { code: 'workspace.own_document_consent' });
   }
   const pool = deps.databases.pool('control');
   const taken = await inTransaction(pool, me.request, async (db) => (await personalSourceRepo.mine(db, me.membershipId)).some((r) => r.name.toLowerCase() === input.name.toLowerCase()),
@@ -145,7 +145,7 @@ async function read(deps: WorkspaceDeps, ctx: Keyed, row: PersonalSource, file: 
     }, { ...options, idempotencyKey });
     const document = isDocument(stored.contentClass);
     if (!document && !isTable(stored.contentClass)) {
-      throw new AppError('validation', 'it is neither a spreadsheet nor a document Silo reads (a PDF, text or a scan)', { code: 'workspace.own_file_not_table' });
+      throw new AppError('validation', 'that\'s not a spreadsheet or a document Silo can read', { code: 'workspace.own_file_not_table' });
     }
     let made: { connectionId: string; objectTypeIds: string[] } | undefined;
     if (row.connectionId === null && document) {

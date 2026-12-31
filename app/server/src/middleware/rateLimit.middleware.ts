@@ -135,7 +135,7 @@ export function createEdgeLimiter(data: RedisStore, identifierKey: Buffer, limit
         held.push(bound);
         if (await data.countScored(developerSlotKeys, key, now, Number.POSITIVE_INFINITY) > bound.max) {
           await release();
-          throw new AppError('rate_limited', `${WORDS[bound.kind]} already ${bound.kind === 'person' ? 'have' : 'has'} ${bound.max} requests running, the most your organisation allows at once; wait for one to finish`, {
+          throw new AppError('rate_limited', `${WORDS[bound.kind]} already ${bound.kind === 'person' ? 'have' : 'has'} ${bound.max} requests running, the most allowed: wait for one to finish`, {
             code: 'developer.concurrency_limit', retryAfterSeconds: 1, details: { limit: bound.max, bound: bound.kind },
           });
         }

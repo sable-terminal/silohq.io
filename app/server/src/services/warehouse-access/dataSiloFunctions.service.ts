@@ -44,7 +44,7 @@ async function writableDatabase(deps: AccessDeps, ctx: Context, databaseId: stri
     if (database === undefined || database.status !== 'active' || level === undefined) {
       throw new AppError('not_found', 'no such database, or you have not been given access to it', { code: 'data_silo.database_not_found' });
     }
-    if (level !== 'write') throw new AppError('forbidden', 'you can read this database but not make functions in it: ask someone who manages the Data Silo for write access', { code: 'data_silo.function_write_denied' });
+    if (level !== 'write') throw new AppError('forbidden', 'you can\'t make functions here: ask a Data Silo manager for write access', { code: 'data_silo.function_write_denied' });
     // ENG-690: the engine keeps alias functions in its own databases only.
     mustBeEngineTables(database, 'Making a function in');
     return { membershipId, project, database };
@@ -78,7 +78,7 @@ export async function makeFunction(deps: AccessDeps, ctx: Context, databaseId: s
     await engine.admin.run(createAliasFunction(database.engineName, input.name, input.parameters, body));
   } catch (error) {
     if (!isAppError(error)) throw error;
-    throw new AppError('validation', 'The Data Silo could not make that function: check that each function its body calls exists, and takes those arguments.', { code: 'data_silo.function_refused' });
+    throw new AppError('validation', 'The Data Silo couldn\'t make that function: check the functions it calls.', { code: 'data_silo.function_refused' });
   }
   // Tried once as the person who made it, as they will call it.
   const user = await ensurePersonUser(deps, ctx, project, membershipId);

@@ -615,7 +615,7 @@ export function createConnectorBatches(deps: BatchDeps) {
           await notBusy();
           const { documentation } = recognise(change.text, '', 'https://description.invalid/');
           if (documentation.kind !== 'openapi' && documentation.kind !== 'wsdl') {
-            throw new AppError('validation', 'that is not an API description Silo can read: give an OpenAPI or Swagger file (JSON or YAML), or a WSDL', {
+            throw new AppError('validation', 'that isn\'t an OpenAPI, Swagger or WSDL file', {
               code: 'batch.description_kind', details: { field: 'text' },
             });
           }

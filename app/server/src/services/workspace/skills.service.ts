@@ -350,7 +350,7 @@ export async function startWorkRun(deps: WorkspaceDeps, ctx: Context, input: { s
   const view = await inTransaction(deps.databases.pool('control'), me.request, async (db) => {
     const skill = await load(db, input.skillId);
     const number = input.version ?? skill.approvedVersion;
-    if (number === null) throw new AppError('conflict', 'no version of this skill is approved yet: its author or a reviewer may try the draft', { code: 'workspace.skill_not_approved' });
+    if (number === null) throw new AppError('conflict', 'no version of this skill is approved yet', { code: 'workspace.skill_not_approved' });
     const version = await skillVersionRepo.findVersion(db, skill.id, number);
     if (version === undefined) throw new AppError('not_found', 'no such version', { code: 'workspace.skill_version_not_found' });
     // A version not yet approved is tried by its author, or by a reviewer, before it is trusted.

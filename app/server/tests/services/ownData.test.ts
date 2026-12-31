@@ -257,7 +257,7 @@ describe('each person\'s own data (their own model, stage 5)', () => {
     assert.equal(added.status, 'ready', added.failure ?? '');
     const typeId = added.objectTypeIds[0]!;
     await assert.rejects(gateway.call(giveMySource, { params: { sourceId: added.id }, body: {} }, r.cell.as(r.viewer)), { code: 'declassification.own_unshared' },
-      'nobody else holds it, so nobody could approve it');
+      'no one else holds it to approve');
     const tess = await r.cell.member('tess@acme.example', 'Member');
     const { rows: [owning] } = await r.cell.migrate.query(
       'select c.owning_scope_id as id from connect.connections c join workspace.personal_sources p on p.connection_id = c.id where p.id = $1', [added.id]);

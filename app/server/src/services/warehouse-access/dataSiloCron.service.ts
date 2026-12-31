@@ -102,7 +102,7 @@ export async function reportCronStatement(deps: AccessDeps, ctx: Context, input:
   const lines = [columns.map(cell).join(','), ...rows.map((r) => r.map(cell).join(','))];
   const content = Buffer.from(`${lines.join('\r\n')}\r\n`, 'utf8');
   if (content.length > REPORT_BYTES) {
-    throw new AppError('bounds', 'the rows are more than a report holds (5 MB): narrow the statement, or export the table from the Data Silo page', { code: 'data_silo.cron_report_too_large' });
+    throw new AppError('bounds', 'too many rows for a report (5 MB): narrow it, or export the table', { code: 'data_silo.cron_report_too_large' });
   }
   const file = await deps.services.call(createExport, {
     body: {

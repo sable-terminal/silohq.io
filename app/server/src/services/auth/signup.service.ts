@@ -96,7 +96,7 @@ export async function startSignup(deps: AuthDeps, input: {
   }
   // A domain an organisation here has verified is claimed (D79): its people are invited, not signed up apart.
   if (await inTransaction(control, {}, (db) => organisationDomainRepo.claimed(db, domainOf(email)), { readOnly: true })) {
-    throw new AppError('conflict', 'your company\'s organisation on Silo has claimed this email domain: ask its administrator to invite you', {
+    throw new AppError('conflict', 'your company is already on Silo: ask its admin to invite you', {
       code: 'signup.domain_claimed',
     });
   }
@@ -203,7 +203,7 @@ export async function completeSignup(deps: AuthDeps, input: {
   if (signup === undefined) throw invalid;
   const purpose = purposeOf(signup);
   if (purpose === 'send_for_approval') {
-    throw new AppError('validation', 'this link sends the request to the person who approves it; it does not create the organisation', {
+    throw new AppError('validation', 'this link sends the request for approval; it doesn\'t create the organisation', {
       code: 'signup.awaiting_confirmation',
     });
   }

@@ -52,7 +52,7 @@ export async function lakeRows(ctx: ReadContext, siloId: string, object: Manifes
     ctx.stats.pages += 1;
     for (const raw of read.rows) {
       if (rows.length >= LAKE_MAX_ROWS) {
-        throw new AppError('bounds', `a read takes at most ${LAKE_MAX_ROWS} rows of the lake before its plan: narrow it by when the rows were received`, {
+        throw new AppError('bounds', `a read takes at most ${LAKE_MAX_ROWS} rows: narrow it by when they were received`, {
           code: 'silo_store.lake_rows', details: { bound: 'lake_rows', limit: LAKE_MAX_ROWS },
         });
       }

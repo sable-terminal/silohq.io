@@ -264,7 +264,7 @@ async function storeFilesBytes(deps: ImportDeps, ctx: Context, input: {
 export async function readFilesUpload(deps: ImportDeps, ctx: Context, siloFileId: string): Promise<{ filename: string; contentType: string; content: string }> {
   const file = await checkedUpload(deps, ctx, siloFileId);
   if (Number(file.sizeBytes) > INLINE_READ_BYTES) {
-    throw new AppError('bounds', 'the file is too large to open in one reply: open it through a download link', {
+    throw new AppError('bounds', 'too large to open: use a download link', {
       code: 'import.read_too_large', details: { bound: 'bytes', limit: INLINE_READ_BYTES },
     });
   }

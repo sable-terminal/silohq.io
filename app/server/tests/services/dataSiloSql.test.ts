@@ -244,7 +244,7 @@ describe('the organisation\'s own databases in its Data Silo, and SQL in them (E
     assert.deepEqual(failure((await run(wb.root, `create table t2 (k int) duplicate key(k) distributed by hash(k) buckets 1 properties ('storage_vault_name' = 'silo_test_other_vault')`)).statement),
       ['failed', 'data_silo.sql.vault']);
     await assert.rejects(wb.gateway.call(runDataSiloStatement, { body: { sql: 'selec 1', databaseId: sales.id } }, keyed()),
-      (e: { code?: string; message?: string }) => e.code === 'data_silo.statement_kind' && /'selec' is not one of them/.test(e.message ?? ''));
+      (e: { code?: string; message?: string }) => e.code === 'data_silo.statement_kind' && /'selec' isn't allowed here/.test(e.message ?? ''));
     const syntax = await run(wb.root, 'select 1 +');
     assert.deepEqual(failure(syntax.statement), ['failed', 'data_silo.sql.syntax']);
     assert.notEqual(syntax.result!.engineMessage ?? '', '', 'the engine\'s own words about the person\'s own SQL');

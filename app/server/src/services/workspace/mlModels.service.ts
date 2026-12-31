@@ -342,7 +342,7 @@ export async function predictFor(deps: WorkspaceDeps, ctx: Context, id: string, 
   const { v, artifact } = await opened(deps, ctx, me, m, input.versionId);
   const objectSetId = input.objectSetId ?? m.objectSetId;
   const types = await typesOf(deps, ctx, [objectSetId]);
-  if (types.get(objectSetId) === null) throw new AppError('forbidden', 'the objects could not be read for you: the set is not one you may see', { code: 'workspace.ml_model_set_refused' });
+  if (types.get(objectSetId) === null) throw new AppError('forbidden', 'you can\'t see this set of objects', { code: 'workspace.ml_model_set_refused' });
   // The type it learnt from: the one its features belong to (the model's own set may be hidden from a viewer).
   const manifest = await deps.services.call(getManifest, { query: {} }, call(ctx));
   const learnt = manifest.objectTypes.find((t) => t.properties.some((p) => p.identityId === v.featurePropertyIds[0]))?.id;

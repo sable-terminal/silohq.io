@@ -120,7 +120,7 @@ export function createOpcUaApplications(deps: OpcUaApplicationDeps) {
         throw new AppError('forbidden', 'that agent does not serve this connection', { code: 'credential.agent_not_in_pool' });
       }
       if (agent.sealingKey === null) {
-        throw new AppError('conflict', 'the agent has no key to take a secret sealed to it; it gets one at its next renewal or update', { code: 'agent.no_sealing_key' });
+        throw new AppError('conflict', 'the agent has no key yet: it gets one at its next update', { code: 'agent.no_sealing_key' });
       }
       const expiresAt = new Date(Date.now() + AGENT_CREDENTIAL_SECONDS * 1000).toISOString();
       const info = Buffer.concat([Buffer.from(`${AGENT_OPCUA_KEY_INFO}\u0000`, 'utf8'),

@@ -192,7 +192,7 @@ export function createStages(deps: FdeDeps) {
         if (stageNumber !== e.currentStage) throw new AppError('conflict', `the engagement is at stage ${e.currentStage}`, { code: 'fde.not_current_stage' });
         if (stageNumber === 9) throw new AppError('conflict', 'stage 9 ends with the handover', { code: 'fde.handover_ends_stage_9' });
         if (AUTOMATIC_STAGES.has(stageNumber)) {
-          throw new AppError('conflict', 'this stage passes on its own once its checks are met; the owner signs off "Systems ready" at stage 4', { code: 'fde.stage_passes_itself' });
+          throw new AppError('conflict', 'this stage passes on its own; the owner signs off "Systems ready" at stage 4', { code: 'fde.stage_passes_itself' });
         }
         const stage = await fdeStageRepo.latest(db, e.id, stageNumber);
         if (stage === undefined) throw new AppError('not_found', 'the stage has not begun', { code: 'fde.stage_unknown' });

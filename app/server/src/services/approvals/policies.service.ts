@@ -51,7 +51,7 @@ function refusedByDatabase(error: unknown): never {
   }
   if (mapped.details['sqlstate'] === '23514') {
     // ENG-809: the rule it broke, in the words of the form that made it.
-    throw new AppError('validation', 'no one could approve under this policy: for "An administrator of the scope", someone must hold an active role on the organisation or on a team the system belongs to; a policy for physical changes needs at least two approvals', { code: 'approval_policy.invalid' });
+    throw new AppError('validation', 'no one could approve under this policy: check its approvers (physical changes need two)', { code: 'approval_policy.invalid' });
   }
   throw error;
 }

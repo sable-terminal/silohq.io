@@ -95,7 +95,7 @@ export async function requireTerms(db: Queryable, ctx: HandlerContext, membershi
   const key = { organisationId, membershipId, termsVersion: DEVELOPER_TERMS_VERSION };
   if (await developerTermsAcceptanceRepo.findByKey(db, key) !== undefined) return;
   if (accept !== true) {
-    throw new AppError('validation', 'accept Developer Mode\'s terms first: it is for your organisation\'s own use, not for building products or services for others on Silo', {
+    throw new AppError('validation', 'accept Developer Mode\'s terms first', {
       code: 'auth.developer_terms_required', details: { version: DEVELOPER_TERMS_VERSION },
     });
   }

@@ -112,7 +112,7 @@ class Reader {
       const refusal = refusalOfRead(error, this.points.connectionId);
       if (refusal === undefined) throw error;
       throw new Refused(refusal.code === 'query.bound_rows_per_source'
-        ? { ...refusal, code: 'series.too_many_points', reason: `the range holds more than ${this.maxRows} points, more than one read may take; refused rather than drawn in part`, remedy: TOO_MANY }
+        ? { ...refusal, code: 'series.too_many_points', reason: `more than ${this.maxRows} points in this range: narrow it`, remedy: TOO_MANY }
         : refusal);
     }
   }
@@ -259,7 +259,7 @@ async function chartOf(reader: Reader, width: number)
   const column = chartWindow(reader.to - reader.from, width);
   const rows = await reader.byWindow(column);
   if (rows === undefined) {
-    return refuse('series.too_many_points', `the range holds ${count} points, more than one read may take, and its source cannot reduce them by window`,
+    return refuse('series.too_many_points', `${count} points in this range is too many: narrow it`,
       'declare windowed aggregates on the source, hold the series in a series Silo, or read a shorter range');
   }
   const envelope = [...rows].filter(([, m]) => m.count > 0 && m.min !== null && m.max !== null && m.sum !== null)

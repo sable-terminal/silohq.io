@@ -113,7 +113,7 @@ export async function revokeConnectionGrant(deps: AdminDeps, ctx: HandlerContext
     });
   } catch (error) {
     if (isInsufficientPrivilege(error)) {
-      throw new AppError('forbidden', 'only the issuer, an admin over the scope it was issued under, or a super admin may revoke this',
+      throw new AppError('forbidden', 'only its issuer, a team admin or a super admin can revoke this',
         { code: 'connection_grant.revoke_refused' });
     }
     throw error;
@@ -149,7 +149,7 @@ export async function requestConnectionAccess(deps: AdminDeps, ctx: HandlerConte
     const facts = await connectionGrantRepo.connectionFacts(db, input.connectionId);
     if (!facts || facts.status === 'revoked') throw new AppError('not_found', 'no such connection', { code: 'connection.not_found' });
     if (facts.owningMembershipId !== asker && !await may(deps, subject, 'connection.grant', { scopeId: facts.owningScopeId })) {
-      throw new AppError('forbidden', 'only the connection\'s owner or an admin who grants on it asks for it to be shared', { code: 'connection_access.not_yours' });
+      throw new AppError('forbidden', 'only the connection\'s owner or an admin can ask for this', { code: 'connection_access.not_yours' });
     }
     if (input.scopeId !== null && await scopeRepo.findById(db, input.scopeId) === undefined) {
       throw new AppError('validation', 'no such team', { code: 'connection_access.no_such_team' });

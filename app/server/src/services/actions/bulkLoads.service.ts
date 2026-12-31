@@ -855,7 +855,7 @@ export function createBulkLoads(deps: WriteBackDeps & { wake?: () => void }): Bu
           throw new AppError('conflict', 'it is being withdrawn already, or was', { code: 'load.already_withdrawn' });
         }
         if (await bulkLoadCreatedRepo.count(db, original.id) === 0) {
-          throw new AppError('conflict', 'it created nothing Silo can name in the new system, so there is nothing to withdraw', { code: 'load.nothing_to_withdraw' });
+          throw new AppError('conflict', 'nothing was created, so there\'s nothing to withdraw', { code: 'load.nothing_to_withdraw' });
         }
         const id = uuidv7();
         await bulkLoadRepo.insert(db, {

@@ -75,7 +75,7 @@ function randomPart(length: number): string {
 
 function mustOfferTools(deps: ToolsDeps): { address: string } {
   if (deps.tools === undefined) {
-    throw new AppError('unavailable', 'tools cannot connect to the Data Silo in this Silo: its proxy is not set up', { code: 'data_silo.tools_unavailable' });
+    throw new AppError('unavailable', 'tools can\'t connect to the Data Silo here: its proxy isn\'t set up', { code: 'data_silo.tools_unavailable' });
   }
   return deps.tools;
 }

@@ -51,7 +51,7 @@ const stepExpired = (): AppError =>
 const keyRefused = (): AppError =>
   new AppError('unauthenticated', 'the security key\'s answer could not be verified; start again', { code: 'staff.key_refused' });
 const codeRefused = (): AppError =>
-  new AppError('unauthenticated', 'that enrolment code is not right, was already used or has expired; ask for a new one', { code: 'staff.key_enrolment_invalid' });
+  new AppError('unauthenticated', 'that code is wrong, used or expired: ask for a new one', { code: 'staff.key_enrolment_invalid' });
 
 /** A code a person can read out or paste: four groups of five letters and digits (100 bits). */
 function newCode(): string {

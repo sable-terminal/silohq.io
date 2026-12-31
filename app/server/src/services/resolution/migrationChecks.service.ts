@@ -219,7 +219,7 @@ export function createMigrationChecks(deps: ResolutionDeps & { wake?: () => void
     }
     const hidden = access.fields.filter((f) => f.effect !== 'allow');
     if (hidden.length > 0) {
-      throw new AppError('forbidden', 'a field the check compares is masked, redacted or withheld from you, so you cannot check it', {
+      throw new AppError('forbidden', 'a field this check compares is hidden from you', {
         code: 'migration.field_not_readable', details: { fields: [...new Set(hidden.map((f) => f.path))].slice(0, 20).join(', ') },
       });
     }
@@ -336,7 +336,7 @@ export function createMigrationChecks(deps: ResolutionDeps & { wake?: () => void
       }
       await inTransaction(pool(), ctx.request, async (db) => {
         if (await migrationCheckRunRepo.active(db, checkId) !== undefined) {
-          throw new AppError('conflict', 'the check is running: stop the run, or wait for it to finish, then delete it', { code: 'migration.run_active' });
+          throw new AppError('conflict', 'the check is running: stop it or wait, then delete it', { code: 'migration.run_active' });
         }
         await migrationCheckRepo.remove(db, checkId);
         await recordEvent(db, actor, ctx.correlationId, { event: 'migration_check_deleted', resource: { type: 'migration_check', id: checkId } });

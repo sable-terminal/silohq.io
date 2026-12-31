@@ -83,7 +83,7 @@ export function createLedger(deps: BillingDeps) {
       const config = xero();
       const flow = await inTransaction(control, {}, (db) => ledgerFlowRepo.take(db, stateHashOf(body.state), operatorId));
       if (flow === undefined) {
-        throw new AppError('unauthenticated', 'this Xero sign-in has expired, was already used or was begun by someone else: start again', {
+        throw new AppError('unauthenticated', 'this Xero sign-in has expired or was used: start again', {
           code: 'ledger.flow_invalid',
         });
       }

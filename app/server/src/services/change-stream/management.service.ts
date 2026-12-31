@@ -160,7 +160,7 @@ export function createStreamManagement(deps: ChangeStreamDeps, catalogue: Source
       }
       const publication = input.publication ?? null;
       if (connection.agentPoolId === null) {
-        throw new AppError('validation', 'change data capture is read by a Silo Agent: bind the connection to an agent pool', { code: 'stream.cdc_needs_agent' });
+        throw new AppError('validation', 'change data capture needs a Silo Agent: add the connection to an agent pool', { code: 'stream.cdc_needs_agent' });
       }
       const organisationId = connection.organisationId;
       try {

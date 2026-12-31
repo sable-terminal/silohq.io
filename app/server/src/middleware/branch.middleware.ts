@@ -23,7 +23,7 @@ export function refuseBranchReference(contract: AnyContract): RequestHandler {
       const named = req.headers[SCENARIO_BRANCH_HEADER] !== undefined
         || (body !== null && typeof body === 'object' && !Array.isArray(body) && BRANCH_FIELDS.some((f) => f in (body as Record<string, unknown>)));
       if (named) {
-        throw new AppError('forbidden', 'a scenario branch never reaches a source: its state is computed, and a staged Action has no execution path',
+        throw new AppError('forbidden', 'a scenario branch can\'t run this: it never reaches a system',
           { code: 'branch.not_executable' });
       }
     }

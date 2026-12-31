@@ -117,14 +117,14 @@ async function writableTarget(db: Queryable, connectionId: string, address: stri
   const kind = manifest.data.protocol.kind;
   const transport: Transport | undefined = kind === 'opc_ua' ? 'opcua' : kind === 'mqtt' ? 'mqtt' : connection.physicalWebhook ? 'webhook' : undefined;
   if (transport === undefined) {
-    throw new AppError('validation', 'only an OPC UA or MQTT connection, or one whose webhooks are physical, has an actuation allow-list', {
+    throw new AppError('validation', 'only OPC UA, MQTT and physical webhook connections have an actuation allow-list', {
       code: 'actuation.not_physical_connection',
     });
   }
   const point = (await writablePointRepo.listForConnection(db, connectionId, false))
     .find((p) => p.manifestId === connection.manifestId && p.address === address && p.riskClass === 'physical');
   if (point === undefined) {
-    throw new AppError('validation', 'the node is not a declared physical writable point of the connection\'s manifest: declare it first', {
+    throw new AppError('validation', 'this node isn\'t a declared writable point: declare it first', {
       code: 'actuation.point_not_declared',
     });
   }

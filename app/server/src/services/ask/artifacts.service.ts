@@ -229,7 +229,7 @@ async function append(deps: AskDeps, db: Queryable, me: Member, a: AskArtifact, 
   versionId: string; madeBy: 'ask' | 'person'; sequence: number | null; change: ArtifactChange; outline: ArtifactOutline; texts: Buffer | null;
 }): Promise<AskArtifact> {
   if (a.lastVersion >= MAX_ARTIFACT_VERSIONS) {
-    throw new AppError('bounds', `it has ${MAX_ARTIFACT_VERSIONS} versions, the most one keeps: keep it as a report and go on there`, { code: 'ask.artifact_versions_limit' });
+    throw new AppError('bounds', `it has ${MAX_ARTIFACT_VERSIONS} versions, the most allowed: keep it as a report`, { code: 'ask.artifact_versions_limit' });
   }
   const version = a.lastVersion + 1;
   await askArtifactVersionRepo.insert(db, {
@@ -358,7 +358,7 @@ function notebookCellsOf(view: ArtifactView, bound: ReadonlyMap<string, { planId
 }
 
 /** Kept again where it was kept, unless that was changed in Studio since; otherwise a new one. */
-const keptChanged = (kind: 'report' | 'workbook' | 'notebook') => new AppError('conflict', `the ${kind} it was kept as has been changed in Studio since: keep it as a new ${kind}, or edit the ${kind} there`, { code: 'ask.artifact_kept_changed', details: { kind } });
+const keptChanged = (kind: 'report' | 'workbook' | 'notebook') => new AppError('conflict', `this ${kind} was changed in Studio: keep it as a new ${kind}, or edit it there`, { code: 'ask.artifact_kept_changed', details: { kind } });
 const STALE = new Set([
   'workspace.report_stale', 'workspace.report_archived', 'workspace.report_not_found', 'workspace.workbook_stale', 'workspace.workbook_archived', 'workspace.workbook_not_found',
   'workspace.notebook_stale', 'workspace.notebook_archived', 'workspace.notebook_not_found',
@@ -527,7 +527,7 @@ export function replaced(outline: ArtifactOutline, blockId: string, sequence: nu
 export async function appendAsked(deps: AskDeps, db: Queryable, me: Member, correlationId: string, artifactId: string, prepared: PreparedChange & { outline: ArtifactOutline }, sequence: number): Promise<{ artifactId: string; version: number }> {
   const a = await owned(db, me, artifactId, true);
   if (a.lastVersion >= MAX_ARTIFACT_VERSIONS) {
-    throw new AppError('bounds', `it has ${MAX_ARTIFACT_VERSIONS} versions, the most one keeps: keep it as a report and go on there`, { code: 'ask.artifact_versions_limit' });
+    throw new AppError('bounds', `it has ${MAX_ARTIFACT_VERSIONS} versions, the most allowed: keep it as a report`, { code: 'ask.artifact_versions_limit' });
   }
   const version = a.lastVersion + 1;
   await askArtifactVersionRepo.insert(db, {

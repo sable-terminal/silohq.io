@@ -60,7 +60,7 @@ export async function readDemand(deps: SimulationDeps, ctx: Context, manifest: O
   }, call);
   if (out.outcome === 'refusal') {
     if (out.refusal.code.startsWith('query.bound_')) return 'bounded';
-    throw new AppError('unavailable', 'a system the capacity check needs is not answering, so no result is given as if complete', {
+    throw new AppError('unavailable', 'a system the check needs isn\'t answering, so there\'s no result', {
       code: 'simulation.source_unavailable', details: { refusal: out.refusal.code },
     });
   }

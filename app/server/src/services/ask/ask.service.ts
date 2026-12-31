@@ -164,7 +164,7 @@ export async function setWebScopePolicy(deps: AskDeps, ctx: Context, scopeId: st
   if (input.enabled && input.coverMarkedData && held.length > 0) {
     const access = await deps.services.call(resolveAccess, { body: { markings: held } }, { request: ctx.request, correlationId: ctx.correlationId });
     if (held.some((m) => !access.markings.some((x) => x.id === m && x.satisfied))) {
-      throw new AppError('forbidden', 'only an admin who holds every marking in this scope turns web context on despite it', { code: 'ask.web_marking_unsatisfied' });
+      throw new AppError('forbidden', 'only an admin cleared for every marking here can turn this on', { code: 'ask.web_marking_unsatisfied' });
     }
     covered = held;
   }
@@ -1184,7 +1184,7 @@ export async function startTurn(deps: AskDeps, ctx: Context, threadId: string, i
     const waiting = await askPendingTurnRepo.findByThreadId(db, { organisationId: me.organisationId, threadId: thread.id });
     if (waiting !== undefined) {
       if (active(await backgroundJobRepo.findById(db, waiting.backgroundJobId))) {
-        throw new AppError('conflict', 'Silo is still answering the last question in this thread: wait for it, or start another thread', { code: 'ask.turn_waiting' });
+        throw new AppError('conflict', 'Silo is still answering: wait, or start a new thread', { code: 'ask.turn_waiting' });
       }
       await askPendingTurnRepo.remove(db, waiting.id);
     }

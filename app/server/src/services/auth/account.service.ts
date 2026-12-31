@@ -122,7 +122,7 @@ export async function unlinkIdentity(deps: AuthDeps, sessionToken: string, ident
     const user = await userRepo.findById(db, view.userId);
     const password = user !== undefined && user.passwordHash !== null && !user.ssoOnly;
     if (!password && live.length <= 1) {
-      throw new AppError('conflict', 'this is your only way to sign in: set a password or link another identity first', { code: 'identity.last_method' });
+      throw new AppError('conflict', 'this is your only sign-in: add a password or another identity first', { code: 'identity.last_method' });
     }
     if (!await userIdentityRepo.revoke(db, identity.id, view.membershipId)) {
       throw new AppError('not_found', 'no such identity', { code: 'identity.not_found' });

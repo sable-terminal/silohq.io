@@ -78,7 +78,7 @@ export function createFindings(deps: DiscoveryDeps) {
         const view = findingView(finding);
         const manifest = promotedManifest(view.found, view.proposedLinks, finding.host);
         if (manifest === undefined) {
-          throw new AppError('conflict', 'this finding has no catalogue to build a connector from; approve it without promoting, or build one', {
+          throw new AppError('conflict', 'no connector for this finding: approve it without promoting, or build one', {
             code: 'discovery.not_promotable',
           });
         }

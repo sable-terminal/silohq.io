@@ -24,10 +24,10 @@ export function keptOnSite(manifest: Manifest): boolean {
 export function requireOnSite(deps: { onSiteOnly?: boolean | undefined }, manifest: Manifest, kept: 'rows' | 'files'): void {
   if (deps.onSiteOnly !== true || keptOnSite(manifest)) return;
   throw kept === 'rows'
-    ? new AppError('forbidden', 'this Silo keeps copies on site only: in a database reached through your Silo Agent, not a cloud warehouse', {
+    ? new AppError('forbidden', 'this Silo keeps copies on site only, in a database through your Silo Agent', {
       code: 'silo_store.not_on_site',
     })
-    : new AppError('forbidden', 'this Silo keeps copies on site only: on a file share or SFTP server reached through your Silo Agent, not a cloud bucket', {
+    : new AppError('forbidden', 'this Silo keeps copies on site only, on a file share or SFTP through your Silo Agent', {
       code: 'silo_files.not_on_site',
     });
 }

@@ -115,7 +115,7 @@ export function createBreakGlass(deps: AdminPortalDeps) {
       if (input.scopeNote !== undefined) assertNoValuePatterns(input.scopeNote, 'scopeNote');
       assertNoValuePatterns(input.ticketReference, 'ticketReference');
       if (input.emergency && deps.cell.selfManaged === true) {
-        throw new AppError('forbidden', 'this install is the organisation\'s own: every session is approved by the organisation first, and there is no emergency access',
+        throw new AppError('forbidden', 'this is your own install: there\'s no emergency staff access',
           { code: 'operator_access.no_emergency_here' });
       }
       if (input.emergency && input.level === 'tenant_act') {

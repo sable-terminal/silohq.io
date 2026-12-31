@@ -17,7 +17,7 @@ export async function getMediaItemPoints(deps: FilesDeps, ctx: Context, mediaSet
   if (live.item.kind !== 'point_cloud') throw new AppError('validation', 'that item is not a point cloud', { code: 'files.not_a_point_cloud' });
   const opened = await openMediaItem(deps, ctx, mediaSetId, itemId, false);
   if (opened.kind !== 'content') {
-    throw new AppError('bounds', 'the scan is too large to draw here; download it to open it in your own tools', { code: 'files.points_too_large' });
+    throw new AppError('bounds', 'too large to show here: download it instead', { code: 'files.points_too_large' });
   }
   let cloud;
   try {

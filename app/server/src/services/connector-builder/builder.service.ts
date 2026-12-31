@@ -2720,7 +2720,7 @@ export function createConnectorBuilder(deps: BuilderDeps) {
      */
     async provision(ctx: Context, connectionId: string, values: Readonly<Record<string, string>>): Promise<{ jobId: string }> {
       if (deps.setup === undefined || deps.data === undefined) {
-        throw new AppError('unavailable', 'this Silo does not run providers\' own tools: set it up at the provider by the steps shown', { code: 'setup.unavailable' });
+        throw new AppError('unavailable', 'this Silo can\'t run providers\' tools: follow the steps shown', { code: 'setup.unavailable' });
       }
       const connection = await load(ctx, connectionId);
       if (connection.status === 'revoked') throw new AppError('conflict', 'a revoked connection takes no changes', { code: 'connection.revoked' });

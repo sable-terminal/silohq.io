@@ -139,7 +139,7 @@ export const graphqlEngine: ProtocolEngine = {
       }, ctx.now) as RequestPatch | null;
       if (patch === null) return rows;
       if (page >= maxPages) {
-        throw new AppError('bounds', 'the source has more pages than the manifest allows one read; refused rather than returned in part', {
+        throw new AppError('bounds', 'the source has more pages than allowed in one read', {
           code: 'connect.max_pages', details: { bound: 'max_pages', limit: maxPages },
         });
       }

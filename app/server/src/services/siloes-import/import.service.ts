@@ -280,7 +280,7 @@ export async function publishDefinition(deps: ImportDeps, ctx: Context, siloId: 
   const row = await inTransaction(deps.databases.pool('control'), ctx.request, async (db) => {
     const silo = open(await loadSilo(db, siloId, 'import'));
     if (needsModel && silo.carveoutAcknowledgedAt === null) {
-      throw new AppError('forbidden', 'a definition that reads documents with a model needs the carve-out acknowledged for this Silo first', {
+      throw new AppError('forbidden', 'acknowledge the AI carve-out for this Silo first', {
         code: 'import.carveout_required',
       });
     }

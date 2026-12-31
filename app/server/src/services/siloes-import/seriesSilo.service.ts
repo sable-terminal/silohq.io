@@ -137,7 +137,7 @@ export async function appendSeriesPoints(deps: ImportDeps, ctx: Context, siloId:
     bySeries.set(s.name, days);
   }
   if (refused > 0) {
-    throw new AppError('validation', `${refused} points have a time that does not read, a value that is not a finite number, a time older than the Silo keeps, or a time more than a day ahead`, {
+    throw new AppError('validation', `${refused} points were refused: bad times or values, or times out of range`, {
       code: 'series.points_refused', details: { refused },
     });
   }

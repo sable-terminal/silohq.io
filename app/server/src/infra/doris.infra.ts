@@ -158,7 +158,7 @@ const POINT_IN_TIME = /\bfor\s+(?:system_)?(?:time|version)\s+as\s+of\b/i;
 /** Refuses a statement asking for a table as it was: the engine would answer with the present. */
 export function refusePointInTime(statement: DorisStatement): void {
   if (POINT_IN_TIME.test(statement.text)) {
-    throw new AppError('validation', 'a Data Silo table cannot be read as it was at an earlier point: ask the Warehouse history instead', {
+    throw new AppError('validation', 'Data Silo tables can\'t be read at an earlier time: use Warehouse history', {
       code: 'data_silo.point_in_time_unsupported',
     });
   }

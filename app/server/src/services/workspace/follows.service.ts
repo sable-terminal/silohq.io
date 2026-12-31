@@ -38,7 +38,7 @@ async function ownerOf(deps: WorkspaceDeps, ctx: Context, resourceType: 'cron' |
     await deps.services.call(getObjectSet, { params: { objectSetId: view.objectSetId } }, { request: ctx.request, correlationId: ctx.correlationId })
       .catch((error: unknown) => {
         if (isAppError(error) && error.category === 'not_found') {
-          throw new AppError('validation', 'the view\'s object set is private to its owner: they can share the set so you can follow it', {
+          throw new AppError('validation', 'this set is private: ask its owner to share it', {
             code: 'workspace.follow_set_private',
           });
         }

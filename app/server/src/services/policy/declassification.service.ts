@@ -169,7 +169,7 @@ export async function requestOwnDeclassification(deps: AdminDeps, ctx: HandlerCo
     if (!marking || marking.ownerMembershipId !== owner) throw new AppError('not_found', 'no such marking of yours', { code: 'marking.not_found' });
     const others = (await clearanceRepo.list(db, { markingId })).filter((c) => c.revokedAt === null && c.membershipId !== owner);
     if (others.length === 0) {
-      throw new AppError('conflict', 'nobody else holds it, so nobody could approve it: share it first with whoever will decide', { code: 'declassification.own_unshared' });
+      throw new AppError('conflict', 'no one else holds it to approve: share it with the approver first', { code: 'declassification.own_unshared' });
     }
   }, true);
   return requested(deps, ctx, { markingId, resource: input.resource, justification: input.justification, applyDownstream: true });

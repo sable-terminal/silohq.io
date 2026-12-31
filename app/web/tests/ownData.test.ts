@@ -96,7 +96,7 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
     await table.getByRole('button', { name: 'Give to your organisation' }).click();
     const give = page.getByRole('dialog', { name: 'Give Budget line to your organisation?' });
     await give.getByRole('button', { name: 'Ask to give it' }).click();
-    await give.getByText(/Nobody else holds it, so nobody could approve it: share it first with whoever will decide/).waitFor();
+    await give.getByText(/No one else holds it to approve: share it with the approver first/).waitFor();
     await shot(page, 'own-data-give');
     await give.getByRole('button', { name: 'Keep it mine' }).click();
 

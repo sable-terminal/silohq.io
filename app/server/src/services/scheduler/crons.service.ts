@@ -316,12 +316,12 @@ export const onlyFindings = (c: ConditionInput): boolean => c.kind === 'finding'
 function findingOnlySubject(input: CreateInput, watch: Watch | undefined): Subject {
   if (watch !== undefined) throw new AppError('validation', 'a change trigger watches an object set', { code: 'scheduler.watch_needs_object_set' });
   if (input.condition === undefined || !onlyFindings(input.condition)) {
-    throw new AppError('validation', 'a Cron with no question runs on finding or metric conditions alone: name a detector and an object type, or a metric', {
+    throw new AppError('validation', 'a Cron without a question needs a detector and object type, or a metric', {
       code: 'scheduler.finding_only_conditions',
     });
   }
   if (input.actions.some((a) => a.kind === 'report' || a.kind === 'mutate')) {
-    throw new AppError('validation', 'a Cron with no question notifies or escalates: a report or a mutation acts on a question\'s answer', {
+    throw new AppError('validation', 'a Cron without a question can only notify or escalate', {
       code: 'scheduler.finding_only_actions',
     });
   }
@@ -425,7 +425,7 @@ export async function createCron(deps: SchedulerDeps, ctx: Context, input: Creat
   }
   // A series condition (D311) reads each of the Cron's objects' series: its subject is an object set.
   if (input.condition !== undefined && seriesConditions(input.condition).length > 0 && subject.objectSetId === null) {
-    throw new AppError('validation', 'a series condition reads the series of the Cron\'s objects: make an object set its subject', { code: 'scheduler.series_needs_set' });
+    throw new AppError('validation', 'a series condition needs an object set as the Cron\'s subject', { code: 'scheduler.series_needs_set' });
   }
   const seriesConnections = input.condition === undefined ? [] : await checkSeries(deps, ctx, input.condition, subject.root);
   const connectionIds = [...new Set([...subject.connectionIds, ...seriesConnections, ...metricConnections])].sort();
@@ -835,7 +835,7 @@ export async function resumeCron(deps: SchedulerDeps, ctx: Context, cronId: stri
     if (row.status === 'stopped') throw new AppError('conflict', 'a stopped Cron does not resume', { code: 'scheduler.stopped' });
     if (row.status === 'active') return cronViewOf(db, row);
     if ((await membershipRepo.findById(db, row.ownerMembershipId))?.status !== 'active') {
-      throw new AppError('conflict', 'a Cron never runs under an owner who is no longer active; it needs a new owner', { code: 'scheduler.owner_inactive' });
+      throw new AppError('conflict', 'this Cron\'s owner is no longer active: give it a new owner', { code: 'scheduler.owner_inactive' });
     }
     for (const connectionId of await automationConnectionRepo.listFor(db, cronId)) {
       const connection = await connectionRepo.findById(db, connectionId);

@@ -204,7 +204,7 @@ export async function documentForModel(file: Pick<SiloFile, 'contentType' | 'fil
     if (text.trim() === '') throw new AppError('validation', 'the Word document holds no text to read', { code: 'import.document_empty' });
     return { mediaType: 'text/plain', contentBase64: Buffer.from(text, 'utf8').toString('base64') };
   }
-  throw new AppError('validation', 'Silo\'s AI reads a PDF, a Word document, text or a scan, and this is none of them', { code: 'import.document_unreadable' });
+  throw new AppError('validation', 'Silo can read PDFs, Word documents, text and scans only', { code: 'import.document_unreadable' });
 }
 
 export async function documentRows(deps: ImportDeps, ctx: Context, file: SiloFile, bytes: Buffer, doc: DefinitionDocument)

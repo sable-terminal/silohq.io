@@ -195,7 +195,7 @@ async function offerOf(deps: AccessDeps, ctx: Context, code: string): Promise<Sh
   const offer = await inTransaction(deps.databases.pool('control'), ctx.request,
     (db) => dataSiloShareRepo.offerByCode(db, codeSha256(code), ctx.request.organisationId!, new Date().toISOString()), { readOnly: true });
   if (offer === undefined) {
-    throw new AppError('not_found', 'there is no offer for that code: it may be mistyped, already accepted, withdrawn or past its seven days', { code: 'data_silo.share_offer_not_found' });
+    throw new AppError('not_found', 'no offer for that code: it may be wrong, used, withdrawn or expired', { code: 'data_silo.share_offer_not_found' });
   }
   return offer;
 }

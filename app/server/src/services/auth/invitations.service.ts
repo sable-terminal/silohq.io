@@ -263,7 +263,7 @@ export async function acceptInvitation(deps: AuthDeps, input: AcceptInput, corre
  */
 export function asInviterRefusal(error: unknown): unknown {
   if (isAppError(error) && error.details['sqlstate'] === '42501') {
-    return new AppError('forbidden', 'the person who invited you can no longer give this role; ask for a new invitation', {
+    return new AppError('forbidden', 'your inviter can no longer give this role: ask for a new invitation', {
       code: 'invitation.inviter_lacks_authority',
     });
   }

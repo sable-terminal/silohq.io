@@ -734,7 +734,7 @@ export async function setSignIn(deps: RegistryDeps, ctx: Context, connectionId: 
   }
   const connection = await loadConnection(deps, ctx, connectionId);
   if (input.mode === 'per_person' && connection.agentPoolId !== null) {
-    throw new AppError('validation', 'a system reached through the Silo Agent has one login: each person cannot sign in with their own', { code: 'connection.per_person_agent' });
+    throw new AppError('validation', 'systems reached through the Silo Agent use one shared login', { code: 'connection.per_person_agent' });
   }
   if (connection.signIn !== input.mode) {
     await deps.services.call(revokeConnectionCredentials, { body: { connectionId } }, { request: ctx.request, correlationId: ctx.correlationId });

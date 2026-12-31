@@ -54,7 +54,7 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
         issues.push({ path: at, code: 'browser.login_undeclared', message: 'a step types the login, and the connection has none: its auth is username_password' });
       }
       if (step.do === 'fill' && step.login === 'otp' && !m.auth.fields.some((f) => f.role === 'otp_secret' && f.kind === 'secret')) {
-        issues.push({ path: at, code: 'browser.otp_undeclared', message: 'a step types a one-time code: the login declares its authenticator secret (a secret field, role otp_secret)' });
+        issues.push({ path: at, code: 'browser.otp_undeclared', message: 'this step needs a one-time code: add an otp_secret to the login' });
       }
       if (step.do === 'upload' && !writes) {
         issues.push({ path: at, code: 'browser.upload_place', message: 'only a write uploads a file' });
@@ -65,7 +65,7 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
       if (step.do === 'goto' && !step.url.startsWith('/')) {
         const origin = originOf(step.url.replace(/\{[^{}]*\}/g, 'x'));
         if (origin === undefined || !origins.has(origin)) {
-          issues.push({ path: `${at}.url`, code: 'browser.origin_undeclared', message: 'a page is a path under the base URL, or a URL of an origin the manifest names' });
+          issues.push({ path: `${at}.url`, code: 'browser.origin_undeclared', message: 'a page must be under the base URL or a declared origin' });
         }
         if (/^[a-z]+:\/\/[^/]*\{/i.test(step.url)) {
           issues.push({ path: `${at}.url`, code: 'browser.origin_placeholder', message: 'a page\'s origin is written out: placeholders go in its path and query' });
@@ -150,7 +150,7 @@ export function browserChecks(m: Manifest): ProtocolIssue[] {
       check(steps, path, scopes, true, true);
       steps.forEach((s, k) => {
         if (s.do === 'table' || s.do === 'list' || s.do === 'download') {
-          issues.push({ path: `${path}.${k}`, code: 'browser.write_reads', message: 'a write reads no table or list: a read step may take a value the system gave' });
+          issues.push({ path: `${path}.${k}`, code: 'browser.write_reads', message: 'a write step can\'t read a table: use a read step' });
         }
         if (s.do === 'read' && !fields.has(s.field)) {
           issues.push({ path: `${path}.${k}`, code: 'browser.write_read_unknown', message: `${s.field} is not a field of the object` });

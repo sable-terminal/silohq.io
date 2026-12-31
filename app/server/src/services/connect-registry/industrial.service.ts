@@ -65,7 +65,7 @@ export async function createIndustrialEndpoint(deps: RegistryDeps, ctx: Context,
     throw new AppError('validation', input.plugin === 'opcua' ? 'an OPC UA server is opc.tcp://' : 'an MQTT broker is tcp:// or ssl://', { code: 'industrial.url_scheme' });
   }
   if (input.plugin === 'mqtt' && !['tls', 'plain'].includes(input.securityPolicy)) {
-    throw new AppError('validation', 'an MQTT broker is secured by tls (ssl://) or reached plain (tcp://) on the customer\'s network', { code: 'industrial.policy_invalid' });
+    throw new AppError('validation', 'an MQTT broker address starts ssl:// or tcp://', { code: 'industrial.policy_invalid' });
   }
   if (input.plugin === 'mqtt' && (input.securityPolicy === 'tls') !== ['ssl', 'mqtts'].includes(scheme)) {
     throw new AppError('validation', 'a TLS broker is ssl://, a plain one tcp://', { code: 'industrial.policy_invalid' });
@@ -89,7 +89,7 @@ export async function createIndustrialEndpoint(deps: RegistryDeps, ctx: Context,
   }
   const signed = input.plugin === 'opcua' && !none;
   if (signed && input.serverCertificateThumbprint === undefined) {
-    throw new AppError('validation', 'a signed OPC UA endpoint pins the server\'s certificate: give its thumbprint as the server shows it', {
+    throw new AppError('validation', 'a signed OPC UA endpoint needs the server certificate\'s thumbprint', {
       code: 'industrial.server_certificate_required',
     });
   }

@@ -132,7 +132,7 @@ export async function limitDeveloper(limiter: EdgeLimiter, who: DeveloperBearer,
 
 /** The refusal of a developer session from an address the organisation or its credential does not allow (ENG-725). */
 export function addressRefusal(): AppError {
-  return new AppError('forbidden', 'this credential may not be used from this address: an admin sets the addresses allowed in Settings, Developer Mode', {
+  return new AppError('forbidden', 'this credential can\'t be used from this address: an admin can allow it in Settings › Developer Mode', {
     code: 'developer.ip_not_allowed',
   });
 }

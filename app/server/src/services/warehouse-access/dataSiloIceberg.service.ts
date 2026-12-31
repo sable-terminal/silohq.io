@@ -59,7 +59,7 @@ export const icebergCatalogOf = (prefix: string): string => `ice_${prefix}`;
 /** Whether the cell has an Iceberg catalog: without one, databases are the engine's own only. */
 export function mustHaveIceberg(deps: Pick<AccessDeps, 'iceberg'>): IcebergDeps {
   if (deps.iceberg === undefined) {
-    throw new AppError('validation', 'this Silo keeps databases as the engine\'s own tables only: Iceberg databases need its Iceberg catalog', { code: 'data_silo.iceberg_unavailable' });
+    throw new AppError('validation', 'Iceberg databases aren\'t available in this Silo', { code: 'data_silo.iceberg_unavailable' });
   }
   return deps.iceberg;
 }
@@ -353,7 +353,7 @@ async function icebergDatabase(deps: AccessDeps, ctx: Context, databaseId: strin
     throw new AppError('not_found', 'no such database', { code: 'data_silo.database_not_found' });
   }
   if (found.database.format !== 'iceberg' || found.database.sharedFrom !== null) {
-    throw new AppError('conflict', 'only an Iceberg database keeps deleted rows until they are removed: the engine\'s own tables remove them as they are deleted',
+    throw new AppError('conflict', 'only Iceberg databases keep deleted rows',
       { code: 'data_silo.not_iceberg' });
   }
   return { database: found.database, project: found.project };

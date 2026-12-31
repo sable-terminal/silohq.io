@@ -67,7 +67,7 @@ const challengeOf = (verifier: string): string => base64url(sha256(Buffer.from(v
 const expired = (): AppError =>
   new AppError('unauthenticated', 'this sign-in has expired or was already used; start again', { code: 'sso.flow_invalid' });
 const notLinked = (): AppError =>
-  new AppError('forbidden', 'this identity is not linked to anyone here; accept an invitation, or sign in and link it', { code: 'sso.not_linked' });
+  new AppError('forbidden', 'this identity isn\'t linked here: accept an invitation, or sign in and link it', { code: 'sso.not_linked' });
 
 /** Where the app and the gateway are reached: the public origin (GATEWAY_PUBLIC_ORIGIN). */
 export function ssoAddresses(deps: Pick<AuthDeps, 'config'>): { origin: string; oidcRedirectUri: string; acsUrl: string; spEntityId: string } {

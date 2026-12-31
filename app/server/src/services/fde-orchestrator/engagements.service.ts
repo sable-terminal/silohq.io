@@ -29,7 +29,7 @@ const notFound = (): AppError => new AppError('not_found', 'no such engagement',
 const conflict = (code: string, message: string): AppError => new AppError('conflict', message, { code: `fde.${code}` });
 /** ENG-763: the organisation's monthly limit for its AI engineer is used. */
 const monthReached = (limit: string): AppError => new AppError('conflict',
-  `this month's AI engineer limit of £${limit} is used. It starts again on the 1st; an administrator can raise it (Settings, Tokens and allowances).`,
+  `this month's AI engineer limit of £${limit} is used. An admin can raise it.`,
   { code: 'fde.monthly_limit_reached', details: { limit } });
 
 /** Whether the person holds a permission, decided by policy in their own session. */

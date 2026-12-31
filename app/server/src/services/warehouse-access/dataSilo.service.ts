@@ -504,21 +504,21 @@ export function mustBeOneStatement(sql: string): void {
     throw new AppError('validation', 'run one statement at a time: the page runs a script statement by statement', { code: 'data_silo.one_statement' });
   }
   if (reading.semicolonInComment) {
-    throw new AppError('validation', 'take the semicolon out of the comment: a semicolon is read only as the end of a statement', { code: 'data_silo.semicolon_in_comment' });
+    throw new AppError('validation', 'remove the semicolon from the comment', { code: 'data_silo.semicolon_in_comment' });
   }
   if (SESSION_HINT.test(sql)) {
-    throw new AppError('validation', 'a hint that sets the session (SET_VAR) is not allowed: the Data Silo sets each statement\'s limits', { code: 'data_silo.session_hint' });
+    throw new AppError('validation', 'SET_VAR hints aren\'t allowed here', { code: 'data_silo.session_hint' });
   }
   // ENG-696: only the kinds of statement Silo runs for a person, and nothing that reaches outside the organisation's
   // databases, read with comments and backticks taken out. The engine's rule refuses the query forms again.
   // D-15: functions are made by Silo, from the database's Functions on this page.
   if (makesFunction(sql)) {
-    throw new AppError('validation', 'functions are made from the database\'s Functions, below its tables: Silo makes them for you from one expression, such as round(x * 1.2, 2)', {
+    throw new AppError('validation', 'make functions in the database\'s Functions section, such as round(x * 1.2, 2)', {
       code: 'data_silo.function_from_page',
     });
   }
   if (statementKind(sql) === undefined) {
-    throw new AppError('validation', `SQL here runs queries and changes to your organisation's own tables (queries, inserts, new tables and the like): '${firstWord(sql)}' is not one of them`, {
+    throw new AppError('validation', `'${firstWord(sql)}' isn't allowed here: only queries and changes to your own tables`, {
       code: 'data_silo.statement_kind',
     });
   }
@@ -528,7 +528,7 @@ export function mustBeOneStatement(sql: string): void {
     throw new AppError('validation', 'SQL here cannot write to or read from storage named in the statement', { code: 'data_silo.inline_storage' });
   }
   if (OUTSIDE_REACH.test(bounded)) {
-    throw new AppError('validation', 'SQL here reads only your organisation\'s databases: files, buckets and web addresses come in through a load', { code: 'data_silo.outside_reach' });
+    throw new AppError('validation', 'SQL here reads only your databases: bring files in with a load', { code: 'data_silo.outside_reach' });
   }
   if (CLUSTER_VIEW.test(bounded)) {
     throw new AppError('validation', 'the Data Silo\'s own machines and other people\'s queries are not shown', { code: 'data_silo.cluster_view' });
@@ -816,7 +816,7 @@ export const warehouseInSql = (project: WarehouseProject): boolean => placeOf(pr
 /** ENG-690: what is not yet built for an Iceberg database is refused in plain words. */
 export function mustBeEngineTables(database: Pick<DataSiloDatabase, 'format'>, what: string): void {
   if (database.format === 'iceberg') {
-    throw new AppError('validation', `${what} an Iceberg database is not available yet: use a database of the engine's own tables`, { code: 'data_silo.iceberg_not_yet' });
+    throw new AppError('validation', `${what} an Iceberg database isn't available yet`, { code: 'data_silo.iceberg_not_yet' });
   }
 }
 

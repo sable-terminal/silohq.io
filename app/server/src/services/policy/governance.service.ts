@@ -205,7 +205,7 @@ export async function approveClearance(deps: AdminDeps, ctx: HandlerContext, cle
     if (!row || row.revokedAt !== null) throw new AppError('not_found', 'no such clearance', { code: 'clearance.not_found' });
     if (!row.pending) return row;
     if (row.grantedBy === approver || row.membershipId === approver) {
-      throw new AppError('forbidden', 'a second person approves a clearance: never the one who granted it, nor the one who holds it', { code: 'clearance.second_person' });
+      throw new AppError('forbidden', 'a clearance needs a second approver, not its granter or holder', { code: 'clearance.second_person' });
     }
     const approved = (await clearanceRepo.update(db, row.id, { pending: false, approvedBy: approver, approvedAt: new Date().toISOString() }))!;
     await recordPolicyEvent(db, {

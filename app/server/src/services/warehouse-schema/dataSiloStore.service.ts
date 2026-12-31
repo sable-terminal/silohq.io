@@ -217,7 +217,7 @@ export async function ensureGroupRoom(engine: DataSiloEngine, group: string): Pr
   const groups = (await engine.admin.run(listWorkloadGroups())).rows.map((r) => String(r['name']));
   if (groups.includes(group)) return;
   if (groups.length >= engine.placement.maxGroups) {
-    throw new AppError('capacity', 'the Data Silo engine holds as many workload groups as it is set to: give no more organisations a group of their own here',
+    throw new AppError('capacity', 'the Data Silo has no room for more workload groups',
       { code: 'data_silo.groups_full', details: { groups: groups.length, max: engine.placement.maxGroups } });
   }
   const limit = Number((await engine.admin.run(showFrontendConfig('workload_group_max_num'))).rows[0]?.['Value'] ?? 0);

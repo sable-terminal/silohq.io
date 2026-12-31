@@ -92,8 +92,7 @@ export async function enqueueJob(db: Queryable, request: RequestContext, job: { 
 async function admitPersonJob(db: Queryable, membershipId: string): Promise<void> {
   const admission = await backgroundJobRepo.personAdmission(db, membershipId);
   if (admission === undefined || admission.open < admission.limit) return;
-  throw new AppError('rate_limited', `you have ${admission.open} things Silo is still working on, the most your plan runs for one person at once: `
-    + 'wait for one to finish, or an admin can move to a plan that runs more', {
+  throw new AppError('rate_limited', `you have ${admission.open} things running, the most your plan allows: wait for one to finish`, {
     code: 'jobs.plan_concurrency_limit', retryAfterSeconds: 5, details: { limit: admission.limit },
   });
 }
@@ -107,7 +106,7 @@ async function admitDeveloperJob(db: Queryable, sessionId: string): Promise<void
     : admission.personLimit !== null && admission.personOpen >= admission.personLimit
       ? { bound: 'person', limit: admission.personLimit, who: 'you have' } : undefined;
   if (over === undefined) return;
-  throw new AppError('rate_limited', `${over.who} ${over.limit} background jobs still to finish, the most your organisation allows from code at once; wait for one to finish`, {
+  throw new AppError('rate_limited', `${over.who} ${over.limit} background jobs running, the most allowed from code: wait for one to finish`, {
     code: 'developer.job_concurrency_limit', retryAfterSeconds: 5, details: { limit: over.limit, bound: over.bound },
   });
 }

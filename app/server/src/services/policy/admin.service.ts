@@ -182,7 +182,7 @@ function checkCatalogue(deps: AdminDeps, permissions: readonly string[]): void {
 }
 
 const roleRefused = (): AppError => new AppError('forbidden',
-  'a role you make cannot hold Silo staff\'s permissions, nor the ones kept to Super admin (organisation-wide settings, billing, keys); take those out and save again',
+  'your own roles can\'t include Silo staff or Super admin permissions: remove them and save',
   { code: 'role.permission_refused' });
 
 // Roles are the organisation's: defining one is an organisation-wide act of delegation.
@@ -263,7 +263,7 @@ export async function retireRole(deps: AdminDeps, ctx: HandlerContext, roleId: s
 // ----------------------------------------------------------------------------- assignments
 
 const scimManaged = () => new AppError('conflict',
-  'this member\'s roles come from your identity provider: change their groups there, or how a group maps to roles in Silo', { code: 'role.scim_managed' });
+  'this person\'s roles come from your identity provider: change their groups there', { code: 'role.scim_managed' });
 
 export async function grantRole(deps: AdminDeps, ctx: HandlerContext, input: { membershipId: string; roleId: string;
   scopeId?: string | undefined; expiresAt?: string | undefined }): Promise<RoleAssignment> {
@@ -341,7 +341,7 @@ export async function revokeRole(deps: AdminDeps, ctx: HandlerContext, assignmen
     });
   } catch (error) {
     if (isInsufficientPrivilege(error)) {
-      throw new AppError('forbidden', 'only the issuer, an admin over the scope it was issued under, or a super admin may revoke this',
+      throw new AppError('forbidden', 'only its issuer, a team admin or a super admin can revoke this',
         { code: 'role.revoke_refused' });
     }
     throw error;

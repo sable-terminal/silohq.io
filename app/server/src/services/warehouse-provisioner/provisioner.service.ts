@@ -116,7 +116,7 @@ export async function createWarehouse(deps: ProvisionerDeps, ctx: Context, input
     throw new AppError('validation', 'a Warehouse is kept in one place: a Data Silo or your own store, not both', { code: 'warehouse.one_place' });
   }
   if (input.dataSilo === true && (deps.dataSilo === undefined || deps.dataSiloVault === undefined)) {
-    throw new AppError('validation', 'this Silo offers no Data Silo: keep the Warehouse in Silo\'s BigQuery or your own store', { code: 'warehouse.data_silo_unavailable' });
+    throw new AppError('validation', 'this Silo has no Data Silo: use BigQuery or your own store', { code: 'warehouse.data_silo_unavailable' });
   }
   // In Silo's BigQuery unless kept in a Data Silo or the organisation's own store. A cell without Silo's BigQuery
   // (the sovereign build) keeps a Warehouse only in the organisation's own store (ENG-593), or a Data Silo where it has one.
@@ -344,7 +344,7 @@ export async function adoptWarehouse(deps: ProvisionerDeps, ctx: Context, wareho
   if (project.status === 'purged' || project.status === 'handed_over') return { granted: 0 };
   // A Data Silo's tables are in the old cell's engine: moving them with the organisation is not built yet, and is said plainly.
   if (placeOf(project) === 'data_silo') {
-    throw new AppError('conflict', 'a Warehouse kept in a Data Silo cannot move cells yet: its tables stay in the old cell\'s Data Silo', {
+    throw new AppError('conflict', 'a Warehouse in a Data Silo can\'t move cells yet', {
       code: 'warehouse.data_silo_cell_move',
     });
   }

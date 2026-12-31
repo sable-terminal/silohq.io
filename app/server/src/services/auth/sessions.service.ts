@@ -69,7 +69,7 @@ export async function refuseUntilPaid(databases: Databases, organisationId: stri
   const organisation = await inTransaction(databases.pool('control'), { organisationId },
     (db) => organisationRepo.findById(db, organisationId), { readOnly: true });
   if (organisation?.billingStatus === 'awaiting_payment') {
-    throw new AppError('forbidden', 'your organisation\'s plan has not been paid for yet: pay for it in Settings › Billing to start using Silo', {
+    throw new AppError('forbidden', 'your plan isn\'t paid for yet: pay in Settings › Billing to start', {
       code: 'billing.payment_required',
     });
   }
