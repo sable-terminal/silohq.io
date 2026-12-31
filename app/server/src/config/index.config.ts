@@ -260,6 +260,7 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
     if (c.hosted.includes('fleet-control') && c.globalTier.fleet.role === 'control' && c.globalTier.fleet.signingKey !== undefined) {
       problems.push('FLEET_SIGNING_KEY: production signs releases in the HSM (spec 11.1); a key file is for development and tests');
     }
+
     if (c.connect.egressAllowPrivate) problems.push('CONNECT_EGRESS_ALLOW_PRIVATE: production never reaches private addresses from the cell');
     if (c.hosted.includes('actions') && c.connect.executionGrantKey === undefined) {
       problems.push('EXECUTION_GRANT_KEY: production actions signs every write through the Silo Agent (spec 10.4)');
@@ -414,7 +415,7 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
     'fleet-control': c.globalTier.fleet.role === 'cell_agent'
       ? [[c.globalTier.fleet.releasePublicKey, 'FLEET_RELEASE_PUBLIC_KEY_FILE'], [c.objectStorage?.filesBucket, 'OBJECT_BUCKET_FILES']]
       : [[c.postgres.directoryUrl, 'PG_DIRECTORY_URL'], [c.globalTier.fleet.artefactDir, 'FLEET_ARTEFACT_DIR'],
-        [c.globalTier.fleet.signingKey, 'FLEET_SIGNING_KEY']],
+        [c.globalTier.fleet.signingKey ?? c.globalTier.fleet.signingKmsKey, c.environment === 'production' ? 'FLEET_SIGNING_KMS_KEY' : 'FLEET_SIGNING_KEY']],
     'model-gateway': [[c.model, 'MODEL_ROUTES_FILE'], [c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
     metering: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL'], [c.bus.durable, 'DURABLE_BUS']],
     billing: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL'],

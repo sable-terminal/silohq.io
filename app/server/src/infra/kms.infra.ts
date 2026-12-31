@@ -363,3 +363,43 @@ export async function assertKeyAvailable(ring: KeyRing): Promise<void> {
     zeroise(probe);
   }
 }
+
+// ----------------------------------------------------------------------------- Release signing in Cloud KMS
+
+/** What signs with an asymmetric key held in a KMS: its public key, and signatures over raw messages. */
+export interface AsymmetricSigningKey {
+  publicKeyPem(): Promise<string>;
+  sign(message: Buffer): Promise<Buffer>;
+}
+
+/** The part of Cloud KMS's client this uses; tests give their own. */
+export interface CloudKmsSigningClient {
+  getPublicKey(request: { name: string }): Promise<[{ pem?: string | null; algorithm?: string | number | null }, ...unknown[]]>;
+  asymmetricSign(request: { name: string; data: Buffer }): Promise<[{ signature?: Uint8Array | string | null; verifiedDataCrc32c?: boolean | null }, ...unknown[]]>;
+}
+
+/**
+ * A Cloud KMS key version of purpose ASYMMETRIC_SIGN, EC_SIGN_ED25519 (fleet-control's release key, spec 11.1): the
+ * private key never leaves the HSM. Ed25519 signs the message itself, not a digest. A signature Cloud KMS does not
+ * say it computed over exactly the bytes sent is refused.
+ */
+export async function cloudKmsSigningKey(versionName: string, client?: CloudKmsSigningClient): Promise<AsymmetricSigningKey> {
+  if (!/^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+\/cryptoKeyVersions\/\d+$/.test(versionName)) {
+    throw new AppError('configuration', 'a signing key is named by its key version', { code: 'kms.signing_key_name' });
+  }
+  const kms = client ?? (new (await import('@google-cloud/kms')).KeyManagementServiceClient() as unknown as CloudKmsSigningClient);
+  return {
+    async publicKeyPem() {
+      const [response] = await kms.getPublicKey({ name: versionName });
+      if (typeof response.pem !== 'string' || response.pem === '') throw new AppError('configuration', 'the signing key has no public key', { code: 'kms.signing_key_public' });
+      return response.pem;
+    },
+    async sign(message) {
+      const [response] = await kms.asymmetricSign({ name: versionName, data: message });
+      if (response.verifiedDataCrc32c === false) throw new AppError('integrity', 'Cloud KMS did not sign the bytes sent', { code: 'kms.signing_corrupted' });
+      const signature = typeof response.signature === 'string' ? Buffer.from(response.signature, 'base64') : Buffer.from(response.signature ?? []);
+      if (signature.length === 0) throw new AppError('upstream', 'Cloud KMS returned no signature', { code: 'kms.signing_empty' });
+      return signature;
+    },
+  };
+}

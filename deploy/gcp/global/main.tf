@@ -313,7 +313,12 @@ locals {
       mounts = { "/mnt/status" = google_storage_bucket.status.name }
     }
     fleet-control = {
-      env    = { FLEET_ROLE = "control", FLEET_ARTEFACT_DIR = "/mnt/artefacts", FLEET_IMAGE_REPOSITORY = "${var.region}-docker.pkg.dev/${var.project_id}/silo" }
+      env = {
+        FLEET_ROLE             = "control"
+        FLEET_ARTEFACT_DIR     = "/mnt/artefacts"
+        FLEET_IMAGE_REPOSITORY = "${var.region}-docker.pkg.dev/${var.project_id}/silo"
+        FLEET_SIGNING_KMS_KEY  = "${google_kms_crypto_key.release.id}/cryptoKeyVersions/1"
+      }
       mounts = { "/mnt/artefacts" = google_storage_bucket.artefacts.name }
     }
   }

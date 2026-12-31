@@ -7,7 +7,8 @@
 // implements the same interface. Verification needs only public keys, and is what a
 // cell's Fleet agent and the on-premises bundle loader run.
 
-import { createHash, sign, verify, type KeyObject } from 'node:crypto';
+import { createHash, createPublicKey, sign, verify, type KeyObject } from 'node:crypto';
+import type { AsymmetricSigningKey } from '../../infra/kms.infra.ts';
 import type { SignatureRecord, SigningRole } from '../../contracts/fleet-control/release.contract.ts';
 import { canonicalJsonBytes } from '../../utils/canonicalJson.util.ts';
 import { AppError } from '../../utils/errors.util.ts';
@@ -56,6 +57,28 @@ export function keyFileSigner(privateKey: KeyObject, role: SigningRole, publicKe
     publicKey,
     async sign(message) {
       return sign(null, message, privateKey);
+    },
+  };
+}
+
+/**
+ * A signer whose key is held in a KMS (the release key in Cloud KMS, ENG-755): the private key never enters this
+ * process. Each signature is checked against the key's public half before it is used, so a misconfigured key can
+ * never put a signature that does not verify on a release.
+ */
+export async function kmsSigner(key: AsymmetricSigningKey, role: SigningRole): Promise<Signer> {
+  const publicKey = createPublicKey(await key.publicKeyPem());
+  if (publicKey.asymmetricKeyType !== 'ed25519') throw new AppError('configuration', 'a release key is Ed25519', { code: 'fleet.key_type' });
+  return {
+    role,
+    keyId: keyIdOf(publicKey),
+    publicKey,
+    async sign(message) {
+      const signature = await key.sign(message);
+      if (!verify(null, message, publicKey, signature)) {
+        throw new AppError('integrity', 'the signature from the key service does not verify', { code: 'fleet.signature_unverified' });
+      }
+      return signature;
     },
   };
 }

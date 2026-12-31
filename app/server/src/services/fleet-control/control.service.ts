@@ -8,7 +8,8 @@ import type { Logger } from '../../infra/logger.infra.ts';
 import type { Databases } from '../../infra/postgres.infra.ts';
 import { directoryArtefactStore, type ArtefactStore } from './artefactStore.service.ts';
 import { createFleet } from './fleet.service.ts';
-import { keyFileSigner, trustedKey, type TrustedKey } from './signing.service.ts';
+import { cloudKmsSigningKey, type CloudKmsSigningClient } from '../../infra/kms.infra.ts';
+import { keyFileSigner, kmsSigner, trustedKey, type Signer, type TrustedKey } from './signing.service.ts';
 import { createSbomChecks } from './vulnerabilities.service.ts';
 
 /**
@@ -18,10 +19,17 @@ import { createSbomChecks } from './vulnerabilities.service.ts';
  * store, the SBOM checks where advisories are configured. The service and the bundle loader
  * script build it alike.
  */
-export async function openFleetControl(config: Config, databases: Databases, logger: Logger, options: { store?: ArtefactStore; now?: () => number } = {}) {
+export async function openFleetControl(config: Config, databases: Databases, logger: Logger,
+  options: { store?: ArtefactStore; now?: () => number; kmsClient?: CloudKmsSigningClient } = {}) {
   const settings = config.globalTier.fleet;
-  const privateKey = required(settings.signingKey, 'FLEET_SIGNING_KEY');
-  const signer = keyFileSigner(privateKey, settings.signingRole, createPublicKey(privateKey));
+  // Production signs in Cloud KMS (ENG-755); a key file is for development and tests (config refuses it in production).
+  let signer: Signer;
+  if (settings.signingKmsKey !== undefined) {
+    signer = await kmsSigner(await cloudKmsSigningKey(settings.signingKmsKey, options.kmsClient), settings.signingRole);
+  } else {
+    const privateKey = required(settings.signingKey, 'FLEET_SIGNING_KEY');
+    signer = keyFileSigner(privateKey, settings.signingRole, createPublicKey(privateKey));
+  }
   const trusted: TrustedKey[] = [trustedKey(signer.publicKey, signer.role)];
   if (settings.signingRole === 'sovereign') trusted.push(trustedKey(required(settings.releasePublicKey, 'FLEET_RELEASE_PUBLIC_KEY_FILE'), 'release'));
   else if (settings.releasePublicKey !== undefined && trustedKey(settings.releasePublicKey, 'release').keyId !== trusted[0]!.keyId) {

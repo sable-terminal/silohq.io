@@ -61,6 +61,8 @@ const fleetSchema = z.object({
   agentPollMinutes: zPositiveInt(24 * 60).default(15),
   artefactDir: z.string().min(1).optional(),
   signingRole: z.enum(['release', 'sovereign']).default('release'),
+  /** The release key as a Cloud KMS key version (EC_SIGN_ED25519, on HSM): production signs there (spec 11.1; ENG-755). */
+  signingKmsKey: z.string().regex(/^projects\/[^/]+\/locations\/[^/]+\/keyRings\/[^/]+\/cryptoKeys\/[^/]+\/cryptoKeyVersions\/\d+$/, 'must name a Cloud KMS key version').optional(),
   testCells: zList.pipe(z.array(cellId)).default([]),
   canaryCells: zList.pipe(z.array(cellId)).default([]),
   verdictGraceMinutes: zPositiveInt(24 * 60).default(30),
@@ -123,8 +125,10 @@ export interface GlobalTierConfig {
     /** How often a cell's Fleet agent pulls its agent channel. */
     agentPollMinutes: number;
     artefactDir: string | undefined;
-    /** Ed25519 private key; a key file until the HSM adapter exists. */
+    /** Ed25519 private key in a file: development and tests only. */
     signingKey: KeyObject | undefined;
+    /** The release key's Cloud KMS key version, where production signs (ENG-755). */
+    signingKmsKey: string | undefined;
     signingRole: 'release' | 'sovereign';
     /**
      * The Silo release public key: what a sovereign fleet-control checks before it countersigns,
@@ -231,6 +235,7 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     agentPollMinutes: read(env, 'FLEET_AGENT_POLL_MINUTES'),
     artefactDir: read(env, 'FLEET_ARTEFACT_DIR'),
     signingRole: read(env, 'FLEET_SIGNING_ROLE'),
+    signingKmsKey: read(env, 'FLEET_SIGNING_KMS_KEY'),
     testCells: read(env, 'FLEET_TEST_CELLS'),
     canaryCells: read(env, 'FLEET_CANARY_CELLS'),
     verdictGraceMinutes: read(env, 'FLEET_VERDICT_GRACE_MINUTES'),
@@ -260,7 +265,7 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     reportSeconds: read(env, 'FLEET_REPORT_SECONDS'),
   }, {
     role: 'FLEET_ROLE', agentPollMinutes: 'FLEET_AGENT_POLL_MINUTES',
-    artefactDir: 'FLEET_ARTEFACT_DIR', signingRole: 'FLEET_SIGNING_ROLE', testCells: 'FLEET_TEST_CELLS',
+    artefactDir: 'FLEET_ARTEFACT_DIR', signingRole: 'FLEET_SIGNING_ROLE', signingKmsKey: 'FLEET_SIGNING_KMS_KEY', testCells: 'FLEET_TEST_CELLS',
     canaryCells: 'FLEET_CANARY_CELLS', verdictGraceMinutes: 'FLEET_VERDICT_GRACE_MINUTES', advisoryUrl: 'FLEET_ADVISORY_URL',
     advisorySyncHours: 'FLEET_ADVISORY_SYNC_HOURS', advisoryMaxAgeHours: 'FLEET_ADVISORY_MAX_AGE_HOURS',
     advisoryEcosystems: 'FLEET_ADVISORY_ECOSYSTEMS', changeNoticeHours: 'FLEET_CHANGE_NOTICE_HOURS',
@@ -273,6 +278,9 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     reportSeconds: 'FLEET_REPORT_SECONDS',
   }, problems);
   const signingKey = ed25519Private(readSecret(env, 'FLEET_SIGNING_KEY', problems), 'FLEET_SIGNING_KEY', problems);
+  if (signingKey !== undefined && read(env, 'FLEET_SIGNING_KMS_KEY') !== undefined) {
+    problems.push('FLEET_SIGNING_KEY: set either a key file or FLEET_SIGNING_KMS_KEY, not both');
+  }
   const releasePublicKey = ed25519PublicFile(read(env, 'FLEET_RELEASE_PUBLIC_KEY_FILE'), 'FLEET_RELEASE_PUBLIC_KEY_FILE', problems);
   const sovereignPublicKey = ed25519PublicFile(read(env, 'FLEET_SOVEREIGN_PUBLIC_KEY_FILE'), 'FLEET_SOVEREIGN_PUBLIC_KEY_FILE', problems);
   if (!directory || !status || !fleet) return undefined;
@@ -308,7 +316,7 @@ export function loadGlobalTierConfig(env: Env, problems: string[]): GlobalTierCo
     directory: { ...directory, publicPort: directory.publicPort, previousKeys },
     status: { ...status, publishDir: status.publishDir },
     fleet: {
-      ...fleet, artefactDir: fleet.artefactDir, signingKey, releasePublicKey, sovereignPublicKey, advisoryUrl, channel: fleet.channel, kubernetesTokenFile: fleet.kubernetesTokenFile,
+      ...fleet, artefactDir: fleet.artefactDir, signingKey, signingKmsKey: fleet.signingKmsKey, releasePublicKey, sovereignPublicKey, advisoryUrl, channel: fleet.channel, kubernetesTokenFile: fleet.kubernetesTokenFile,
       kubernetesCaFile: fleet.kubernetesCaFile, kubernetesNamespace: fleet.kubernetesNamespace, imageRepository: fleet.imageRepository,
       sandboxNamespace: fleet.sandboxNamespace,
       syntheticPort: fleet.syntheticPort, syntheticUrl: fleet.syntheticUrl, gatewayUrl: fleet.gatewayUrl,
