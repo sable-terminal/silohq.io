@@ -68,6 +68,21 @@ describe('the four deployments (ENG-702)', () => {
     assert.deepEqual(new Set(Object.values(DEPLOYMENTS).map((e) => e['SILO_CELL_KIND'])), new Set(['commercial', 'dedicated', 'self_managed']));
   });
 
+  test('ENG-852: its links go where people open it: app.<cell>.<domain>, or its own address in SILO_APP_ORIGIN, https in production', () => {
+    for (const [name, env] of Object.entries(DEPLOYMENTS)) {
+      assert.equal(loadConfig(env).cell.appOrigin, `https://app.${env['SILO_CELL_ID']}.${env['SILO_DOMAIN'] ?? 'silohq.io'}`, name);
+    }
+    const onSite = DEPLOYMENTS['on site']!;
+    assert.equal(loadConfig({ ...onSite, SILO_APP_ORIGIN: 'https://silo.acme.example' }).cell.appOrigin, 'https://silo.acme.example');
+    assert.equal(loadConfig({ ...onSite, SILO_APP_ORIGIN: 'http://localhost:4000' }).cell.appOrigin, 'http://localhost:4000', 'npm run try');
+    assert.ok(problemsOf({ ...onSite, SILO_APP_ORIGIN: 'https://silo.acme.example/app/' }).some((p) => p.startsWith('SILO_APP_ORIGIN:')), 'an origin, no path');
+    const production = (origin?: string) => problemsOf({ ...onSite, SILO_ENV: 'production', ...(origin === undefined ? {} : { SILO_APP_ORIGIN: origin }) })
+      .filter((p) => p.startsWith('SILO_APP_ORIGIN:'));
+    assert.deepEqual(production('http://silo.acme.example'), ['SILO_APP_ORIGIN: production uses https']);
+    assert.deepEqual(production('https://silo.acme.example'), []);
+    assert.deepEqual(production(), []);
+  });
+
   test('only a self-managed install can be air-gapped', () => {
     for (const name of ['shared cloud', 'dedicated cloud']) {
       assert.ok(problemsOf({ ...DEPLOYMENTS[name], SILO_AIR_GAPPED: 'true' }).some((p) => p.startsWith('SILO_AIR_GAPPED:')), name);

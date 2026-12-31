@@ -423,6 +423,8 @@ const r = await startRecognitionCell([
 ], {
   extraRoutes: [...builderModel, ...embeddingRoute],
   portBase,
+  // ENG-852: every link Silo makes to its own pages (a checkout's way back, a pilot's billing page, a claim) comes here.
+  deployment: { SILO_APP_ORIGIN: origin },
   connectRuntimeEnv: {
     AGENT_ENDPOINT_PORT: String(agentPort), AGENT_ENDPOINT_HOST: agentServerName, AGENT_ENDPOINT_TLS_CERT_FILE: path.join(agentDir, 'endpoint.pem'),
     AGENT_ENDPOINT_TLS_KEY: agentTls.key, AGENT_CA_CERT_FILE: path.join(agentDir, 'ca.pem'), AGENT_CA_KEY: agentCa.keyPem,

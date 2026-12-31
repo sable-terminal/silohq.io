@@ -20,7 +20,7 @@ import { createPilots, pilotViewOf } from './pilots.service.ts';
 import { applySubscription } from './webhook.service.ts';
 
 const returnUrl = (deps: BillingDeps, outcome?: string): string =>
-  `https://${deps.config.cell.hosts.app}/settings/billing${outcome === undefined ? '' : `?checkout=${outcome}`}`;
+  `${deps.config.cell.appOrigin}/settings/billing${outcome === undefined ? '' : `?checkout=${outcome}`}`;
 
 export async function start(deps: BillingDeps, ctx: HandlerContext, body: ParsedInput<typeof startCheckout>['body'])
   : Promise<HandlerOutput<typeof startCheckout>> {

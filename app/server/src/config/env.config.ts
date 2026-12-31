@@ -70,6 +70,11 @@ export function parseSection<S extends z.ZodType>(
 export const zPort = z.coerce.number().int().min(1).max(65535);
 export const zPositiveInt = (max = Number.MAX_SAFE_INTEGER) => z.coerce.number().int().min(1).max(max);
 export const zBool = z.stringbool();
+/** An origin: scheme, host and optional port, with no path or trailing slash (a public origin, where Silo is opened). */
+export const zOrigin = z.url().refine((value) => {
+  const url = new URL(value);
+  return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value;
+}, 'must be an origin: scheme, host and optional port, with no path or trailing slash');
 export const zList = z.string().transform((value) => value.split(',').map((s) => s.trim()).filter(Boolean));
 
 // A 256-bit key given as base64.

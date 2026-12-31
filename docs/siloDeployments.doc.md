@@ -150,6 +150,10 @@ still need the checks in section 4.
 
 ## 4. What each deployment needs at installation
 
+- **Every deployment served at an address other than `app.<cell id>.<SILO_DOMAIN>`** (an on-site install's own name, a
+  private hostname): that origin in `SILO_APP_ORIGIN`, https and with no path (ENG-852). Every link Silo makes to its
+  own pages, outside email, goes there: a checkout's way back, a pilot's billing page, an organisation's claim. Email
+  links use `NOTIFY_LINK_BASE_URL`, and the gateway serves at `GATEWAY_PUBLIC_ORIGIN`; all three name the same address.
 - **Shared and dedicated cloud:** Silo's cell set-up. For the Data Silo proxy for tools (ENG-693), a TCP load balancer
   passing its port straight through (TLS ends at the proxy), the cell's certificate for it
   (`DATA_SILO_PROXY_TLS_CERT_FILE`, `DATA_SILO_PROXY_TLS_KEY_FILE`) and its address (`DATA_SILO_PROXY_ADDRESS`).

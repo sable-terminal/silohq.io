@@ -5,7 +5,7 @@
 // both are configuration, never derived from the region.
 
 import { z } from 'zod';
-import { parseSection, read, zBool, zList, type Env } from './env.config.ts';
+import { parseSection, read, zBool, zList, zOrigin, type Env } from './env.config.ts';
 
 // Values match platform.cells (design, D4 and D6).
 export const CELL_KINDS = ['commercial', 'sovereign', 'dedicated', 'self_managed'] as const;
@@ -55,6 +55,8 @@ const schema = z.object({
    * webhooks alike, with no way in from the internet. Shared cells keep their public way in.
    */
   privateIngress: zBool.default(false),
+  /** ENG-852: where people open Silo, where it is not app.<cell>.<domain> (a self-managed install's own address; npm run try). */
+  appOrigin: zOrigin.optional(),
   approvedCapabilities: zList.pipe(z.array(z.enum(CAPABILITIES))).optional(),
 });
 
@@ -70,6 +72,11 @@ export interface CellConfig {
   capabilities: ReadonlySet<Capability>;
   /** Spec 5.3, 6.1: every cell has its own entry, OAuth callback, webhook and agent hosts. */
   hosts: { app: string; oauthCallbackUrl: string; hooks: string; agent: string };
+  /**
+   * ENG-852: the origin people open Silo at, for every link Silo makes to its own pages (a checkout's way back, a
+   * pilot's billing page, an organisation's claim): SILO_APP_ORIGIN, else https://app.<cell>.<domain>.
+   */
+  appOrigin: string;
 }
 
 export function loadCellConfig(env: Env, problems: string[]): CellConfig | undefined {
@@ -82,12 +89,13 @@ export function loadCellConfig(env: Env, problems: string[]): CellConfig | undef
     domain: read(env, 'SILO_DOMAIN'),
     airGapped: read(env, 'SILO_AIR_GAPPED'),
     privateIngress: read(env, 'SILO_PRIVATE_INGRESS'),
+    appOrigin: read(env, 'SILO_APP_ORIGIN'),
     // Empty is meaningful here: no optional capability approved.
     approvedCapabilities: env['SILO_APPROVED_CAPABILITIES'],
   }, {
     id: 'SILO_CELL_ID', kind: 'SILO_CELL_KIND', residency: 'SILO_RESIDENCY', hosting: 'SILO_HOSTING',
     buildTarget: 'SILO_BUILD_TARGET', domain: 'SILO_DOMAIN', airGapped: 'SILO_AIR_GAPPED', privateIngress: 'SILO_PRIVATE_INGRESS',
-    approvedCapabilities: 'SILO_APPROVED_CAPABILITIES',
+    appOrigin: 'SILO_APP_ORIGIN', approvedCapabilities: 'SILO_APPROVED_CAPABILITIES',
   }, problems);
   if (!parsed) return undefined;
 
@@ -155,5 +163,6 @@ export function loadCellConfig(env: Env, problems: string[]): CellConfig | undef
       hooks: `hooks.${base}`,
       agent: `agent.${base}:443`,
     },
+    appOrigin: parsed.appOrigin ?? `https://app.${base}`,
   };
 }

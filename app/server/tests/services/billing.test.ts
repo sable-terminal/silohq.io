@@ -207,10 +207,12 @@ let root: { membershipId: string; sessionId: string };
 let member: string;
 const SUBSCRIPTION = `sub_${randomBytes(6).toString('hex')}`;
 
+const APP_ORIGIN = 'http://localhost:4000';
 const env = (service: string, url: string, extra: Record<string, string> = {}): Config => loadConfig({
   SILO_ENV: 'test', SILO_SERVICE: service, SILO_CELL_ID: CELL_ID, SILO_CELL_KIND: 'commercial', SILO_RESIDENCY: 'uk', SILO_HOSTING: 'gke',
   SILO_BUILD_TARGET: 'commercial', HTTP_HOST: '127.0.0.1', HTTP_PORT: '0', HTTP_DRAIN_SECONDS: '0', PG_CONTROL_URL: url,
-  REDIS_SESSION_URL: `${LOCAL.redisUrl}/0`, ...extra,
+  // ENG-852: served at its own address (as npm run try is), which its links must take a person back to.
+  SILO_APP_ORIGIN: APP_ORIGIN, REDIS_SESSION_URL: `${LOCAL.redisUrl}/0`, ...extra,
 });
 
 const asOrg = <T>(work: () => Promise<T>): Promise<T> => inTx(app, { orgId: org }, work);
@@ -398,6 +400,9 @@ describe('self-serve checkout (spec 71.3, 74.5; ENG-744)', () => {
     assert.deepEqual([checkout.form['subscription_data[default_tax_rates][0]'], checkout.form['subscription_data[metadata][organisation_id]'], checkout.form['mode']],
       [VAT, org, 'subscription']);
     assert.ok(checkout.key?.startsWith(`checkout-${org}-`));
+    // ENG-852: back to the address Silo is opened at, never app.<cell>.silohq.io when it is served elsewhere.
+    assert.deepEqual([checkout.form['success_url'], checkout.form['cancel_url']],
+      [`${APP_ORIGIN}/settings/billing?checkout=complete`, `${APP_ORIGIN}/settings/billing?checkout=cancelled`]);
 
     const again = await gateway.call(startCheckout, { body }, { ...person(), idempotencyKey: key });
     assert.deepEqual(again, started);

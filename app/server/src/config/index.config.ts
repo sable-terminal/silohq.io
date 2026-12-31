@@ -292,6 +292,7 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
     if (c.connect.oauthRedirectUri !== undefined && !c.connect.oauthRedirectUri.startsWith('https://')) {
       problems.push('OAUTH_REDIRECT_URI: production callbacks use https');
     }
+    if (!c.cell.appOrigin.startsWith('https://')) problems.push('SILO_APP_ORIGIN: production uses https');
     if (c.hosted.includes('auth') && c.security.breachListDir === undefined) {
       problems.push('BREACH_LIST_DIR: production auth checks new passwords against a breach list (spec 55.3)');
     }

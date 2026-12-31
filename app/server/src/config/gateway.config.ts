@@ -12,12 +12,7 @@
 
 import { z } from 'zod';
 import { LIMITS } from './limits.config.ts';
-import { parseSection, read, zPositiveInt, type Env } from './env.config.ts';
-
-const origin = z.url().refine((value) => {
-  const url = new URL(value);
-  return (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === value;
-}, 'must be an origin: scheme, host and optional port, with no path or trailing slash');
+import { parseSection, read, zOrigin as origin, zPositiveInt, type Env } from './env.config.ts';
 
 const schema = z.object({
   publicHost: z.string().default('0.0.0.0'),

@@ -131,6 +131,8 @@ export async function startRecognitionCell(services: {
     onEmailed?: (email: EmailedLink) => void;
     /** ENG-783: connect-runtime's own settings beyond the bounds (npm run try: the Silo Agent's endpoint). */
     connectRuntimeEnv?: Record<string, string>;
+    /** ENG-852: settings every service is given (npm run try: SILO_APP_ORIGIN, the address its links take a person to). */
+    deployment?: Record<string, string>;
     /** ENG-782: services auth calls, started before it (billing, in npm run try with its stand-in provider). */
     early?: Parameters<typeof createConnectCell>[0] extends infer O ? O extends { early?: infer E } ? E : never : never;
   } = {}): Promise<RecognitionCell> {
@@ -204,6 +206,7 @@ export async function startRecognitionCell(services: {
     ...(options.keep === undefined ? {} : { keep: options.keep }), ...(options.keys === undefined ? {} : { keys: options.keys }),
     ...(options.onEmailed === undefined ? {} : { onEmailed: options.onEmailed }),
     ...(options.early === undefined ? {} : { early: options.early }),
+    ...(options.deployment === undefined ? {} : { deployment: options.deployment }),
   });
   const bounds = options.bounds ?? { EXECUTOR_MAX_ROWS_PER_SOURCE_STEP: '50', EXECUTOR_MAX_RESULT_ROWS: '1000' };
   await cell.start(ontologyService, 'ontology', 'test_app');

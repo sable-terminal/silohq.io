@@ -98,7 +98,7 @@ export function createOrganisationClaims(deps: AuthDeps) {
           }),
         });
       });
-      return { url: `https://${deps.config.cell.hosts.app}/claim/#token=${token}`, expiresAt };
+      return { url: `${deps.config.cell.appOrigin}/claim/#token=${token}`, expiresAt };
     },
 
     async read(token: string) {

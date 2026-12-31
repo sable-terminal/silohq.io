@@ -342,7 +342,7 @@ export function createPilots(deps: BillingDeps, now: () => Date = () => new Date
         throw error;
       }
 
-      const billingPage = `https://${deps.config.cell.hosts.app}/settings/billing`;
+      const billingPage = `${deps.config.cell.appOrigin}/settings/billing`;
       if (body.payment === 'card') {
         const checkout = await deps.payments.createPaymentCheckout({
           customerId, description: descriptionOf(pilot), amountMinor: Number(pilot.feeMinor), currency: pilot.currency, taxRateId, metadata: metadataOf(deps, pilot),
