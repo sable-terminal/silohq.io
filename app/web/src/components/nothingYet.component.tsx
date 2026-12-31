@@ -38,12 +38,11 @@ export function NothingYet({ className }: { className?: string | undefined }) {
       <path className={styles.trunk} d="M31 104V86" />
       <path className={[styles.line, styles.tree].join(' ')} d="M19 88C12 86 12 76 19 74C19 66 28 62 33 67C39 63 47 69 44 76C50 79 48 89 41 88Z" />
 
-      {/* The silo: body and bands, low cap with its vent, and its ladder. */}
+      {/* The silo: body and bands, a low cap flush with the body, and its ladder. */}
       <path className={styles.line} fill={round} d="M138 46V102.5Q150 106 162 102.5V46Z" />
       {SILO_BANDS.map((y) => <path key={y} className={styles.band} d={`M138 ${y}Q150 ${y + 2.8} 162 ${y}`} />)}
-      <path className={styles.line} fill={round} d="M136 47Q136 33 150 32Q164 33 164 47Q150 50 136 47Z" />
+      <path className={styles.line} fill={round} d="M138 47Q138 33 150 32Q162 33 162 47Q150 50 138 47Z" />
       <path className={styles.trim} d="M150 32.3Q146.5 40 147.2 48.6M150 32.3Q153.5 40 152.8 48.6" />
-      <path className={styles.line} fill={round} d="M147 32.6V29H153V32.6" />
       <path className={styles.ladder} d="M165 52V104M168 52V104" />
       {RUNGS.map((y) => <path key={y} className={styles.rung} d={`M165 ${y}H168`} />)}
 
