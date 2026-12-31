@@ -102,8 +102,8 @@ describe('Storage on the billing page (ENG-682; D-59: every store)', { skip }, (
   test('compute against the starting allowance: used up, what stops said plainly, and more asked for as a quote (ENG-692)', async () => {
     const section = page.locator('section', { has: page.getByRole('heading', { name: 'Data Silo compute' }) }).first();
     await section.waitFor();
-    await page.getByText('Your Data Silo compute is used').waitFor();
-    await page.getByText('New statements and loads are stopped until Silo raises your allowance', { exact: false }).waitFor();
+    await page.getByText('Data Silo compute used up').waitFor();
+    await page.getByText('New queries and loads are stopped', { exact: false }).waitFor();
     await section.getByText('100%').waitFor();
     await section.getByText('3 hours to start with, until Silo records yours from your contract').waitFor();
     await section.scrollIntoViewIfNeeded();

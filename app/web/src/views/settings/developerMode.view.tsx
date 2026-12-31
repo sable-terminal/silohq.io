@@ -25,10 +25,10 @@ type Policy = Output<'readDeveloperPolicy'>['policy'];
 type Kind = keyof Policy['scopes'];
 
 const KINDS: readonly { id: Kind; label: string; what: string }[] = [
-  { id: 'credential', label: 'Personal credentials', what: 'A client id and secret a person makes for a script or pipeline.' },
-  { id: 'application', label: 'Your organisation\'s applications', what: 'Internal tools your developers register, which people sign in to.' },
+  { id: 'credential', label: 'Personal credentials', what: 'For a person\'s scripts.' },
+  { id: 'application', label: 'Your organisation\'s applications', what: 'Internal tools people sign in to.' },
   { id: 'firstParty', label: 'Silo\'s CLI and MCP bridge', what: 'Silo\'s own tools, signed in to as the person.' },
-  { id: 'registered', label: 'Tools that registered themselves', what: 'AI tools speaking MCP, which Silo cannot vouch for.' },
+  { id: 'registered', label: 'Tools that registered themselves', what: 'AI tools using MCP.' },
 ];
 
 /** The form as typed: numbers as text, empty for no limit. */
@@ -120,7 +120,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
 
   return (
     <form className={styles.stack} onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-      <Section title="Requests per minute" description="Leave a box empty for no limit of your own. Silo's own limits still apply.">
+      <Section title="Requests per minute" description="Leave empty for no limit.">
         <div className={styles.fields}>
           <TextField label="Your organisation, together" type="number" min={1} max={1000000} inputMode="numeric" placeholder="No limit" {...field('rpmOrganisation')}
             hint="Every credential and signed-in tool." />
@@ -129,14 +129,14 @@ function PolicyForm({ policy }: { policy: Policy }) {
           <TextField label="Each credential or tool" type="number" min={1} max={1000000} inputMode="numeric" placeholder="No limit" {...field('rpmCredential')} />
         </div>
       </Section>
-      <Section title="Running at once" description="Requests still being answered, and background jobs still to finish, started from code.">
+      <Section title="Running at once" description="Requests and jobs from code at the same time.">
         <div className={styles.fields}>
           <TextField label="Each person" type="number" min={1} max={10000} inputMode="numeric" placeholder="No limit" {...field('concurrentPerson')} />
           <TextField label="Each credential or tool" type="number" min={1} max={10000} inputMode="numeric" placeholder="No limit" {...field('concurrentCredential')} />
         </div>
       </Section>
       <Section title="Credit budgets"
-        description="Tokens and simulations used by work done from code, each with its own budget. The people who manage Developer Mode, and the owner of the credential or tool, are told at 80% and at 100%.">
+        description="Spending limits for work from code. You're told at 80% and 100%.">
         <div className={styles.form}>
           <RadioGroup name="budget-period" label="Each budget is for" value={draft.budgetPeriod} onChange={set('budgetPeriod')} options={[
             { value: 'period', label: 'A month', hint: 'Your organisation\'s billing month.' },
@@ -148,16 +148,16 @@ function PolicyForm({ policy }: { policy: Policy }) {
           </div>
           <div className={styles.fields}>
             <TextField label="Each person, simulations" type="number" min={1} max={1000000} inputMode="numeric" placeholder="No budget" {...field('simulationsPerson')}
-              hint="A run counts as one, a re-run as the part of one your plan charges." />
+              hint="Each run counts as one." />
             <TextField label="Each credential or tool, simulations" type="number" min={1} max={1000000} inputMode="numeric" placeholder="No budget" {...field('simulationsCredential')} />
           </div>
           <RadioGroup name="budget-action" label="When a budget is used up" value={draft.atLimit} onChange={set('atLimit')} options={[
             { value: 'alert', label: 'Tell us only', hint: 'Work carries on.' },
-            { value: 'refuse', label: 'Stop work done from code', hint: 'Until the budget resets or you raise it. People in Silo are not affected.' },
+            { value: 'refuse', label: 'Stop work done from code', hint: 'Until the budget resets. People aren\'t affected.' },
           ]} />
         </div>
       </Section>
-      <Section title="What each kind may be given" description="The most a credential or tool may be allowed. Narrowing it applies at once to those already made.">
+      <Section title="What each kind may be given" description="The most each can be allowed.">
         <DataTable label="Kinds of credential" rows={KINDS} rowKey={(k) => k.id} columns={[
           { id: 'kind', header: 'Kind', primary: true, cell: (k) => <span><strong>{k.label}</strong><br /><span className={styles.muted}>{k.what}</span></span> },
           { id: 'may', header: 'May be given', cell: (k) => (draft.scopes[k.id].length === 0
@@ -167,7 +167,7 @@ function PolicyForm({ policy }: { policy: Policy }) {
           ) },
         ]} />
       </Section>
-      <Section title="How long they last" description="Counted from when each was made. Credentials and sign-ins older than this stop until they are replaced.">
+      <Section title="How long they last" description="After this, they must be replaced.">
         <div className={styles.form}>
           <div className={styles.fields}>
             <TextField label="Longest a credential lasts, days" type="number" min={1} max={365} required inputMode="numeric" {...field('maxCredentialDays')} />
@@ -175,10 +175,10 @@ function PolicyForm({ policy }: { policy: Policy }) {
           </div>
           <div className={styles.fields}>
             <TextField label="Longest background work from code runs, minutes" type="number" min={5} max={1440} required inputMode="numeric" {...field('jobMinutes')}
-              hint="Work asked for from code goes on after its access token ends, while its credential or tool may still be used, up to this long. 360 is six hours." />
+              hint="How long work can carry on after a token ends. 360 is six hours." />
           </div>
           <Checkbox label="Require credentials' secrets to be rotated" checked={draft.rotate} onChange={(e) => set('rotate')(e.target.checked)}
-            hint="A credential not rotated in time stops until its owner rotates it in Developer, Credentials and tools." />
+            hint="Credentials stop working until rotated." />
           {draft.rotate ? (
             <div className={styles.fields}>
               <TextField label="Rotate at least every, days" type="number" min={1} max={365} required inputMode="numeric" {...field('rotationDays')} />
@@ -186,9 +186,9 @@ function PolicyForm({ policy }: { policy: Policy }) {
           ) : null}
         </div>
       </Section>
-      <Section title="Addresses" description="Where credentials and tools may be used from. Leave it empty to allow anywhere.">
+      <Section title="Addresses" description="Where they can be used from. Empty means anywhere.">
         <TextArea label="Allowed addresses" rows={4} {...field('addresses')} placeholder={'203.0.113.0/24\n2001:db8::/32'}
-          hint="One per line: an IP address, or a range such as 203.0.113.0/24. A credential can be narrowed further by its owner." />
+          hint="One per line, such as 203.0.113.0/24." />
       </Section>
       {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
       <FormActions>
@@ -207,7 +207,7 @@ export function DeveloperModeSettings() {
   const policy = useQuery('readDeveloperPolicy', {});
   return (
     <Page title="Developer Mode" width="wide"
-      description="What people may do from code and tools: how much, how often, from where and for how long. Each change applies from the next request, and is recorded in the audit log."
+      description="Limits for working from code and tools."
       meta={policy.data?.policy.updatedAt != null
         ? <span>Last changed by {policy.data.policy.updatedByName ?? 'someone'}, <Time value={policy.data.policy.updatedAt} /></span>
         : <span>Silo's defaults: no limits of your own</span>}>

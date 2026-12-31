@@ -48,7 +48,7 @@ export function Billing() {
   const [changing, setChanging] = useState(false);
   const [buying, setBuying] = useState(false);
   return (
-    <Page title="Plan and invoices" description="Your plan, what it gives your organisation, and what you have been charged." crumbs={crumbs} width="full"
+    <Page title="Plan and invoices" description="Your plan and invoices." crumbs={crumbs} width="full"
       actions={read.data?.billingStatus === 'awaiting_payment' ? undefined : (
         <div className={styles.row}>
           <Button blocked={portal.blocked} pending={portal.pending} onClick={() => void portal.run({}).then((r) => {
@@ -64,7 +64,7 @@ export function Billing() {
             {portal.error !== undefined ? <ErrorMessage error={portal.error} /> : null}
             {b.billingStatus === 'awaiting_payment' ? (
               b.pilot?.status === 'awaiting_payment'
-                ? <Banner tone="warn" urgent title="Pay for your pilot to start">Nothing can be added or changed in your organisation until the pilot is paid for. Silo opens as soon as the payment arrives.</Banner>
+                ? <Banner tone="warn" urgent title="Pay for your pilot to start">Nothing can be changed until it's paid.</Banner>
                 : (
                   <Banner tone="warn" urgent title="Pay for your plan to start" action={<Button variant="primary" onClick={() => setChanging(true)}>Choose a plan and pay</Button>}>
                     Nothing can be added or changed in your organisation until its plan is paid for. Choose the plan and its users, then pay at the checkout:
@@ -73,12 +73,12 @@ export function Billing() {
                 )
             ) : null}
             {b.billingStatus === 'past_due' ? <Banner tone="warn" title="Payment is overdue">Update your payment details to keep everything running.</Banner> : null}
-            {b.billingStatus === 'suspended' && b.pilot?.status !== 'ended' ? <Banner tone="danger" urgent title="Your organisation is suspended">Its data is safe and can be exported; Actions, Crons and connections are paused until payment is made.</Banner> : null}
+            {b.billingStatus === 'suspended' && b.pilot?.status !== 'ended' ? <Banner tone="danger" urgent title="Your organisation is suspended">Your data is safe. Everything is paused until payment is made.</Banner> : null}
             {b.pilot !== null ? <PilotSection pilot={b.pilot} onChoosePlan={() => setChanging(true)} /> : null}
             <Section title="Plan">
               <Panel>
                 {b.subscription === null ? (
-                  <EmptyNote>{b.billingStatus === 'awaiting_payment' ? 'Not paid for yet.' : 'No subscription: your organisation is billed under a contract or sovereign terms.'}</EmptyNote>
+                  <EmptyNote>{b.billingStatus === 'awaiting_payment' ? 'Not paid for yet.' : 'Billed under a contract.'}</EmptyNote>
                 ) : (
                   <div className={styles.stack} data-grow-host="">
                     {b.subscription.pendingPlan !== null ? (
@@ -166,14 +166,14 @@ function StorageStanding() {
   if (s === undefined || (s.usage === null && s.allowance === null && s.requests.length === 0)) return null;
   const tone: Tone = s.percent === null ? 'neutral' : s.percent >= 100 ? 'danger' : s.percent >= 80 ? 'warn' : 'ok';
   return (
-    <Section title="Storage" description="Everything Silo holds for you, in every Silo and store, against the storage your contract commits or your plan includes. You pay for it upfront, never monthly afterwards, and writing never stops when you reach it."
+    <Section title="Storage" description="How much you store against your allowance."
       actions={<Button blocked={request.blocked} onClick={() => setAsking(true)}>Add more storage</Button>}>
-      {s.percent !== null && s.percent >= 100 ? <Banner tone="danger" title="You hold more than the storage you bought">Everything keeps working. Ask for more storage to bring your plan or contract in line.</Banner>
+      {s.percent !== null && s.percent >= 100 ? <Banner tone="danger" title="You're over your storage">Everything still works. Ask for more storage.</Banner>
         : s.percent !== null && s.percent >= 80 ? <Banner tone="warn" title="You are nearing the storage you bought">Ask for more storage before you reach it.</Banner> : null}
       <Panel>
         <Properties columns={3} items={[
           ['Used', s.usage === null ? 'Not measured yet' : <span key="u">{formatBytes(s.usage.usedBytes)}{s.percent === null ? '' : ' '}{s.percent === null ? null : <Badge tone={tone}>{`${s.percent}%`}</Badge>}</span>],
-          ['Allowance', s.allowance === null ? 'None recorded yet: Silo records it from your contract' : formatBytes(s.allowance.allowanceBytes)],
+          ['Allowance', s.allowance === null ? 'Not set yet' : formatBytes(s.allowance.allowanceBytes)],
           ['Since', s.allowance === null ? '—' : <Time key="f" value={s.allowance.effectiveFrom} />],
           ['Contract', s.allowance?.contractReference ?? '—'],
           ['Measured', s.usage === null ? '—' : <Time key="m" value={s.usage.measuredAt} />],
@@ -198,7 +198,7 @@ function StorageStanding() {
         const r = await request.run({ body: { increaseBytes, ...(note.trim() === '' ? {} : { note: note.trim() }) } });
         if (r.ok) {
           setAsking(false);
-          say('Sent to Silo for a quote. Your allowance changes only once you approve it and Silo records it.');
+          say('Sent to Silo for a quote.');
         }
       }} /> : null}
     </Section>
@@ -219,7 +219,7 @@ function AskForStorage({ standing, pending, onClose, onAsk }: { standing: Standi
         ]} />
         <TextField label="More storage (TB)" type="number" min={0.1} step={0.1} required value={more} onChange={(e) => setMore(e.target.value)} />
         <TextField label="Anything Silo should know (optional)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
-        <p className={styles.muted}>Silo sends you a quote. Nothing is charged, and your allowance stays as it is, until you approve the change.</p>
+        <p className={styles.muted}>Silo sends a quote. Nothing changes until you approve it.</p>
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" pending={pending} disabled={!valid}>Ask for a quote</Button>
@@ -258,10 +258,10 @@ function DataSiloCompute() {
   if (c === undefined || !c.dataSilo) return null;
   const tone: Tone = c.usedUp ? 'danger' : c.percent >= 80 ? 'warn' : 'ok';
   return (
-    <Section title="Data Silo compute" description="The time Silo spends running your Data Silo's statements and loads, against the allowance on your contract. When it is used, new statements and loads stop until it is raised; exporting your data never stops."
+    <Section title="Data Silo compute" description="Data Silo compute used against your allowance."
       actions={<Button blocked={request.blocked} onClick={() => setAsking(true)}>Add more compute</Button>}>
-      {c.usedUp ? <Banner tone="danger" title="Your Data Silo compute is used">New statements and loads are stopped until Silo raises your allowance. You can still export your data. Ask for more compute to carry on.</Banner>
-        : c.percent >= 80 ? <Banner tone="warn" title="Your Data Silo compute is nearing its allowance">When it is used, new statements and loads stop until Silo raises it. Ask for more compute before then.</Banner> : null}
+      {c.usedUp ? <Banner tone="danger" title="Data Silo compute used up">New queries and loads are stopped. You can still export. Ask for more.</Banner>
+        : c.percent >= 80 ? <Banner tone="warn" title="Data Silo compute nearly used up">Ask for more before it runs out.</Banner> : null}
       <Panel>
         <Properties columns={3} items={[
           ['Used', <span key="u">{durationOf(c.usedSeconds)} <Badge tone={tone}>{`${c.percent}%`}</Badge></span>],
@@ -285,7 +285,7 @@ function DataSiloCompute() {
         const r = await request.run({ body: { increaseSeconds, ...(note.trim() === '' ? {} : { note: note.trim() }) } });
         if (r.ok) {
           setAsking(false);
-          say('Sent to Silo for a quote. Your allowance changes only once you approve it and Silo records it.');
+          say('Sent to Silo for a quote.');
         }
       }} /> : null}
     </Section>
@@ -307,7 +307,7 @@ function AskForCompute({ standing, pending, onClose, onAsk }: { standing: Comput
         <TextField label={standing.period.kind === 'year' ? 'More compute each year (hours)' : standing.period.kind === 'month' ? 'More compute each month (hours)' : 'More compute (hours)'}
           type="number" min={0.5} step={0.5} required value={more} onChange={(e) => setMore(e.target.value)} />
         <TextField label="Anything Silo should know (optional)" value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} />
-        <p className={styles.muted}>Silo sends you a quote. Nothing is charged, and your allowance stays as it is, until you approve the change.</p>
+        <p className={styles.muted}>Silo sends a quote. Nothing changes until you approve it.</p>
         <FormActions>
           <Button onClick={onClose}>Cancel</Button>
           <Button type="submit" variant="primary" pending={pending} disabled={!valid}>Ask for a quote</Button>
@@ -414,13 +414,13 @@ function ChangePlan({ current, onClose }: { current: Billing['subscription']; on
   const effect = live === null ? null
     : unchanged ? null
       : upgrade ? `${PLANS[plan].name} starts now. The rest of this year is invoiced at once and everyone's allowances rise straight away.`
-        : plan === live.plan ? `You stay on ${PLANS[plan].name}; the move at renewal is cancelled.`
+        : plan === live.plan ? `You stay on ${PLANS[plan].name}.`
           : `${PLANS[plan].name} starts at your renewal, on ${renewalDate(live.currentPeriodEnd)}. Until then you keep ${PLANS[live.plan].name}; nothing is refunded.`;
   return (
     <Dialog open onClose={onClose} title={live !== null ? 'Change plan' : 'Choose a plan'} size="md" busy={pending}
       description={live !== null
-        ? 'A dearer plan starts now and the rest of the year is invoiced at once. A cheaper plan starts at your renewal.'
-        : 'Plans are priced per user a month and paid yearly, plus VAT. You pay at the payment provider\'s checkout and come back here; nothing changes until you do.'}>
+        ? 'Upgrades start now. Downgrades start at renewal.'
+        : 'Priced per user per month, paid yearly, plus VAT.'}>
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         if (live !== null) {
@@ -439,7 +439,7 @@ function ChangePlan({ current, onClose }: { current: Billing['subscription']; on
         <RadioGroup label="Plan" name="plan" value={plan} onChange={setPlan} options={PLAN_IDS.map((p) => planOption(p, live?.plan))} />
         {live === null ? (
           <TextField label="Users" type="number" min={1} max={SELF_SERVE.seatsMax} required value={seats} onChange={(e) => setSeats(e.target.value)}
-            hint={`People who will use Silo, 1 to ${SELF_SERVE.seatsMax}. For more, talk to Silo about Enterprise.`}
+            hint={`1 to ${SELF_SERVE.seatsMax}. For more, ask about Enterprise.`}
             error={seats !== '' && !seatsValid ? `From 1 to ${SELF_SERVE.seatsMax}` : undefined} />
         ) : null}
         {seatsValid ? <PriceBreakdown plan={plan} seats={seatCount} title={live !== null ? 'Price on this plan' : 'Price'} /> : null}
@@ -467,7 +467,7 @@ function Buy({ onClose, onBought }: { onClose: () => void; onBought: (text: stri
   const tokensValid = n >= 100 && n % 100 === 0 && n <= 100_000;
   const valid = kind === 'tokens' ? tokensValid : n >= 1 && n <= 1_000;
   return (
-    <Dialog open onClose={onClose} title="Buy tokens or simulations" size="sm" busy={buy.pending} description="Charged now to your organisation's payment method. What you buy never expires.">
+    <Dialog open onClose={onClose} title="Buy tokens or simulations" size="sm" busy={buy.pending} description="Charged now. Never expires.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const r = await buy.run({ body: { kind, quantity: n, ...(beneficiary !== session.membershipId ? { beneficiaryMembershipId: beneficiary } : {}) } });
@@ -507,7 +507,7 @@ export function Tokens() {
     limit: 100, ...(member !== '' ? { membershipId: member } : {}), ...(cursor !== undefined ? JSON.parse(cursor) as { beforeOccurredAt: string; beforeId: string } : {}),
   } }), (p) => (p.next === null ? null : JSON.stringify(p.next)), [member]);
   return (
-    <Page title="Tokens and allowances" description="What each person may use this period, what they have used, and every charge, by whom and on what." crumbs={crumbs} width="full">
+    <Page title="Tokens and allowances" description="What each person can use, and what they've used." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
         <AiEngineer />
         <Toolbar>
@@ -516,7 +516,7 @@ export function Tokens() {
         </Toolbar>
         {member !== '' ? <Allowance key={member} membershipId={member} /> : null}
         <Section title="Charges">
-          <PagesView pages={pages} what="The token ledger" isEmpty={(ps) => ps.every((p) => p.transactions.length === 0)} empty={<EmptyState icon="chart" title="Nothing charged yet">Tokens are charged when Ask, documents, connectors, repairs and simulations use a model.</EmptyState>}>
+          <PagesView pages={pages} what="The token ledger" isEmpty={(ps) => ps.every((p) => p.transactions.length === 0)} empty={<EmptyState icon="chart" title="Nothing charged yet">Tokens are used when Silo\'s AI does work for you.</EmptyState>}>
             {(ps) => (
               <DataTable label="Charges" rows={ps.flatMap((p) => p.transactions)} rowKey={(t) => t.id} columns={[
                 { id: 'when', header: 'When', primary: true, cell: (t) => <Time value={t.occurredAt} exact /> },
@@ -556,31 +556,31 @@ function AiEngineer() {
     if (r.ok) { setLimit(undefined); setOfficer(undefined); say(said); }
   };
   return (
-    <Section title="AI engineer" description="Its work is paid from your plan, as other AI work is. This holds what it may spend each calendar month; it pauses when the limit is used, and starts again on the 1st.">
+    <Section title="AI engineer" description="Its monthly spending limit. It pauses when the limit is reached.">
       <Panel>
         <div className={styles.stack} data-grow-host="">
           <Properties columns={3} items={[
             ['This month', `£${s.month.spent} of £${s.month.limit}${s.month.reached ? ', used up' : ''}`],
-            ['Kind of work', s.kind === 'sovereign' ? 'Sovereign: this Silo runs where your data must stay' : s.kind === 'regulated' ? 'Regulated' : s.kind === 'enterprise' ? 'Enterprise, on your contract' : 'Standard'],
-            ['Regulatory requirements', s.regulatoryReview && s.complianceOfficerMembershipId !== null ? `Sent to ${people.nameOf(s.complianceOfficerMembershipId)}` : 'Decided by each use case\'s owner'],
+            ['Kind of work', s.kind === 'sovereign' ? 'Sovereign' : s.kind === 'regulated' ? 'Regulated' : s.kind === 'enterprise' ? 'Enterprise, on your contract' : 'Standard'],
+            ['Regulatory requirements', s.regulatoryReview && s.complianceOfficerMembershipId !== null ? `Sent to ${people.nameOf(s.complianceOfficerMembershipId)}` : 'Each use case\'s owner'],
           ]} />
           <form className={styles.row} onSubmit={(event) => { event.preventDefault(); void save({ monthlyLimit: shown.trim() }, `Monthly limit set to £${Number(shown).toFixed(2)}`); }}>
             <TextField label="Monthly limit (£)" inputMode="decimal" value={shown} onChange={(e) => setLimit(e.target.value)} disabled={!s.mayChangeLimit}
-              hint={s.mayChangeLimit ? 'At the top-up price of £20 per 100 tokens.' : 'Changed by someone who manages billing, or a super admin.'} />
+              hint={s.mayChangeLimit ? '£20 per 100 tokens.' : 'Billing managers and super admins can change this.'} />
             {s.mayChangeLimit ? <Button type="submit" pending={set.pending} blocked={set.blocked} disabled={!valid || shown.trim() === s.monthlyLimit}>Save the limit</Button> : null}
           </form>
           <Switch label="Send every regulatory requirement to a compliance officer" checked={s.regulatoryReview} disabled={!s.mayChangeReview || set.pending}
             hint={s.mayChangeReview
-              ? 'A requirement that comes from a law, regulation, licence or standard goes to them, and only they confirm, change or withdraw it. Nothing is built for it until they have.'
+              ? 'Legal and regulatory requirements wait for them to confirm.'
               : 'Changed by a super admin.'}
             onChange={(on) => {
               if (on && chosen === '') { say('Choose the compliance officer first'); return; }
               void save(on ? { regulatoryReview: true, complianceOfficerMembershipId: chosen } : { regulatoryReview: false },
-                on ? `Regulatory requirements go to ${people.nameOf(chosen)}` : 'Regulatory requirements are decided by each use case\'s owner');
+                on ? `Regulatory requirements go to ${people.nameOf(chosen)}` : 'Each use case\'s owner decides');
             }} />
           <span className={styles.row}>
             <SelectField label="Compliance officer" value={chosen} placeholder="Choose someone" options={members} disabled={!s.mayChangeReview}
-              onChange={(e) => setOfficer(e.target.value)} hint="They need to see the AI engineer's work, for example as Security reviewer." />
+              onChange={(e) => setOfficer(e.target.value)} hint="They need access to the AI engineer's work." />
             {s.mayChangeReview && chosen !== '' && chosen !== (s.complianceOfficerMembershipId ?? '') ? (
               <Button pending={set.pending} onClick={() => void save({ complianceOfficerMembershipId: chosen }, `${people.nameOf(chosen)} is the compliance officer`)}>Make them the officer</Button>
             ) : null}
@@ -613,7 +613,7 @@ function Allowance({ membershipId }: { membershipId: string }) {
                 ['Bought simulations left', count(a.balance.simulationsPurchasedRemaining)],
               ]} />
               <Switch label="Top up automatically" checked={a.balance.autoTopup} disabled={topup.pending} blocked={topup.blocked}
-                hint="When they run out, the fewest hundreds of tokens that cover the charge are bought at £20 a hundred, so their work goes on."
+                hint="Buys more at £20 per 100 when they run out."
                 onChange={(on) => void topup.run({ params: { membershipId }, body: { enabled: on } }).then((r) => r.ok && say(on ? 'Automatic top-up on' : 'Automatic top-up off'))} />
               {topup.error !== undefined ? <ErrorMessage error={topup.error} /> : null}
             </div>
@@ -635,8 +635,8 @@ export function Contracts() {
   const read = useQuery('readContracts', {});
   const [open, setOpen] = useState<string | undefined>();
   return (
-    <Page title="Contracts" description="Your enterprise contracts with Silo: their terms, what they allocate, and how much is used." crumbs={crumbs} width="full">
-      <QueryView query={read} what="Contracts" isEmpty={(d) => d.contracts.length === 0} empty={<EmptyState icon="document" title="No contracts">Your organisation is billed by subscription; see Plan and invoices.</EmptyState>}>
+    <Page title="Contracts" description="Your enterprise contracts and what's used." crumbs={crumbs} width="full">
+      <QueryView query={read} what="Contracts" isEmpty={(d) => d.contracts.length === 0} empty={<EmptyState icon="document" title="No contracts">You\'re on a subscription.</EmptyState>}>
         {(d) => (
           <DataTable label="Contracts" rows={d.contracts} rowKey={(c) => c.id} columns={[
             { id: 'term', header: 'Term', primary: true, cell: (c) => <button type="button" className={styles.linkButton} onClick={() => setOpen(c.id)}><Time value={c.termStart} /> to <Time value={c.termEnd} /></button> },

@@ -43,13 +43,13 @@ const indent = (depth: number) => ' '.repeat(depth * 2);
  */
 function ConnectorSharing() {
   const read = useQuery('readConnectorSharing', {});
-  const set = useAction('setConnectorSharing', { said: (out) => (out.enabled ? 'Connectors you build will join the catalogue once live' : 'Connectors you build stay your own'), invalidates: ['readConnectorSharing'] });
+  const set = useAction('setConnectorSharing', { said: (out) => (out.enabled ? 'Your connectors will be shared' : 'Your connectors stay private'), invalidates: ['readConnectorSharing'] });
   if (read.data === undefined || !read.data.available) return null;
   return (
     <Section title="Connectors your organisation builds">
       <div className={styles.form}>
         <Switch label="Share connectors your organisation builds with the catalogue" checked={read.data.enabled} disabled={set.pending} blocked={set.blocked}
-          hint="Once a connector your organisation built is live, other organisations in Silo can connect the same system with it. Only how to talk to the system is shared: never a sign-in, a record or who built it. Connectors that reach your own network, or whose address names your organisation, are never shared."
+          hint="Only how to talk to the system is shared, never your data or sign-ins."
           onChange={(enabled) => void set.run({ body: { enabled } })} />
         {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
       </div>
@@ -66,7 +66,7 @@ export function SharingPolicy() {
   const narrowable = useQuery('listMyPermittedScopes', { query: { permission: 'scope.sharing.narrow' } });
   const [narrowing, setNarrowing] = useState<{ scopeId: string; level: Level } | undefined>();
   return (
-    <Page title="Sharing policy" description="What saved answers, apps and scenarios may be shared, and with whom. A team can narrow this for its members, never widen it." crumbs={crumbs} width="narrow"
+    <Page title="Sharing policy" description="What can be shared, and with whom." crumbs={crumbs} width="narrow"
       actions={(narrowable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setNarrowing({ scopeId: '', level: 'scope_only' })}>Narrow in a team</Button> : undefined}>
       <QueryView query={read} what="The sharing policy">
         {(p) => (
@@ -75,10 +75,10 @@ export function SharingPolicy() {
             <Section title="Your organisation">
               <div className={styles.form}>
                 <SelectField label="Sharing saved answers, apps and scenarios" value={p.organisation.viewSharingPolicy} disabled={setOrg.pending || setOrg.blocked !== undefined}
-                  hint={setOrg.blocked?.message ?? 'A team can narrow this for its members, never widen it.'}
+                  hint={setOrg.blocked?.message ?? 'Teams can narrow this, not widen it.'}
                   onChange={(e) => void setOrg.run({ body: { viewSharingPolicy: e.target.value as Level, orgWideSharingPermitted: p.organisation.orgWideSharingPermitted } })}
                   options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} />
-                <Checkbox label="Something may be shared with everyone in the organisation at once" checked={p.organisation.orgWideSharingPermitted} disabled={setOrg.pending || setOrg.blocked !== undefined}
+                <Checkbox label="Allow sharing with the whole organisation" checked={p.organisation.orgWideSharingPermitted} disabled={setOrg.pending || setOrg.blocked !== undefined}
                   onChange={(e) => void setOrg.run({ body: { viewSharingPolicy: p.organisation.viewSharingPolicy, orgWideSharingPermitted: e.target.checked } })} />
               </div>
             </Section>
@@ -101,7 +101,7 @@ export function SharingPolicy() {
         )}
       </QueryView>
       <Dialog open={narrowing !== undefined} onClose={() => { setNarrowing(undefined); setScope.reset(); }} title="Sharing in a team" size="sm" busy={setScope.pending}
-        description="Members of the team, and of the teams under it, may share no more widely than this.">
+        description="Limits for each team.">
         {narrowing !== undefined ? (
           <form className={styles.form} onSubmit={async (e) => {
             e.preventDefault();
@@ -114,7 +114,7 @@ export function SharingPolicy() {
             <SelectField label="Team" required value={narrowing.scopeId} placeholder="Choose a team" onChange={(e) => setNarrowing({ ...narrowing, scopeId: e.target.value })}
               options={(narrowable.data?.scopes ?? []).map((s) => ({ value: s.id, label: `${indent(s.depth)}${s.name}` }))} />
             <SelectField label="Sharing there" value={narrowing.level} onChange={(e) => setNarrowing({ ...narrowing, level: e.target.value as Level })}
-              options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} hint="Wider than the organisation's own policy has no effect." />
+              options={NARROWER.map((l) => ({ value: l, label: LEVELS[l] }))} hint="Can't be wider than the organisation's." />
             {setScope.error !== undefined ? <ErrorMessage error={setScope.error} /> : null}
             <FormActions><Button onClick={() => setNarrowing(undefined)}>Cancel</Button><Button type="submit" variant="primary" pending={setScope.pending} disabled={narrowing.scopeId === ''}>Save</Button></FormActions>
           </form>
@@ -135,19 +135,19 @@ export function AskWeb() {
   const manageable = useQuery('listMyPermittedScopes', { query: { permission: 'ask.web.manage' } });
   const [editing, setEditing] = useState<WebScope | 'new' | undefined>();
   return (
-    <Page title="Ask and the web" description="Whether Ask may search the web for outside context. What it finds is shown apart from your data, each source cited, and only the search words leave the organisation." crumbs={crumbs} width="narrow"
+    <Page title="Ask and the web" description="Let Ask search the web. Only the search words leave Silo." crumbs={crumbs} width="narrow"
       actions={(manageable.data?.scopes.length ?? 0) > 0 ? <Button onClick={() => setEditing('new')}>Set for a team</Button> : undefined}>
       <QueryView query={read} what="The web context policy">
         {(p) => (
           <div className={styles.stack} data-grow-host="">
-            {!p.available ? <Banner tone="info" title="No web search on this cell">Ask cannot search the web here, whatever is set; the policy applies if a provider is added.</Banner> : null}
+            {!p.available ? <Banner tone="info" title="No web search here">This Silo has no web search set up.</Banner> : null}
             {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
             <Panel>
               <Switch label="Ask may search the web" checked={p.enabled} disabled={set.pending} blocked={set.blocked}
-                hint="Off here turns it off everywhere in the organisation. On, a team may still turn it off or limit its domains."
+                hint="Off here means off everywhere."
                 onChange={(on) => void set.run({ body: { enabled: on } }).then((r) => r.ok && say(r.data.enabled ? 'Ask may search the web' : 'Ask will not search the web'))} />
             </Panel>
-            <Section title="In teams" description="Off in any team a member sits in or under turns it off for them.">
+            <Section title="In teams" description="Off in a team means off for its members.">
               {p.scopes.length === 0 ? <EmptyNote>No team sets its own.</EmptyNote> : (
                 <DataTable label="Web context in teams" rows={p.scopes} rowKey={(s) => s.scopeId} columns={[
                   { id: 'scope', header: 'Team', primary: true, cell: (s) => people.scopeName(s.scopeId) },
@@ -181,7 +181,7 @@ function WebScopeDialog({ current, scopes, onClose }: { current: WebScope | unde
         e.preventDefault();
         const r = await set.run({ params: { scopeId: f.scopeId }, body: { enabled: f.enabled, allowedDomains: domainsOf(f.allowed), blockedDomains: domainsOf(f.blocked), coverMarkedData: f.enabled && f.cover } });
         if (r.ok) {
-          say(r.data.enabled ? 'Saved: web search is on in this team, within its domains' : 'Saved: web search is off in this team');
+          say(r.data.enabled ? 'Web search on for this team' : 'Web search off for this team');
           onClose();
         }
       }}>

@@ -52,7 +52,7 @@ type Rules = Output<'readSignInRules'>;
 function SignInRules() {
   const read = useQuery('readSignInRules', {});
   return (
-    <Section keep title="Sign-in rules" description="What everyone in the organisation must do to sign in, and how long a session lasts before Silo asks again.">
+    <Section keep title="Sign-in rules" description="How everyone signs in, and for how long.">
       <QueryView query={read} what="The sign-in rules">{(r) => <SignInRulesForm key={r.version} rules={r} />}</QueryView>
     </Section>
   );
@@ -70,22 +70,22 @@ function SignInRulesForm({ rules }: { rules: Rules }) {
   const idleValue = idle.trim() === '' ? null : Math.round(Number(idle));
   const absoluteValue = hours.trim() === '' ? null : Math.round(Number(hours) * 60);
   const timesChanged = idleValue !== rules.sessionIdleMinutes || absoluteValue !== rules.sessionAbsoluteMinutes;
-  const factorBlocked = !rules.mfaRequired && !rules.callerHasFactor ? 'Set up a second factor of your own first, under your account\'s Security, so you are not locked out.' : undefined;
-  const ssoBlocked = rules.ssoRequired ? undefined : rules.activeProviders === 0 ? 'Add an identity provider below and turn it on first.'
-    : !rules.callerHasProviderIdentity ? 'Sign in through your identity provider once yourself first (your account, Security, Link), so you know it works.' : undefined;
+  const factorBlocked = !rules.mfaRequired && !rules.callerHasFactor ? 'Set up your own second factor first, so you\'re not locked out.' : undefined;
+  const ssoBlocked = rules.ssoRequired ? undefined : rules.activeProviders === 0 ? 'Add and turn on an identity provider first.'
+    : !rules.callerHasProviderIdentity ? 'Sign in through it once yourself first, so you know it works.' : undefined;
   return (
     <Panel>
       <div className={styles.stack} data-grow-host="">
         <Switch label="Everyone must use a second factor" checked={rules.mfaRequired} blocked={factorBlocked ?? set.blocked}
-          hint={rules.mfaRequired ? 'On. Anyone without a second factor is asked to set one up the next time they sign in.' : 'Recommended. Anyone without a second factor is asked to set one up the next time they sign in.'}
-          onChange={(on) => save({ mfaRequired: on }, on ? 'Everyone must now use a second factor. People without one set one up at their next sign-in.' : 'A second factor is now each person\'s choice.')} />
+          hint={rules.mfaRequired ? 'On. People without one set it up at their next sign-in.' : 'Recommended. People without one set it up at their next sign-in.'}
+          onChange={(on) => save({ mfaRequired: on }, on ? 'A second factor is now required.' : 'A second factor is now optional.')} />
         {factorBlocked !== undefined ? <p className={styles.muted}><Link href={'/account/security/' as never}>Set up your second factor</Link></p> : null}
         <Switch label="Everyone must sign in through your identity provider" checked={rules.ssoRequired} blocked={ssoBlocked ?? set.blocked}
-          hint={rules.ssoRequired ? 'On. Passwords no longer work here; people sign in through your identity provider.' : 'Passwords stop working; people sign in through your identity provider, which applies its own rules.'}
-          onChange={(on) => save({ ssoRequired: on }, on ? 'Everyone now signs in through your identity provider.' : 'People may sign in with a password again.')} />
+          hint={rules.ssoRequired ? 'On. Passwords no longer work.' : 'Passwords stop working.'}
+          onChange={(on) => save({ ssoRequired: on }, on ? 'Everyone now signs in through your identity provider.' : 'Passwords work again.')} />
         <form className={styles.rowEnd} aria-label="Session time-outs" onSubmit={(e) => {
           e.preventDefault();
-          save({ sessionIdleMinutes: idleValue, sessionAbsoluteMinutes: absoluteValue }, 'Session time-outs saved. They apply to sessions from now on.');
+          save({ sessionIdleMinutes: idleValue, sessionAbsoluteMinutes: absoluteValue }, 'Session time-outs saved.');
         }}>
           <TextField label="Sign out after idle for (minutes)" type="number" min={5} max={rules.cellIdleMinutes} value={idle} onChange={(e) => setIdle(e.target.value)}
             placeholder={`${rules.cellIdleMinutes}, Silo's longest`} />
@@ -105,7 +105,7 @@ export function SingleSignOn() {
   const [making, setMaking] = useState<'oidc' | 'saml' | undefined>();
   const open = idFrom(params.get('provider'));
   return (
-    <Page title="Sign-in and single sign-on" description="How your people sign in: a second factor, your identity provider, and how long a session lasts." crumbs={crumbs} width="full"
+    <Page title="Sign-in and single sign-on" description="Second factor, single sign-on and session length." crumbs={crumbs} width="full"
       actions={
         <div className={styles.row}>
           <Button onClick={() => setMaking('saml')}>Add a SAML provider</Button>
@@ -113,7 +113,7 @@ export function SingleSignOn() {
         </div>
       }>
       <SignInRules />
-      <Section title="Identity providers" description="Your organisation's own sign-in service, such as Microsoft Entra ID, Okta or Google Workspace. Without one, people sign in with a password.">
+      <Section title="Identity providers" description="Such as Microsoft Entra ID, Okta or Google Workspace.">
       <QueryView query={providers} what="Identity providers" isEmpty={(d) => d.providers.length === 0}
         empty={<Tutorial of="settings.sso" icon="lock" title="No identity provider" action={<Button size="sm" variant="primary" onClick={() => setMaking('oidc')}>Add an OpenID Connect provider</Button>}>Members sign in with a password and a second factor.</Tutorial>}>
         {(d) => (
@@ -218,10 +218,10 @@ function ProviderForm({ provider, kind, providerId, onDone }: { provider?: Provi
       ) : (
         <>
           <RadioGroup label="Set it up from" name="samlsource" value={samlSource} onChange={(v) => setSamlSource(v as typeof samlSource)}
-            options={[{ value: 'metadata', label: 'Its metadata document', hint: 'A new document is also how its signing certificate rolls over' }, { value: 'settings', label: 'Its settings, by hand' }]} />
+            options={[{ value: 'metadata', label: 'Its metadata document', hint: 'Also how its certificate is renewed' }, { value: 'settings', label: 'Its settings, by hand' }]} />
           {samlSource === 'metadata' ? (
             <TextArea label="Metadata XML" rows={8} className={styles.mono} value={metadata} onChange={(e) => setMetadata(e.target.value)}
-              hint={provider !== undefined ? 'Leave empty to keep its current settings; paste a new document to replace them.' : 'Paste the document your identity provider gives you.'} />
+              hint={provider !== undefined ? 'Leave empty to keep the current one.' : 'Paste what your identity provider gives you.'} />
           ) : (
             <>
               <div className={styles.fields}>
@@ -238,7 +238,7 @@ function ProviderForm({ provider, kind, providerId, onDone }: { provider?: Provi
           <Checkbox label="Refuse assertions not encrypted to Silo" checked={encrypted} onChange={(e) => setEncrypted(e.target.checked)} />
         </>
       )}
-      <Checkbox label="Trust its second factor" checked={trustMfa} onChange={(e) => setTrustMfa(e.target.checked)} hint="Then people it signs in with a second factor are not asked for Silo's." />
+      <Checkbox label="Trust its second factor" checked={trustMfa} onChange={(e) => setTrustMfa(e.target.checked)} hint="People aren't asked for a second factor twice." />
       {kind === 'oidc' && trustMfa ? <TextField label="Second-factor methods it reports" value={amr} onChange={(e) => setAmr(e.target.value)} hint="amr values, separated by commas." /> : null}
       <Switch label="Make people on their first sign-in" checked={jit} onChange={setJit} hint="Otherwise they are invited first." />
       {jit ? (

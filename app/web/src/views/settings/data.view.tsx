@@ -34,7 +34,7 @@ export function SiloesSetting() {
   const set = useMutation('setSiloesEnabled', { invalidates: ['getSiloesSetting', 'listSiloes', 'getSiloesWeb'] });
   const [confirmOff, setConfirmOff] = useState(false);
   return (
-    <Page title="Siloes" description="Whether your organisation keeps any data in Silo. Off, Silo reads your systems and keeps nothing of them." crumbs={crumbs} width="narrow">
+    <Page title="Siloes" description="Whether Silo keeps copies of your data." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="The Siloes setting">
         {(s) => (
           <div className={styles.stack} data-grow-host="">
@@ -42,7 +42,7 @@ export function SiloesSetting() {
               <div className={styles.stack} data-grow-host="">
                 <p>{s.disclosure}</p>
                 <Switch label="Siloes" checked={s.enabled} disabled={set.pending} blocked={set.blocked}
-                  hint={s.enabled ? 'Turning them off keeps every Silo as it is until it is wiped; nothing new is kept.' : 'Turning them on keeps nothing until someone makes a Silo.'}
+                  hint={s.enabled ? 'Turning off keeps existing Siloes but adds nothing new.' : 'Nothing is kept until someone makes a Silo.'}
                   onChange={(on) => (on ? void set.run({ body: { enabled: true } }).then((r) => r.ok && say('Siloes are on')) : setConfirmOff(true))} />
               </div>
             </Panel>
@@ -64,8 +64,8 @@ export function SiloesSetting() {
 
 type Inference = Output<'getInferenceSettings'>;
 const INFERENCE: { key: keyof Inference; label: string; hint: string }[] = [
-  { key: 'simulation', label: 'Simulation priors', hint: 'Simulations draw their inputs from what your history makes likely, rather than fixed ranges.' },
-  { key: 'resolution', label: 'Probabilistic resolution', hint: 'Records that probably describe the same thing are matched with a stated probability.' },
+  { key: 'simulation', label: 'Simulation priors', hint: 'Simulations use what your history makes likely.' },
+  { key: 'resolution', label: 'Probabilistic resolution', hint: 'Records that are probably the same are matched.' },
   { key: 'findings', label: 'Finding probabilities', hint: 'Each finding says how likely it is to be real.' },
 ];
 
@@ -75,7 +75,7 @@ export function InferenceSettings() {
   const read = useQuery('getInferenceSettings', {});
   const set = useMutation('setInferenceSettings', { invalidates: ['getInferenceSettings'] });
   return (
-    <Page title="Inference" description="Statistics Silo uses only where you choose. Some it always uses to keep itself honest (ranges around figures, trying a change on a sample first); these three go further, and are your choice. Links between your records that your systems do not state, Silo always looks for, and marks each it found as inferred." crumbs={crumbs} width="narrow">
+    <Page title="Inference" description="Extra statistics Silo uses only if you turn them on." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="Inference settings">
         {(s) => (
           <Panel>
@@ -100,7 +100,7 @@ export function DiscoverySettings() {
   const read = useQuery('getDiscoverySettings', {});
   const set = useMutation('setDiscoveryEnabled', { invalidates: ['getDiscoverySettings'] });
   return (
-    <Page title="Discovery" description="Whether Silo Agents may look for systems on the networks they sit in, and propose them as connections. Nothing found is connected until someone says so." crumbs={crumbs} width="narrow">
+    <Page title="Discovery" description="Let Silo Agents find systems on your network. Nothing connects without your say." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="Discovery settings">
         {(s) => (
           <Panel>
@@ -171,14 +171,14 @@ export function OrgExport() {
   }
 
   return (
-    <Page title="Organisation export" description="Everything your organisation has in Silo, as open files: the organisation model, views, apps, scenarios, Crons, connection manifests, audit, Siloes and receipts. Data under a marking is left out and listed as left out." crumbs={crumbs} width="full"
+    <Page title="Organisation export" description="Everything your organisation has in Silo, as open files." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="download" pending={request.pending} blocked={request.blocked ?? (running ? 'An export is already being made' : undefined)}
         onClick={() => void request.run({}).then((r) => r.ok && say('Export requested: it is made in the background'))}>Request an export</Button>}>
       <div className={styles.stack} data-grow-host="">
         {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
         {failed !== undefined ? <ErrorMessage error={isApiError(failed) ? failed : new Error(failed instanceof Error ? failed.message : 'The file could not be saved')} /> : null}
         {saving !== undefined ? <Banner tone="info" title={`Saving the ${saving.part}`}>{saving.total > 0 ? `${formatBytes(saving.done)} of ${formatBytes(saving.total)}` : 'Starting'}</Banner> : null}
-        <QueryView query={list} what="Exports" isEmpty={(d) => d.exports.length === 0} empty={<Tutorial of="settings.exports" icon="download" title="No exports yet">An export is made in the background; it appears here when it is ready.</Tutorial>}>
+        <QueryView query={list} what="Exports" isEmpty={(d) => d.exports.length === 0} empty={<Tutorial of="settings.exports" icon="download" title="No exports yet">Exports appear here when ready.</Tutorial>}>
           {(d) => (
             <DataTable label="Exports" rows={d.exports} rowKey={(e) => e.id} columns={[
               { id: 'when', header: 'Requested', primary: true, cell: (e) => <button type="button" className={styles.linkButton} onClick={() => setOpen(e.id)}><Time value={e.requestedAt} exact /></button>, sortValue: (e) => e.requestedAt },
@@ -256,7 +256,7 @@ export function CellMigration() {
   const [withdrawing, setWithdrawing] = useState<Migration | undefined>();
   const live = (list.data?.migrations ?? []).find((m) => m.side === 'source' && LIVE.includes(m.status));
   return (
-    <Page title="Move your organisation" description="Moving your organisation to another Silo: to change where its data lives, or to a dedicated or sovereign Silo under contract. Silo arranges each move with you; your organisation is read-only while it moves, and every row is checked." crumbs={crumbs} width="full"
+    <Page title="Move your organisation" description="Move to another Silo, such as a different region. Silo arranges it with you." crumbs={crumbs} width="full"
       actions={<Button variant="primary" blocked={request.blocked ?? (live !== undefined ? 'A migration is already under way' : undefined)} onClick={() => setAsking(true)}>Request a migration</Button>}>
       <div className={styles.stack} data-grow-host="">
         {[respond.error, withdraw.error].map((e, i) => (e !== undefined ? <ErrorMessage key={i} error={e} /> : null))}
@@ -285,7 +285,7 @@ export function CellMigration() {
         </QueryView>
       </div>
       <Dialog open={asking} onClose={() => setAsking(false)} title="Request a migration" size="sm" busy={request.pending}
-        description="Silo's security officer approves a change of residency; a promotion needs the contract too. You can withdraw it until it starts.">
+        description="Silo approves it. You can withdraw until it starts.">
         <form className={styles.form} onSubmit={async (e) => {
           e.preventDefault();
           const r = await request.run({ body: { destinationCellId: form.destinationCellId.trim().toLowerCase(), reason: form.reason } });
@@ -297,13 +297,13 @@ export function CellMigration() {
           <RadioGroup label="Why" name="reason" value={form.reason} onChange={(reason) => setForm({ ...form, reason })}
             options={(['residency_change', 'promotion_dedicated', 'promotion_sovereign'] as const).map((r) => ({ value: r, label: MIGRATION_REASON[r] }))} />
           <TextField label="To the cell" required className={styles.mono} value={form.destinationCellId} onChange={(e) => setForm({ ...form, destinationCellId: e.target.value })}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*" hint="The cell Silo has agreed with you, such as uk-lon-1." />
+            pattern="[a-z0-9]+(-[a-z0-9]+)*" hint="Such as uk-lon-1." />
           {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
           <FormActions><Button onClick={() => setAsking(false)}>Cancel</Button><Button type="submit" variant="primary" pending={request.pending} disabled={form.destinationCellId.trim() === ''}>Request it</Button></FormActions>
         </form>
       </Dialog>
       <Dialog open={answer !== undefined} onClose={() => setAnswer(undefined)} title={answer?.decision === 'object' ? 'Object to the move' : 'Approve the move'} size="sm" busy={respond.pending}
-        description={answer?.decision === 'object' ? 'Your objection stops it.' : 'Silo moves your organisation in the window it gave notice of.'}>
+        description={answer?.decision === 'object' ? 'Your objection stops it.' : 'Silo moves it in the notified window.'}>
         {answer !== undefined ? (
           <form className={styles.form} onSubmit={async (e) => {
             e.preventDefault();
@@ -386,15 +386,15 @@ export function OwnDataSettings() {
   const set = useMutation('allowPersonalProvider', { invalidates: ['listPersonalProviders'] });
   return (
     <Page title="People's own data" crumbs={crumbs} width="narrow"
-      description="Anyone may add a spreadsheet of their own to their own model, seen by them alone. A system they connected can be made theirs alone too, if you allow its kind here: nobody else then reads it, administrators included, until they share it.">
+      description="Which systems people can keep private to themselves.">
       <QueryView query={read} what="Systems people may make their own" isEmpty={(d) => d.providers.length === 0}
-        empty={<EmptyState icon="connect" title="No systems connected yet">Once your organisation connects systems, you can allow each kind to be made someone's own here.</EmptyState>}>
+        empty={<EmptyState icon="connect" title="No systems connected yet">Connect a system first.</EmptyState>}>
         {(d) => (
           <Panel>
             <div className={styles.stack} data-grow-host="">
               {d.providers.map((p) => (
                 <Switch key={p.slug} label={p.name} checked={p.allowed} disabled={set.pending} blocked={set.blocked}
-                  hint={p.allowed && p.allowedAt !== null ? <>Allowed <Time value={p.allowedAt} />: anyone may make a {p.name} connection of theirs their own.</> : 'Not allowed: its connections stay your organisation\'s.'}
+                  hint={p.allowed && p.allowedAt !== null ? <>Allowed <Time value={p.allowedAt} /></> : 'Not allowed'}
                   onChange={(on) => void set.run({ params: { slug: p.slug }, body: { allowed: on } })
                     .then((r) => r.ok && say(on ? `People may make ${p.name} connections their own` : `${p.name} connections can no longer be made anyone's own`))} />
               ))}

@@ -78,7 +78,7 @@ export function Roles() {
   const [retiring, setRetiring] = useState<Role | undefined>();
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   return (
-    <Page title="Roles" description="What each role may do. A system role is fixed; your own roles change as you need." crumbs={crumbs} width="full"
+    <Page title="Roles" description="What each role can do." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New role</Button>}>
       <div className={styles.stack} data-grow-host="">
         <QueryView query={roles} what="Roles">
@@ -97,7 +97,7 @@ export function Roles() {
             ]} />
           )}
         </QueryView>
-        <Section title="Grants without authority" description="Grants whose issuer has since lost the right to make them. Review each: revoke it, or grant it again yourself.">
+        <Section title="Grants without authority" description="Given by someone who no longer can. Revoke or keep each.">
           <QueryView query={orphans} what="Grants without authority" isEmpty={(d) => d.assignments.length === 0} empty={<EmptyNote>None.</EmptyNote>}>
             {(d) => (
               <DataTable label="Grants without authority" rows={d.assignments} rowKey={(a) => a.id} columns={[
@@ -155,7 +155,7 @@ function RoleDialog({ role, roles, onClose }: { role: Role | undefined; roles: r
       }}>
         {role === undefined ? <TextField label="Name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} /> : null}
         {role === undefined ? (
-          <SelectField label="Start from" value="" placeholder="Nothing chosen" hint="Copies what an existing role may do; then add or take away."
+          <SelectField label="Start from" value="" placeholder="Nothing chosen" hint="Copy an existing role, then change it."
             onChange={(e) => {
               const from = roles.find((r) => r.id === e.target.value);
               const allowed = new Set(catalogue.filter((p) => p.inCustomRoles).map((p) => p.id));
@@ -164,7 +164,7 @@ function RoleDialog({ role, roles, onClose }: { role: Role | undefined; roles: r
             options={roles.filter((r) => r.retiredAt === null).map((r) => ({ value: r.id, label: r.name }))} />
         ) : null}
         {fixed ? <Banner tone="info" title={role.systemRole ? 'A system role' : 'Retired'}>What it may do is fixed: {plural(chosen.length, 'permission')}, listed below. To give different access, make a role of your own.</Banner> : null}
-        {!fixed ? <p className={styles.muted}>A role you make cannot hold what is kept to Super admin (organisation-wide settings, billing, keys), so those are not listed.</p> : null}
+        {!fixed ? <p className={styles.muted}>Super admin powers can\'t be added to your own roles.</p> : null}
         <TextField label="Find a permission" value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Such as connections, audit or invite" />
         <fieldset className={styles.fieldset} disabled={fixed}>
           <legend>It may{fixed ? '' : ` (${plural(chosen.length, 'permission')} chosen)`}</legend>
@@ -231,7 +231,7 @@ export function Scopes() {
   };
   const open = idFrom(params.get('scope'));
   return (
-    <Page title="Teams" description="Departments, sites and teams. A role given in a team applies within it and every team beneath it: a department's admin is the Admin role given in that department." crumbs={crumbs}>
+    <Page title="Teams" description="Departments, sites and teams. A role in a team covers the teams below it." crumbs={crumbs}>
       <div className={styles.stack} data-grow-host="">
         <ConnectionCreators />
         <QueryView query={scopes} what="Teams" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No teams yet">Teams give roles a place: a department, a site, a team.</Tutorial>}>
@@ -290,7 +290,7 @@ function ConnectionCreators() {
   const set = useMutation('setConnectionCreators', { invalidates: ['readConnectionCreators', 'readConnectionTeam', 'readMyPermissions', 'listMyPermittedScopes'] });
   const rule = read.data?.rule;
   return (
-    <Section title="Who can add connections" description="A connection belongs to a team, and its admins manage it. A person's connection goes to their own team; a super admin may give one to any team or keep it organisation-wide.">
+    <Section title="Who can add connections" description="Each connection belongs to a team.">
       {read.status === 'error' ? <ErrorMessage error={read.error} onRetry={read.refetch} /> : null}
       {rule !== undefined ? (
         <RadioGroup name="connection-creators" label="Who can add connections" value={rule}
@@ -298,9 +298,9 @@ function ConnectionCreators() {
             if (r.ok) say(next === 'everyone' ? 'Anyone may now add connections' : next === 'team_admins' ? 'Team admins and super admins may now add connections' : 'Only super admins may now add connections');
           })}
           options={[
-            { value: 'everyone' as const, label: 'Anyone', hint: 'Anyone whose role lets them. Each connection belongs to its maker\'s team.' },
+            { value: 'everyone' as const, label: 'Anyone', hint: 'It belongs to their team.' },
             { value: 'team_admins' as const, label: 'Team admins and super admins', hint: 'A team\'s admins add connections for their team; super admins, for any team.' },
-            { value: 'super_admins' as const, label: 'Super admins only', hint: 'Super admins add every connection, and give it to a team or keep it organisation-wide.' },
+            { value: 'super_admins' as const, label: 'Super admins only', hint: 'They choose its team.' },
           ].map((o) => ({ ...o, disabled: read.data?.mayChange !== true || set.pending }))} />
       ) : null}
       {read.data !== undefined && !read.data.mayChange ? <p className={styles.muted}>Only a super admin changes this.</p> : null}
@@ -379,7 +379,7 @@ function ScopeDrawer({ scope, all, onClose }: { scope: Scope | undefined; all: r
             onClose();
           }
           return r;
-        })}><p>Roles granted in it stop applying; what belonged to it goes to the team above.</p></ConfirmDialog>
+        })}><p>Its roles stop applying. Its things move to the team above.</p></ConfirmDialog>
     </Dialog>
   );
 }
@@ -408,7 +408,7 @@ export function ServicePrincipals() {
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   const error = grant.error ?? removeRole.error;
   return (
-    <Page title="Automations" description="Accounts for integrations and automations (service principals) rather than people: each acts only with the roles it holds, never more than its owner." crumbs={crumbs} width="full"
+    <Page title="Automations" description="Accounts for integrations, not people." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New automation</Button>}>
       <div className={styles.stack} data-grow-host="">
         {secret !== undefined ? (
@@ -458,7 +458,7 @@ export function ServicePrincipals() {
           <SelectField label="Within" value={scopeId} onChange={(e) => setScopeId(e.target.value)} options={[{ value: '', label: 'The organisation' }, ...(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))]} />
           {kind === 'api_client' ? (
             <TextField label="Expires on" type="date" required value={expiresOn} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setExpiresOn(e.target.value)}
-              hint="Its secret stops working at the end of that day; make a new one before then." />
+              hint="Make a new secret before then." />
           ) : null}
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <FormActions><Button onClick={() => setMaking(false)}>Cancel</Button><Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === ''}>Make it</Button></FormActions>
@@ -486,7 +486,7 @@ export function ServicePrincipals() {
         onConfirm={() => revoke.run({ params: { servicePrincipalId: revoking! } }).then((r) => {
           if (r.ok) say('Revoked: its secret no longer works');
           return r;
-        })}><p>Its secret stops working at once; anything using it fails from now on.</p></ConfirmDialog>
+        })}><p>Anything using its secret stops working.</p></ConfirmDialog>
     </Page>
   );
 }
@@ -507,7 +507,7 @@ export function Scim() {
   const roleName = (id: string) => roles.data?.roles.find((r) => r.id === id)?.name ?? 'a role';
   const scopeName = (id: string | null) => (id === null ? 'everywhere' : `in ${scopes.data?.scopes.find((s) => s.id === id)?.name ?? 'a scope'}`);
   return (
-    <Page title="User provisioning (SCIM)" description="Your identity provider (such as Microsoft Entra or Okta) adds, changes and removes people here, and its groups give them roles in your teams." crumbs={crumbs} width="full">
+    <Page title="User provisioning (SCIM)" description="Your identity provider adds and removes people here." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
         {tokens.data?.privateOnly === true ? (
           <Banner tone="info" title="Your identity provider must reach Silo over your private link">
@@ -532,7 +532,7 @@ export function Scim() {
             )}
           </QueryView>
         </Section>
-        <Section title="Groups" description="Groups your identity provider sends. A mapping grants its members a role in a team, and takes it away when they leave the group.">
+        <Section title="Groups" description="Give a group's members a role in a team.">
           {map.error !== undefined ? <ErrorMessage error={map.error} /> : null}
           {unmap.error !== undefined ? <ErrorMessage error={unmap.error} /> : null}
           <QueryView query={groups} what="Groups" isEmpty={(d) => d.groups.length === 0} empty={<EmptyNote>Your identity provider has sent no group yet.</EmptyNote>}>

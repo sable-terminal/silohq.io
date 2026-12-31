@@ -42,7 +42,7 @@ const MTABS: TabDef<'markings' | 'clearances' | 'applied'>[] = [{ id: 'markings'
 export function Markings() {
   const [tab, setTab] = useTab(MTABS);
   return (
-    <Page title="Markings and clearances" description="Marked data is seen only by those cleared for every marking on it." crumbs={crumbs} width="full">
+    <Page title="Markings and clearances" description="Only people cleared for a marking see data with it." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
         <Tabs label="Markings" tabs={MTABS} current={tab} onChange={setTab} />
         <TabPanel id={tab}>{tab === 'markings' ? <MarkingList /> : tab === 'clearances' ? <Clearances /> : <Applied />}</TabPanel>
@@ -75,13 +75,13 @@ function MarkingList() {
         <div data-setup-keep="">
         <Panel>
           <div className={styles.next}>
-            <p className={styles.muted}>Working to the UK Government Security Classifications? Add them in one go: OFFICIAL-SENSITIVE, SECRET and TOP SECRET, ranked so that clearance for a higher one covers the lower.</p>
+            <p className={styles.muted}>Using UK Government Security Classifications? Add them in one go.</p>
             <Button pending={create.pending} blocked={create.blocked} onClick={async () => {
               for (const [rank, [n, means]] of UK_CLASSIFICATIONS.entries()) {
                 const r = await create.run({ body: { name: n, kind: 'classification', rank: rank + 1, description: means } });
                 if (!r.ok) return;
               }
-              say('OFFICIAL-SENSITIVE, SECRET and TOP SECRET added. Next, clear people for them on Clearances.');
+              say('UK classifications added. Next, clear people for them.');
             }}>Add the UK classifications</Button>
           </div>
         </Panel>
@@ -109,8 +109,8 @@ function MarkingList() {
         }}>
           <TextField label="Name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
           <SelectField label="Kind" value={kind} onChange={(e) => setKind(e.target.value as Marking['kind'])}
-            options={[{ value: 'classification', label: 'Classification: ranked, a higher rank clears a lower' }, { value: 'compartment', label: 'Compartment: held one by one' }, { value: 'purpose', label: 'Purpose: used once a purpose is declared' }]} />
-          {kind === 'classification' ? <TextField label="Rank" type="number" min={1} value={rank} onChange={(e) => setRank(e.target.value)} hint="Higher is more sensitive. Someone cleared for a rank sees everything ranked at or below it." /> : null}
+            options={[{ value: 'classification', label: 'Classification: higher ranks include lower' }, { value: 'compartment', label: 'Compartment: held one by one' }, { value: 'purpose', label: 'Purpose: used once declared' }]} />
+          {kind === 'classification' ? <TextField label="Rank" type="number" min={1} value={rank} onChange={(e) => setRank(e.target.value)} hint="Higher is more sensitive." /> : null}
           <TextArea label="What it means" rows={2} maxLength={1000} value={description} onChange={(e) => setDescription(e.target.value)} />
           {create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
           <FormActions><Button onClick={() => setMaking(false)}>Cancel</Button><Button type="submit" variant="primary" pending={create.pending} disabled={name.trim() === ''}>Make it</Button></FormActions>
@@ -120,7 +120,7 @@ function MarkingList() {
         onConfirm={() => retire.run({ params: { markingId: retiring!.id } }).then((r) => {
           if (r.ok) say(`${retiring!.name} retired: it can no longer be applied.`);
           return r;
-        })}><p>It can no longer be applied. Where it is applied already, it still applies until declassified.</p></ConfirmDialog>
+        })}><p>It can't be applied again. Existing uses stay.</p></ConfirmDialog>
     </Section>
   );
 }
@@ -147,9 +147,9 @@ function Clearances() {
     <Section title="Clearances">
       {rule.data !== undefined ? (
         <Switch label="A second person approves each clearance" checked={rule.data.secondPerson} blocked={setRule.blocked}
-          hint="Each clearance clears nothing until someone else who grants clearances approves it: never the person who granted it, nor the person cleared. Clearances already held stand."
+          hint="A second person must approve each new clearance."
           onChange={(on) => void setRule.run({ body: { secondPerson: on } }).then((r) => r.ok && say(on
-            ? 'Each clearance now waits for a second person to approve it.' : 'Clearances now take effect when granted, with no second person.'))} />
+            ? 'New clearances now need a second approver.' : 'New clearances now apply at once.'))} />
       ) : null}
       {setRule.error !== undefined ? <ErrorMessage error={setRule.error} /> : null}
       <form className={styles.rowEnd} aria-label="Grant a clearance" onSubmit={async (e) => {
@@ -187,9 +187,9 @@ function Clearances() {
               <span className={styles.rowEnd}>
                 {c.pending && c.grantedBy !== me && c.membershipId !== me
                   ? <Button size="sm" variant="ghost" blocked={approve.blocked} pending={approve.pending} onClick={() => void approve.run({ params: { clearanceId: c.id } })
-                    .then((r) => r.ok && say(`Approved: ${c.membershipId !== null ? people.nameOf(c.membershipId) : principalName(c.servicePrincipalId ?? '')} is cleared for ${markingName(c.markingId)} now.`))}>Approve</Button>
+                    .then((r) => r.ok && say(`Approved.`))}>Approve</Button>
                   : c.pending ? <span className={styles.muted}>Someone else approves it</span> : null}
-                <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { clearanceId: c.id } }).then((r) => r.ok && say(`Clearance for ${markingName(c.markingId)} revoked: what carries it is hidden from them now.`))}>Revoke</Button>
+                <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { clearanceId: c.id } }).then((r) => r.ok && say(`Clearance for ${markingName(c.markingId)} revoked.`))}>Revoke</Button>
               </span>
             ) },
           ]} />
@@ -221,7 +221,7 @@ function Applied() {
             : (siloes.data?.siloes ?? []).map((s) => ({ value: s.id, label: s.name }));
   const markingName = (mid: string) => markings.data?.markings.find((m) => m.id === mid)?.name ?? 'a marking';
   return (
-    <Section title="Where they apply" description="A marking on a type marks every object of it; on a property, that field; on a connection or a Silo, everything it holds. A marking is removed only by a declassifier.">
+    <Section title="Where they apply" description="Where each marking is applied.">
       <div className={styles.stack} data-grow-host="">
         <div className={styles.fields}>
           <SelectField label="On" value={type} onChange={(e) => {
@@ -275,7 +275,7 @@ export function Declassifiers() {
   const markingName = (id: string) => markings.data?.markings.find((m) => m.id === id)?.name ?? 'a marking';
   const error = approve.error ?? revoke.error;
   return (
-    <Page title="Declassifiers" description="Who may remove a marking from data. A grant waits for someone other than its grantor to approve it." crumbs={crumbs} width="full"
+    <Page title="Declassifiers" description="Who can remove a marking. Each needs a second approver." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={grant.blocked} onClick={() => setMaking(true)}>New declassifier</Button>}>
       <div className={styles.stack} data-grow-host="">
         {error !== undefined ? <ErrorMessage error={error} /> : null}
@@ -289,7 +289,7 @@ export function Declassifiers() {
               { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (x) => (
                 <span className={styles.row}>
                   {x.status === 'awaiting_approval' && x.grantedBy === me ? <span className={styles.muted}>Someone else approves it</span> : null}
-                  {x.status === 'awaiting_approval' && x.grantedBy !== me ? <Button size="sm" blocked={approve.blocked} onClick={() => void approve.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say(`Approved: they may now remove ${markingName(x.markingId)}.`))}>Approve</Button> : null}
+                  {x.status === 'awaiting_approval' && x.grantedBy !== me ? <Button size="sm" blocked={approve.blocked} onClick={() => void approve.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say(`Approved.`))}>Approve</Button> : null}
                   {x.status === 'active' || x.status === 'awaiting_approval' ? <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => void revoke.run({ params: { declassifierId: x.id } }).then((r) => r.ok && say(`Revoked: they may no longer remove ${markingName(x.markingId)}.`))}>Revoke</Button> : null}
                 </span>
               ) },
@@ -348,7 +348,7 @@ export function FieldPolicies() {
     p.appliesToScopeId !== null ? `people in ${scopes.data?.scopes.find((s) => s.id === p.appliesToScopeId)?.name ?? 'a scope'}${p.includeDescendants ? ' and beneath' : ''}` : undefined,
   ].filter(Boolean).join(', ') || 'everyone';
   return (
-    <Page title="Field policies" description="Hide (deny), mask or redact a field for some people, whatever else they may see." crumbs={crumbs} width="full"
+    <Page title="Field policies" description="Hide or mask a field for some people." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New policy</Button>}>
       <QueryView query={list} what="Field policies" isEmpty={(d) => d.fieldPolicies.filter((p) => p.retiredAt === null).length === 0} empty={<Tutorial of="settings.fieldPolicies" icon="eye" title="No field policies" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New policy</Button>}>Every field is shown to whoever may see its object.</Tutorial>}>
         {(d) => (
@@ -380,7 +380,7 @@ export function FieldPolicies() {
           ) : (
             <div className={styles.fields}>
               <SelectField label="Connection" required value={connectionId} placeholder="Choose a connection" onChange={(e) => setConnectionId(e.target.value)} options={(connections.data?.connections ?? []).map((c) => ({ value: c.id, label: c.name }))} />
-              <TextField label="Field" required className={styles.mono} value={fieldPath} onChange={(e) => setFieldPath(e.target.value)} hint="As the connection names it, such as customer.email." />
+              <TextField label="Field" required className={styles.mono} value={fieldPath} onChange={(e) => setFieldPath(e.target.value)} hint="Such as customer.email." />
             </div>
           )}
           <SelectField label="It is" value={effect} onChange={(e) => setEffect(e.target.value as typeof effect)}
@@ -416,7 +416,7 @@ export function PurposeDefinitions() {
   const [form, setForm] = useState({ name: '', description: '', markingId: '', lawfulBasis: '', minutes: '60', justification: true, approval: false, use: 'analysis' as Purpose['use'] });
   const open = idFrom(params.get('purpose'));
   return (
-    <Page title="Purposes" description="Data marked for a purpose is used only once a person declares it, for as long as the purpose allows." crumbs={crumbs} width="full"
+    <Page title="Purposes" description="Data people can use only after declaring why." crumbs={crumbs} width="full"
       actions={<Button variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New purpose</Button>}>
       <QueryView query={list} what="Purposes" isEmpty={(d) => d.purposeDefinitions.length === 0} empty={<Tutorial of="settings.purposes" icon="document" title="No purposes" action={<Button size="sm" variant="primary" icon="plus" blocked={create.blocked} onClick={() => setMaking(true)}>New purpose</Button>}>Define the purposes people may declare.</Tutorial>}>
         {(d) => (
@@ -534,7 +534,7 @@ function PurposeDrawer({ purpose, onClose }: { purpose: Purpose | undefined; onC
 /** /settings/staff-access/: when Silo staff may ask for access, and who approves. */
 export function StaffAccessSettings() {
   return (
-    <Page title="Silo staff access" description="When someone at Silo asks to see or act in your organisation, for support or an incident. Every request and what was done under it is in Governance." crumbs={crumbs} width="narrow">
+    <Page title="Silo staff access" description="When Silo staff may access your organisation, for support." crumbs={crumbs} width="narrow">
       <StaffAccessPolicy />
     </Page>
   );
@@ -556,16 +556,16 @@ export function CustomPiecesSettings() {
   });
   return (
     <Page title="Custom pieces in apps" crumbs={crumbs} width="narrow"
-      description="A custom piece is a part of an app drawn by code its author or Silo's AI writes, for what no other widget shows. The code runs on Silo's server in a sandbox with no network; the page shows only what it draws, and runs no script.">
+      description="App parts drawn by code. The code runs safely on Silo's server.">
       <QueryView query={read} what="Custom piece settings">
         {(s) => (
           <Panel>
             <div className={styles.stack} data-grow-host="">
               <Switch label="Apps may hold custom pieces" checked={s.customPieces} disabled={set.pending}
-                blocked={s.canChange ? set.blocked : 'Only someone who manages apps across the organisation can change this'}
+                blocked={s.canChange ? set.blocked : 'Only someone who manages all apps can change this'}
                 hint={s.customPieces
-                  ? 'On. An app with a custom piece is still approved by someone other than its author before it is published.'
-                  : 'Off. No custom piece is drawn, a draft with one cannot be sent for review until it is replaced, and Silo\'s AI writes none.'}
+                  ? 'On. Apps with them still need approval before publishing.'
+                  : 'Off. No custom pieces are shown or written.'}
                 onChange={(on) => (on ? void turn(true) : setConfirming(true))} />
               {set.error !== undefined ? <ErrorMessage error={set.error} /> : null}
             </div>
@@ -574,7 +574,7 @@ export function CustomPiecesSettings() {
       </QueryView>
       <ConfirmDialog open={confirming} onClose={() => setConfirming(false)} title="Turn custom pieces off?" confirmLabel="Turn off"
         onConfirm={() => turn(false)}>
-        <p>Published apps keep opening, but each custom piece in them shows that custom pieces are turned off. A draft with one cannot be sent for review until it is replaced, and Silo&apos;s AI writes none. You can turn them on again at any time.</p>
+        <p>Apps still open, but custom pieces won&apos;t show. You can turn them on again any time.</p>
       </ConfirmDialog>
     </Page>
   );

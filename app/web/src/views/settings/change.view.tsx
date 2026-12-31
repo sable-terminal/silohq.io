@@ -50,7 +50,7 @@ export function ApprovalRouting() {
   const connectionName = (id: string | null) => (id === null ? 'Every connection' : connections.data?.connections.find((c) => c.id === id)?.name ?? 'a connection');
   const live = (policies.data?.policies ?? []).filter((p) => p.supersededAt === null);
   return (
-    <Page title="Approval routing" description="Who approves which changes before Silo writes them to a system. A policy is replaced by a new one, never edited, so every decision can be traced to the policy it followed." crumbs={crumbs} width="full"
+    <Page title="Approval routing" description="Who approves changes before Silo makes them." crumbs={crumbs} width="full"
       actions={
         <div className={styles.row}>
           <Button onClick={() => setFloorOpen(true)}>Set a floor</Button>
@@ -129,7 +129,7 @@ function PolicyDialog({ policy: given, live, connectionName, onClose }: {
   const covering = policy === undefined ? live.filter((q) => q.connectionId === body.connectionId && q.scopeId === body.scopeId) : [];
   return (
     <Dialog open onClose={onClose} title={policy === undefined ? 'New approval policy' : 'Replace the policy'} size="lg" busy={pending}
-      description={policy === undefined ? undefined : 'The new policy takes its place; the old one stays in the record of what applied when.'}>
+      description={policy === undefined ? undefined : 'The old policy is kept on record.'}>
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const r = policy === undefined ? await create.run({ body }) : await supersede.run({ params: { policyId: policy.id }, body });
@@ -195,7 +195,7 @@ export function ChangePolicy() {
   const f = form ?? (p === undefined ? undefined : { timeZone: p.timeZone, windows: p.windows, authority: p.changeAuthorityMembershipId ?? '' });
   const error = end.error ?? except.error;
   return (
-    <Page title="Change policy and freezes" description="When a new release of Silo may reach your dedicated Silo, who may allow one during a freeze, and the freezes themselves." crumbs={crumbs} width="full"
+    <Page title="Change policy and freezes" description="When Silo updates may reach your dedicated Silo." crumbs={crumbs} width="full"
       actions={p?.applies === true ? <Button variant="primary" icon="plus" blocked={freeze.blocked} onClick={() => setFreezing(true)}>Freeze changes</Button> : undefined}>
       <QueryView query={read} what="The change policy">
         {(c) => !c.applies ? (
@@ -206,14 +206,14 @@ export function ChangePolicy() {
         ) : (
           <div className={styles.stack} data-grow-host="">
             {error !== undefined ? <ErrorMessage error={error} /> : null}
-            <Section title="Change windows" description="Releases reach the cell only inside these windows, in its time zone.">
+            <Section title="Change windows" description="Updates arrive only in these windows.">
               {f !== undefined ? (
                 <form className={styles.form} onSubmit={async (e) => {
                   e.preventDefault();
                   const r = await set.run({ body: { timeZone: f.timeZone, windows: f.windows, changeAuthorityMembershipId: f.authority === '' ? null : f.authority } });
                   if (r.ok) {
                     setForm(undefined);
-                    say('Change windows saved. Releases reach your Silo only inside them.');
+                    say('Change windows saved.');
                   }
                 }}>
                   <div className={styles.fields}>
@@ -280,7 +280,7 @@ export function ChangePolicy() {
           <FormActions><Button onClick={() => setFreezing(false)}>Cancel</Button><Button type="submit" variant="primary" pending={freeze.pending} disabled={freezeForm.startsAt === '' || freezeForm.endsAt === '' || freezeForm.reason.trim() === ''}>Freeze</Button></FormActions>
         </form>
       </Dialog>
-      <Dialog open={exception !== undefined} onClose={() => setException(undefined)} title="Allow a release in the freeze" size="sm" busy={except.pending} description="Only the change authority your organisation named may allow one.">
+      <Dialog open={exception !== undefined} onClose={() => setException(undefined)} title="Allow a release in the freeze" size="sm" busy={except.pending} description="Only your named change authority can allow this.">
         {exception !== undefined ? (
           <form className={styles.form} onSubmit={async (e) => {
             e.preventDefault();

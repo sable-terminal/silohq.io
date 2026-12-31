@@ -41,21 +41,21 @@ const STATUS: Record<Member['status'], { label: string; tone: Tone }> = {
 const WHO: TabDef<'current' | 'removed'>[] = [{ id: 'current', label: 'Current' }, { id: 'removed', label: 'Removed' }];
 /** What each built-in role lets a person do, said where a role is chosen. */
 export const ROLE_HINT: Record<string, string> = {
-  'Super admin': 'Everything, everywhere: sign-in, security, markings, billing and every setting. Keep it to two or three people.',
-  Admin: 'Runs a team: invites and suspends its people, connects and models its systems, manages its agents, apps and Siloes, and reads its audit log. Given with no team, they run the whole organisation.',
-  Member: 'Uses Silo: searches, asks, opens apps, builds their own and proposes changes, within the systems they are given.',
-  'Security reviewer': 'Reads and exports the audit log and lineage, and sees the AI engineer\'s work. Changes nothing; give Member as well for everyday use.',
-  Billing: 'Manages the plan, invoices, tokens and seats, and nothing else.',
-  'Physical operations': 'Approves Actions that move physical equipment. Give Member as well for everyday use.',
-  Developer: 'Uses Silo from code as themselves, with credentials that do only what they can (the Developer area). Give Member as well for everyday use.',
+  'Super admin': 'Can do everything, including billing and security. Keep to two or three people.',
+  Admin: 'Runs a team: its people, systems and apps. With no team, runs the whole organisation.',
+  Member: 'Uses Silo day to day, with the systems they\'re given.',
+  'Security reviewer': 'Reads the audit log. Changes nothing. Add Member for everyday use.',
+  Billing: 'Manages the plan, invoices and seats only.',
+  'Physical operations': 'Approves Actions that move equipment. Add Member for everyday use.',
+  Developer: 'Uses Silo from code. Add Member for everyday use.',
 };
 type Invitation = Output<'listInvitations'>['invitations'][number];
 
 /** What joining with a role in a team gives (ENG-777): Member across the organisation, and the role in the team alone. */
 function joining(role: string | undefined, team: string | undefined): string {
   if (team === undefined) return role === undefined ? '' : `They hold ${role} across the whole organisation.`;
-  if (role === 'Member') return `They join ${team} and are a Member of the whole organisation.`;
-  return `They join ${team}, hold ${role ?? 'that role'} there and in the teams beneath it, and are a Member everywhere else.`;
+  if (role === 'Member') return `They join ${team} as a Member.`;
+  return `They're ${role ?? 'that role'} in ${team} and a Member elsewhere.`;
 }
 
 /** /settings/people/: members and invitations; a member's roles in a drawer (?member=). */
@@ -80,14 +80,14 @@ export function Members() {
   const open = idFrom(params.get('member'));
   const error = suspend.error ?? reinstate.error;
   return (
-    <Page title="Members and invitations" description="Who is in your organisation, what they may do and where." crumbs={crumbs} width="full">
+    <Page title="Members and invitations" description="Who's in your organisation and what they can do." crumbs={crumbs} width="full">
       <div className={styles.stack} data-grow-host="">
         <Section title="Invite someone">
           <form className={styles.rowEnd} aria-label="Invite" onSubmit={async (e) => {
             e.preventDefault();
             const r = await invite.run({ body: { email: email.trim(), roleId, ...(scopeId === '' ? {} : { scopeId }) } });
             if (r.ok) {
-              say(`Invitation sent to ${email.trim()}. It shows under Invitations waiting until they accept.`);
+              say(`Invitation sent to ${email.trim()}.`);
               setEmail('');
             }
           }}>
@@ -138,13 +138,13 @@ export function Members() {
         onConfirm={() => remove.run({ params: { membershipId: removing!.membershipId } }).then((r) => {
           if (r.ok) say(`${removing!.displayName} removed. What they owned has gone to the administrator above them.`);
           return r;
-        })}><p>Their access ends at once. What they owned goes to the administrator above them, who decides what happens to it.</p></ConfirmDialog>
+        })}><p>Their access ends now. Their things go to their admin.</p></ConfirmDialog>
     </Page>
   );
 }
 
 const roleHint = (role: { name: string; permissions: readonly string[] } | undefined) => (role === undefined ? ''
-  : ROLE_HINT[role.name] ?? `A role your organisation made: ${plural(role.permissions.length, 'permission')}. See Roles for what it allows.`);
+  : ROLE_HINT[role.name] ?? `Your own role, with ${plural(role.permissions.length, 'permission')}.`);
 
 /**
  * Invitations sent and not yet accepted (the UI walkthrough, 2026-12-01). An open invitation is a
@@ -160,7 +160,7 @@ function Invitations({ roleName, scopeName }: { roleName: (id: string) => string
   const [withdrawing, setWithdrawing] = useState<Invitation | undefined>();
   if (list.data !== undefined && list.data.invitations.length === 0) return null;
   return (
-    <Section title="Invitations waiting" description="Sent and not yet accepted. Each link works once, until it expires; withdraw any sent to the wrong address.">
+    <Section title="Invitations waiting" description="Sent, not yet accepted.">
       {resend.error !== undefined ? <ErrorMessage error={resend.error} /> : null}
       <QueryView query={list} what="Invitations">
         {(d) => (
@@ -172,7 +172,7 @@ function Invitations({ roleName, scopeName }: { roleName: (id: string) => string
             { id: 'act', header: <span className="visually-hidden">Act</span>, align: 'end', cell: (i) => (
               <span className={styles.row}>
                 <Button size="sm" blocked={resend.blocked} onClick={() => void resend.run({ params: { invitationId: i.id } })
-                  .then((r) => r.ok && say(`Sent again to ${i.email} with a new link. The old link no longer works.`))}>Send again</Button>
+                  .then((r) => r.ok && say(`Sent again to ${i.email}.`))}>Send again</Button>
                 <Button size="sm" variant="ghost" blocked={revoke.blocked} onClick={() => setWithdrawing(i)}>Withdraw</Button>
               </span>
             ) },
@@ -181,9 +181,9 @@ function Invitations({ roleName, scopeName }: { roleName: (id: string) => string
       </QueryView>
       <ConfirmDialog open={withdrawing !== undefined} onClose={() => setWithdrawing(undefined)} title={`Withdraw the invitation to ${withdrawing?.email ?? ''}?`}
         confirmLabel="Withdraw" tone="danger" onConfirm={() => revoke.run({ params: { invitationId: withdrawing!.id } }).then((r) => {
-          if (r.ok) say(r.data.revoked ? `Invitation to ${withdrawing!.email} withdrawn: its link no longer works.` : 'It was already accepted or withdrawn.');
+          if (r.ok) say(r.data.revoked ? `Invitation to ${withdrawing!.email} withdrawn.` : 'It was already accepted or withdrawn.');
           return r;
-        })}><p>Its link stops working at once. You can invite them again later.</p></ConfirmDialog>
+        })}><p>Its link stops working. You can invite them again later.</p></ConfirmDialog>
     </Section>
   );
 }
@@ -280,7 +280,7 @@ export function Seats() {
   const holders = new Set((seats.data?.seats ?? []).filter((s) => s.status === 'assigned').map((s) => s.membershipId));
   const error = assign.error ?? unassign.error ?? release.error ?? allocate.error ?? buy.error;
   return (
-    <Page title="Seats" description="Who holds a seat, the pools you allocate to teams, and more seats when you need them." crumbs={crumbs} width="full"
+    <Page title="Seats" description="Who has a seat, and how many you have." crumbs={crumbs} width="full"
       actions={
         <div className={styles.row}>
           <Button onClick={() => setDialog('buy')}>Buy seats</Button>

@@ -12,7 +12,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         does: ['Set the logo'], keywords: ['branding', 'logo'], routes: ['renameOrganisation', 'setOrganisationLogo'],
       },
       {
-        id: 'calendar', label: 'Calendar', href: '/settings/calendar/', icon: 'calendar', purpose: 'Working days and hours that Crons, schedules and lead times use.',
+        id: 'calendar', label: 'Calendar', href: '/settings/calendar/', icon: 'calendar', purpose: 'Time zone, working days and hours.',
         does: ['Set working days, hours and holidays'], keywords: ['working hours', 'holidays', 'business days', 'time zone'],
         routes: ['readOrganisationCalendar', 'setOrganisationCalendar'],
       },
@@ -47,7 +47,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['listRoles', 'createRole', 'setRolePermissions', 'retireRole', 'grantRole', 'revokeRole', 'listRoleAssignments', 'listOrphanedGrants'],
       },
       {
-        id: 'scopes', label: 'Teams', href: '/settings/scopes/', icon: 'ontology', purpose: 'Departments, sites and teams, and who can add connections.',
+        id: 'scopes', label: 'Teams', href: '/settings/scopes/', icon: 'ontology', purpose: 'Departments, sites and teams.',
         does: ['Create teams and kinds of team', 'Add and remove members', 'Delegated administration', 'Set who can add connections'],
         keywords: ['teams', 'departments', 'sites', 'hierarchy', 'scopes', 'connections', 'who can connect'],
         routes: ['listScopes', 'createScope', 'updateScope', 'archiveScope', 'listScopeTypes', 'createScopeType', 'listScopeMembers', 'addScopeMember', 'removeScopeMember',
@@ -62,7 +62,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
       {
         // ENG-725: for holders of developer.manage.
         id: 'developermode', label: 'Developer Mode', href: '/settings/developer-mode/', icon: 'code', permission: 'developer.manage',
-        purpose: 'Limits, budgets, scopes and addresses for people using Silo from code and tools.',
+        purpose: 'Limits for working from code.',
         does: ['Set requests per minute and how many may run at once', 'Set credit budgets, and whether reaching one stops work done from code',
           'Choose what each kind of credential may be given, or turn a kind off', 'Set how long credentials and sign-ins last, and require rotation',
           'Allow addresses credentials may be used from'],
@@ -116,7 +116,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['getOperatorAccessPolicy', 'setOperatorAccessPolicy'],
       },
       {
-        id: 'custompieces', label: 'Custom pieces in apps', href: '/settings/custom-pieces/', icon: 'code', purpose: 'Whether apps may hold parts drawn by code their author or Silo\'s AI writes.',
+        id: 'custompieces', label: 'Custom pieces in apps', href: '/settings/custom-pieces/', icon: 'code', purpose: 'Whether apps can include code-drawn parts.',
         does: ['Turn custom pieces on or off'], keywords: ['code', 'studio', 'app builder', 'widgets', 'sandbox', 'custom widget'],
         routes: ['getStudioSettings', 'setCustomPieces'],
       },
@@ -161,7 +161,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['getSiloesSetting', 'setSiloesEnabled'],
       },
       {
-        id: 'owndata', label: 'People\'s own data', href: '/settings/own-data/', icon: 'user', purpose: 'Which systems people may make their own, seen by them alone.',
+        id: 'owndata', label: 'People\'s own data', href: '/settings/own-data/', icon: 'user', purpose: 'Which systems people can keep private.',
         does: ['Allow a system to be made someone\'s own, or stop allowing it', 'See that spreadsheets need no allowance'],
         keywords: ['personal data', 'own data', 'byod', 'personal use', 'my systems'],
         routes: ['listPersonalProviders', 'allowPersonalProvider'],

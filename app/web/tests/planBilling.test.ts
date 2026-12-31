@@ -113,7 +113,7 @@ describe('a self-serve plan on the billing page (ENG-744)', { skip }, () => {
     await page.getByRole('button', { name: 'Change plan' }).click();
     assert.equal(await dialog.getByRole('radio', { name: /^Starter, / }).isChecked(), true, 'the move asked for is what is chosen');
     await dialog.getByRole('radio', { name: /^Professional, / }).check();
-    await dialog.getByText('You stay on Professional; the move at renewal is cancelled.').waitFor();
+    await dialog.getByText('You stay on Professional.').waitFor();
     await dialog.getByRole('button', { name: 'Keep this plan' }).click();
     await page.getByText('You stay on Professional.').waitFor();
     await page.getByText('Starter from your renewal').waitFor({ state: 'detached' });

@@ -65,7 +65,7 @@ export function OrganisationProfile() {
             if (r.ok) {
               renamed(r.data.name);
               setNewName(undefined);
-              say(r.data.name === name ? 'The name was already that.' : `Renamed to ${r.data.name}. Everyone sees the new name now.`);
+              say(r.data.name === name ? 'The name was already that.' : `Renamed to ${r.data.name}.`);
             }
           }}>
             <TextField label="Name" required maxLength={200} value={newName ?? name} onChange={(e) => setNewName(e.target.value)} error={fieldError(rename.error, 'name')} />
@@ -73,9 +73,9 @@ export function OrganisationProfile() {
           </form>
           {rename.error !== undefined && fieldError(rename.error, 'name') === undefined ? <ErrorMessage error={rename.error} /> : null}
           <Properties columns={1} items={[['Sign-in name', workspace.memberships.find((m) => m.current)?.organisationSlug ?? '—']]} />
-          <p className={styles.muted}>People type the sign-in name when they sign in, and links people have saved use it: to change it, contact Silo support.</p>
+          <p className={styles.muted}>To change the sign-in name, contact Silo support.</p>
         </Panel>
-        <Section title="Logo" description="Shown in the header for everyone in the organisation. PNG, JPEG, WebP or SVG.">
+        <Section title="Logo" description="Shown in the header. PNG, JPEG, WebP or SVG.">
           <div className={styles.stack} data-grow-host="">
             {logo.url !== undefined ? <img src={logo.url} alt={`${name} logo`} className={styles.logo} /> : logo.status === 'none' ? <p className={styles.muted}>No logo yet.</p> : null}
             <form className={styles.logoForm} onSubmit={async (e) => {
@@ -84,7 +84,7 @@ export function OrganisationProfile() {
               if (file === undefined) return;
               const r = await set.run({ body: { contentBase64: await base64Of(file) } });
               if (r.ok) {
-                say(`Logo set (${r.data.width ?? '?'} × ${r.data.height ?? '?'}, ${formatBytes(r.data.bytes)}). Everyone sees it beside the organisation's name.`);
+                say(`Logo saved.`);
                 clearFiles(input.current);
               }
             }}>
@@ -111,7 +111,7 @@ export function Calendar() {
   }, [read.data]);
   const zones = typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : [form?.timeZone ?? 'Europe/London'];
   return (
-    <Page title="Calendar" description="The time zone, week and financial year that Crons, schedules, reports and lead times use." crumbs={crumbs} width="narrow">
+    <Page title="Calendar" description="Your time zone, working week and financial year." crumbs={crumbs} width="narrow">
       <QueryView query={read} what="The calendar">
         {(c) => form === undefined ? null : (
           <form className={styles.form} onSubmit={async (e) => {
@@ -120,7 +120,7 @@ export function Calendar() {
               timeZone: form.timeZone, financialYearStartMonth: form.financialYearStartMonth, financialYearStartDay: form.financialYearStartDay,
               weekStartDay: form.weekStartDay, financialYearLabel: form.financialYearStartMonth === null ? null : form.financialYearLabel ?? 'end_year', version: c.version,
             } });
-            if (r.ok) say('Calendar saved. Crons, schedules, reports and lead times use it from now on.');
+            if (r.ok) say('Calendar saved.');
           }}>
             <SelectField label="Time zone" value={form.timeZone} onChange={(e) => setForm({ ...form, timeZone: e.target.value })} options={zones.map((z) => ({ value: z, label: z.replaceAll('_', ' ') }))} />
             <SelectField label="Weeks start on" value={String(form.weekStartDay)} onChange={(e) => setForm({ ...form, weekStartDay: Number(e.target.value) })} options={DAYS.map((d, i) => ({ value: String(i + 1), label: d }))} />
@@ -156,7 +156,7 @@ export function Domains() {
   const [domain, setDomain] = useState('');
   const [removing, setRemoving] = useState<string | undefined>();
   return (
-    <Page title="Domains" description="Email domains your organisation owns. A verified domain lets people with its addresses join and sign in with your single sign-on." crumbs={crumbs}>
+    <Page title="Domains" description="Email domains your organisation owns." crumbs={crumbs}>
       <div className={styles.stack} data-grow-host="">
         <form className={styles.rowEnd} aria-label="Add a domain" data-setup-keep="" onSubmit={async (e) => {
           e.preventDefault();
@@ -167,13 +167,13 @@ export function Domains() {
           }
         }}>
           <TextField label="Domain" value={domain} placeholder="example.com" onChange={(e) => setDomain(e.target.value)}
-            hint="The part of your people's email addresses after the @." error={fieldError(add.error, 'domain')} />
+            hint="The part of an email address after the @." error={fieldError(add.error, 'domain')} />
           <Button type="submit" icon="plus" pending={add.pending} blocked={add.blocked} disabled={domain.trim() === ''}>Add it</Button>
         </form>
         {add.error !== undefined && fieldError(add.error, 'domain') === undefined ? <ErrorMessage error={add.error} /> : null}
         {verify.error !== undefined ? <ErrorMessage error={verify.error} /> : null}
         {list.data?.domains.some((x) => x.status !== 'verified') ? (
-          <p className={styles.muted}>To verify a domain, add a TXT record at your DNS provider (where the domain is registered) with the name and value shown, then press Check its record. DNS changes can take up to an hour to appear.</p>
+          <p className={styles.muted}>To verify, add the TXT record shown at your DNS provider, then press Check its record. It can take up to an hour.</p>
         ) : null}
         <QueryView query={list} what="Domains" isEmpty={(d) => d.domains.length === 0} empty={<Tutorial of="settings.domains" icon="globe" title="No domains yet">Add the domains your people's email addresses use.</Tutorial>}>
           {(d) => (
@@ -192,7 +192,7 @@ export function Domains() {
                     <Button size="sm" icon="refresh" pending={verify.pending} blocked={verify.blocked}
                       onClick={() => void verify.run({ params: { domainId: x.id } }).then((r) => r.ok && say(r.data.status === 'verified'
                         ? `${x.domain} is verified. People with its addresses can now join and sign in with your single sign-on.`
-                        : `Its TXT record is not there yet. DNS changes can take up to an hour: check again later.`, r.data.status === 'verified' ? undefined : { tone: 'info' }))}>Check its record</Button>
+                        : `Not found yet. Check again later.`, r.data.status === 'verified' ? undefined : { tone: 'info' }))}>Check its record</Button>
                   ) : null}
                   <Menu label={x.domain} items={[
                     { label: 'Remove', icon: 'trash', tone: 'danger', blocked: remove.blocked, onSelect: () => setRemoving(x.id) },
@@ -207,7 +207,7 @@ export function Domains() {
         onConfirm={() => remove.run({ params: { domainId: removing! } }).then((r) => {
           if (r.ok) say('Domain removed');
           return r;
-        })}><p>People with its addresses no longer join by it; members already in stay.</p></ConfirmDialog>
+        })}><p>Existing members stay.</p></ConfirmDialog>
     </Page>
   );
 }
@@ -229,7 +229,7 @@ export function Terminology() {
       : actions.data?.actionTypes.find((a) => a.id === t.actionTypeId)?.displayName ?? 'An Action');
   const live = (list.data?.skins ?? []).filter((s) => s.supersededAt === null);
   return (
-    <Page title="Terminology" description="Your own words for types, their states, links and Actions, shown everywhere in place of the organisation model's." crumbs={crumbs}
+    <Page title="Terminology" description="Your own names for things in Silo." crumbs={crumbs}
       actions={<Button variant="primary" icon="plus" onClick={() => setMaking(true)}>New word</Button>}>
       <QueryView query={list} what="Terminology" isEmpty={() => live.length === 0} empty={<EmptyState icon="edit" title="The organisation model's own words">Choose your own word for any type, state, link or Action.</EmptyState>}>
         {() => (

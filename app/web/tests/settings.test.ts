@@ -137,7 +137,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await page.getByRole('tab', { name: 'Clearances' }).click();
     const rule = page.getByRole('switch', { name: 'A second person approves each clearance' });
     await rule.click();
-    await page.getByText('Each clearance now waits for a second person to approve it.').waitFor();
+    await page.getByText('New clearances now need a second approver.').waitFor();
     const grant = page.getByRole('form', { name: 'Grant a clearance' });
     await grant.getByLabel('Clear').selectOption({ label: 'New Member' });
     await grant.getByLabel('For').selectOption({ label: 'Operations' });
@@ -148,7 +148,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await row.getByText('Someone else approves it').waitFor();
     assert.equal(await row.getByRole('button', { name: 'Approve' }).count(), 0, 'the person who granted it does not approve it');
     await rule.click();
-    await page.getByText('Clearances now take effect when granted, with no second person.').waitFor();
+    await page.getByText('New clearances now apply at once.').waitFor();
 
     await goTo('Organisation', 'Name and logo');
     const name = page.getByRole('form', { name: 'The organisation\'s name' });
@@ -161,11 +161,11 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await page.route('**/api/v1/session/memberships', slowly);
     await name.getByLabel('Name').fill('Acme Holdings');
     await name.getByRole('button', { name: 'Rename' }).click();
-    await page.getByText('Renamed to Acme Holdings. Everyone sees the new name now.').waitFor();
+    await page.getByText('Renamed to Acme Holdings.').waitFor();
     assert.equal(await name.getByLabel('Name').inputValue(), 'Acme Holdings', 'the new name, not the old one');
     await name.getByLabel('Name').fill('Acme');
     await name.getByRole('button', { name: 'Rename' }).click();
-    await page.getByText('Renamed to Acme. Everyone sees the new name now.').waitFor();
+    await page.getByText('Renamed to Acme.').waitFor();
     await page.unroute('**/api/v1/session/memberships', slowly);
     assert.deepEqual(problems, []);
   });
@@ -188,7 +188,7 @@ describe('Settings in a browser (spec 33.4)', { skip }, () => {
     await scope.getByLabel('Team', { exact: true }).selectOption({ index: 1 });
     await scope.getByRole('switch', { name: 'Web search on in this team' }).click();
     await scope.getByRole('button', { name: 'Save for this team' }).click();
-    await page.getByText('Saved: web search is off in this team').waitFor();
+    await page.getByText('Web search off for this team').waitFor();
     await page.getByRole('table', { name: 'Web context in teams' }).getByText('Off', { exact: true }).waitFor();
     assert.deepEqual(problems, []);
   });
