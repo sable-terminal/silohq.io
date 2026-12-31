@@ -50,7 +50,8 @@ async function ask(item) {
       await shot('editor');
       out.text = text.slice(0, 6000);
       out.url = page.url().replace(origin, '');
-      out.outcome = /could not finish the draft|could not draft|Stopped|failed/i.test(text) ? 'failed' : 'drafted';
+      // Studio's own words for a draft it could not make; never a word in the app's preview (a record may say "failed").
+      out.outcome = /Silo could not finish the draft|could not draft/i.test(text) ? 'failed' : 'drafted';
     } else {
       await page.goto(`${origin}/ask/`); await settle(page, 1500);
       await page.getByLabel('Your question').first().fill(item.prompt);
