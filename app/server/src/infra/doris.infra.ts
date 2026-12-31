@@ -502,16 +502,16 @@ interface LoadAnswer {
   msg?: string;
 }
 
-function loadFailure(answer: LoadAnswer, httpStatus: number): AppError {
+export function loadFailure(answer: LoadAnswer, httpStatus: number): AppError {
   const message = answer.Message ?? answer.msg ?? '';
   const details = { operation: 'load', httpStatus, ...(answer.Status === undefined ? {} : { status: answer.Status }) };
-  if (httpStatus === 401 || httpStatus === 403 || /access denied|permission denied|no privilege/i.test(message)) {
+  if (httpStatus === 401 || httpStatus === 403 || /\baccess denied\b|\bpermission denied\b|\bno privilege\b/i.test(message)) {
     return new AppError('forbidden', 'the Data Silo engine denied the load', { code: 'data_silo.denied', details });
   }
   if (/DATA_QUALITY_ERROR|too many filtered rows|cannot be converted/i.test(message)) {
     return new AppError('validation', 'the Data Silo engine refused a value in the load as invalid for its column', { code: 'data_silo.invalid', details });
   }
-  if (/unknown (?:table|database)|does not exist/i.test(message)) {
+  if (/\bunknown (?:table|database)\b|\bdoes not exist\b/i.test(message)) {
     return new AppError('not_found', 'the Data Silo has no such table (load)', { code: 'data_silo.not_found', details });
   }
   return new AppError('upstream', 'the Data Silo engine failed the load', { code: 'data_silo.failed', details });
