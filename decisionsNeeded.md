@@ -43,6 +43,16 @@ Professional and Business a customer can connect databases and nothing else.
 - **Recommended: (a) for launch, (b) later.**
 - **Until decided:** the link stays hidden.
 
+**D-65. Is the Data Silo sold at launch on 11 January (ENG-756)?** Locally it runs as five containers; in a cell it
+needs its engines on GKE, tables on Cloud Storage, its catalog, the proxy behind its own load balancer, nightly cleanup and
+backups (ENG-715, not built).
+- (a) Yes: GC5 and ENG-715 come before launch.
+- (b) After launch: a cell opens with BigQuery and the customer's own store as the places a Warehouse may be kept, and
+  the Data Silo follows once its backups exist.
+- **Recommended: (b).** The Data Silo has no backups yet (ENG-715), and selling a store that cannot be restored is the
+  larger risk.
+- **Until decided:** GC5 waits; the cell's Terraform makes the Data Silo's bucket only.
+
 **Needed from Tommy, not decisions.** Accounts, hardware or spending only he can provide:
 - ENG-439: a mailbox, a write-back sandbox and a hosted test cell.
 - ENG-560: a test HubSpot account, not Silo's own data.
