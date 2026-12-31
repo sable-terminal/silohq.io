@@ -242,3 +242,16 @@ Tommy took the recommendation on each, with two requirements of his own.
   - The private endpoint itself is infrastructure, not in this repository.
   - Tested in `tests/config/deployments.test.ts`. The two `privateOnly` fields are read straight from the setting; the
     stream and SCIM suites pass with them.
+
+## 8. The infrastructure as code (31 December 2026)
+
+What builds a cell and the global tier now lives beside the code, written and checked, nothing applied:
+
+| Folder | What | Jira |
+| --- | --- | --- |
+| `deploy/gcp/cell/` | A Google Cloud cell (network, GKE with a gVisor pool, Cloud SQL, Memorystore, buckets, keys, secrets, edge, monitoring). Priced in `docs/siloGoogleCloudCell.doc.md`. | ENG-754, ENG-758 |
+| `deploy/k8s/` | A cell's Kubernetes manifests, generated from the services the build defines, with overlays for the deployments above: `gke-public` (shared and dedicated cloud), `gke-private` (D-25) and `on-site`. | ENG-753 |
+| `deploy/gcp/global/` | The global tier: directory, status and fleet-control on Cloud Run, the release key in Cloud KMS, the image registry and the status page. | ENG-755 |
+| `docs/siloLaunchAccounts.doc.md` | What the first cell needs from other companies' accounts. | ENG-757 |
+
+Open choices are D-61 (the durable bus) and D-62 (the hostname) in `decisionsNeeded.md`.
