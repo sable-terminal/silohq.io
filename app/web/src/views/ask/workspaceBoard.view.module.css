@@ -1,0 +1,196 @@
+/* Ask's workspace (workspaceBoard.view.tsx, ENG-860): beside the conversation, what Silo built in the thread, each a
+   tile, the newest first and largest; one opened to be worked on fills it. */
+
+.workspace {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  border-left: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--text) 7%, transparent) 1px, transparent 0) 0 0 / 20px 20px,
+    var(--surface);
+  overflow-y: auto;
+}
+
+.head {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface) 90%, transparent);
+  backdrop-filter: blur(6px);
+}
+
+.headText {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  min-width: 0;
+}
+
+.title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-md);
+  font-weight: var(--weight-strong);
+}
+
+.title svg {
+  color: var(--accent);
+}
+
+.count {
+  color: var(--text-muted);
+  font-size: var(--text-sm);
+}
+
+.tiles {
+  display: grid;
+  /* Side by side only where each has the room a table needs. */
+  grid-template-columns: repeat(auto-fill, minmax(440px, 1fr));
+  gap: 16px;
+  align-items: start;
+  padding: 20px;
+}
+
+/* The newest, and an enlarged one, take the full width. */
+.tile[data-featured],
+.tiles[data-enlarged] .tile {
+  grid-column: 1 / -1;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  box-shadow: 0 1px 2px rgb(16 16 24 / 4%), 0 8px 24px rgb(16 16 24 / 5%);
+  scroll-margin-top: 68px;
+  transition: box-shadow var(--transition), border-color var(--transition);
+}
+
+/* Brought into view from the conversation: marked for a moment. */
+.tile[data-flash] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 8px 24px rgb(16 16 24 / 5%);
+}
+
+.tileHead {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px 10px;
+}
+
+.tileText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tileTitle {
+  display: -webkit-box;
+  margin: 0;
+  overflow: hidden;
+  font-size: 14.5px;
+  font-weight: var(--weight-medium);
+  line-height: 1.4;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.tileMeta {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+
+.tileActions {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+}
+
+.tileBody {
+  min-width: 0;
+  padding: 0 16px 16px;
+}
+
+/* Inside a tile the tile is the frame: the answer's own card opens out to its edges, its switch a band under the title. */
+.tileBody [data-showing] {
+  margin: 0 -16px;
+  border: 0;
+  border-top: 1px solid var(--border);
+  border-radius: 0;
+  box-shadow: none;
+}
+
+/* The answer already says it found nothing; a tile does not draw the empty farm again. */
+.tileBody [data-grow="empty"]:not([data-kind="error"]) {
+  display: none;
+}
+
+.empty {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.emptyArt {
+  width: 240px;
+  margin-bottom: 10px;
+}
+
+.emptyTitle {
+  margin: 0;
+  font-size: var(--text-lg);
+  font-weight: var(--weight-strong);
+}
+
+.emptyText {
+  max-width: 40ch;
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.back {
+  position: sticky;
+  z-index: 3;
+  top: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+
+/* The editor fills the workspace; its own frame is the workspace's. */
+.editor {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.editor > * {
+  border-left: 0;
+}
+

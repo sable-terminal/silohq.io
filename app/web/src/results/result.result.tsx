@@ -354,7 +354,7 @@ export function ResultView({ result, label, savedViewId, tile, onTileFallback, o
   if (brief) {
     return (
       <div className={styles.result}>
-        {said[0] !== undefined ? <p className={styles.lead}>{said[0]}</p> : null}
+        {said[0] !== undefined ? <p className={styles.lead}>{headlineOf(said[0])}</p> : null}
         {readFrom(result, names) !== undefined ? <p className={styles.muted}>{readFrom(result, names)}</p> : null}
       </div>
     );

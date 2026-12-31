@@ -40,13 +40,19 @@ export function groupByAge<T extends ThreadRow>(threads: readonly T[]): { label:
 
 export function AskFrame({ place, threadId, beside, children }: {
   place: AskPlace; threadId?: string | undefined;
-  /** What is open beside the conversation: what Ask made (the work pane), or the inspector. The rail steps aside for either. */
-  beside?: 'pane' | 'inspector' | undefined;
+  /**
+   * What is open beside the conversation: the workspace (ENG-860, a thread's own), what Ask made (the work pane), or the
+   * inspector. The rail steps aside for the pane and the inspector; beside the workspace it is folded until opened.
+   */
+  beside?: 'workspace' | 'pane' | 'inspector' | undefined;
   children: ReactNode;
 }) {
-  const [shown, setShown] = useStored<boolean>('silo.ask.rail', true);
+  const [shownAlone, setShownAlone] = useStored<boolean>('silo.ask.rail', true);
+  const [shownBesideWork, setShownBesideWork] = useStored<boolean>('silo.ask.rail.workspace', false);
+  const shown = beside === 'workspace' ? shownBesideWork : shownAlone;
+  const setShown = beside === 'workspace' ? setShownBesideWork : setShownAlone;
   return (
-    <div className={styles.layout} data-working={beside !== undefined} data-beside={beside} data-rail={shown ? 'shown' : 'hidden'}>
+    <div className={styles.layout} data-working={beside === 'pane' || beside === 'inspector'} data-beside={beside} data-rail={shown ? 'shown' : 'hidden'}>
       {shown ? <AskRail place={place} threadId={threadId} onHide={() => setShown(false)} /> : (
         <div className={styles.railStrip}>
           <IconButton icon="sidebarExpand" label="Show your threads" onClick={() => setShown(true)} />

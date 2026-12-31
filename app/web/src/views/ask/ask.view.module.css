@@ -919,12 +919,34 @@
   max-width: 640px;
 }
 
+/* ENG-860: a thread beside its workspace: the conversation a reading column, the workspace the rest. */
+.layout[data-beside="workspace"] .main {
+  flex: 0 1 38%;
+  min-width: 360px;
+  max-width: 520px;
+}
+
+.layout[data-beside="workspace"] .thread {
+  padding: 24px 22px 0;
+}
+
+.layout[data-beside="workspace"] .threadHead {
+  padding: 10px 20px;
+}
+
+.layout[data-beside="workspace"] .question {
+  max-width: 92%;
+  font-size: 15px;
+  line-height: 22px;
+}
+
 @media (max-width: 900px) {
   .layout {
     flex-direction: column;
   }
 
-  .layout[data-beside="pane"] .main {
+  .layout[data-beside="pane"] .main,
+  .layout[data-beside="workspace"] .main {
     flex: none;
     max-width: none;
     max-height: 45vh;
@@ -1476,11 +1498,13 @@
 
 /* Beside the pane the box is narrow: the line above it already says what is open, so the chip steps aside; anything
    that still does not fit wraps above the send button rather than push it out. */
-.layout[data-beside="pane"] .boxBar {
+.layout[data-beside="pane"] .boxBar,
+.layout[data-beside="workspace"] .boxBar {
   flex-wrap: wrap;
 }
 
-.layout[data-beside="pane"] .context {
+.layout[data-beside="pane"] .context,
+.layout[data-beside="workspace"] .context {
   display: none;
 }
 

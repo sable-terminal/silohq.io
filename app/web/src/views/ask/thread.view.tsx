@@ -28,6 +28,7 @@ import { isLoneFigure, ResultByRef, ResultView, useResultNames, type Representat
 import { proseOf } from '../../results/prose.result.ts';
 import { shapeOf, type Archetype } from '../../results/structure.result.ts';
 import { KIND_LABEL } from './artifactEdit.view.ts';
+import { showTile } from './workspaceBoard.view.tsx';
 import type { TableChoice } from '../../components/result.component.tsx';
 import artifactStyles from './artifact.view.module.css';
 import { AskNext } from '../../results/narrative.result.tsx';
@@ -197,7 +198,23 @@ export interface Shown {
  * An answer whose result has expired (UI polish, 8 Dec 2026: an old thread opened blank): read again from the systems as
  * soon as it is in view, unmetered as a re-run always is, once; if that is refused or fails, said, with the button to try.
  */
-function Expired({ pending, tried, onRun, refusal, error }: {
+/**
+ * ENG-860: an expired answer is read again once, however many places show it (its brief in the conversation and its tile
+ * in the workspace): the second waits for the first, and both take the new result.
+ */
+const readingAgain = new Map<string, Promise<string | null>>();
+export function readAgainOnce(turnId: string, run: () => Promise<{ ok: true; data: { resultRef: string | null } } | { ok: false }>): Promise<string | null> {
+  let reading = readingAgain.get(turnId);
+  if (reading === undefined) {
+    reading = run().then((r) => (r.ok ? r.data.resultRef : null));
+    readingAgain.set(turnId, reading);
+    // Read again later, if it expires again.
+    void reading.finally(() => window.setTimeout(() => readingAgain.delete(turnId), 60_000));
+  }
+  return reading;
+}
+
+export function Expired({ pending, tried, onRun, refusal, error }: {
   pending: boolean; tried: boolean; onRun: () => void; refusal: string | null; error: unknown;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
@@ -236,15 +253,15 @@ function Expired({ pending, tried, onRun, refusal, error }: {
 export function Answer({ threadId, turn, shown, inline = false }: { threadId: string; turn: Turn; shown?: Shown | undefined; inline?: boolean }) {
   const [resultRef, setResultRef] = useState(turn.resultRef);
   const rerun = useMutation('rerunAskTurn', { refresh: false });
-  // In the conversation, an answer open beside is said in brief: the pane shows it in full, once.
-  const pane = useContext(PaneContext);
-  const madeId = turn.made?.artifactId ?? pane?.made.get(turn.sequence)?.id;
-  const brief = inline && madeId !== undefined && pane?.open === madeId;
+  // ENG-860: beside the workspace, an answer is said in brief in the conversation; its tile shows it in full, once.
+  const brief = inline;
 
-  const runAgain = () => void rerun.run({ params: { threadId, sequence: turn.sequence } }).then((ran) => {
-    if (ran.ok && ran.data.resultRef !== null) setResultRef(ran.data.resultRef);
+  const [triedHere, setTriedHere] = useState(false);
+  const runAgain = () => void readAgainOnce(turn.id, () => rerun.run({ params: { threadId, sequence: turn.sequence } })).then((ref) => {
+    setTriedHere(true);
+    if (ref !== null) setResultRef(ref);
   });
-  const again = <Expired pending={rerun.pending} tried={rerun.data !== undefined || rerun.error !== undefined} onRun={runAgain}
+  const again = <Expired pending={rerun.pending} tried={triedHere || rerun.data !== undefined || rerun.error !== undefined} onRun={runAgain}
     refusal={rerun.data?.refusalReason ?? null} error={rerun.error} />;
   if (resultRef === null) return again;
   return (
@@ -285,6 +302,9 @@ function AnswerNext({ threadId, turn }: { threadId: string; turn: Turn }) {
   return (
     <>
     <div className={styles.next} role="group" aria-label="Next with this answer">
+      {pane?.beside === true && turn.resultRef !== null ? (
+        <Button size="sm" variant="secondary" icon="arrowRight" onClick={() => showTile(turn.sequence)}>In the workspace</Button>
+      ) : null}
       {pane !== undefined ? (
         <Button size="sm" variant="ghost" aria-pressed={open} icon="panelRight" pending={make.pending} blocked={make.blocked} disabled={open} onClick={() => void workOn()}
           title="Open it beside the chat">

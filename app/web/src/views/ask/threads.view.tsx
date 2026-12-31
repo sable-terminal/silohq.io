@@ -23,7 +23,7 @@ import { threadHref } from '../../navigation/links.navigation.ts';
 import { usePageContext } from '../../shell/context.shell.tsx';
 import { Composer, queueQuestion, ThreadView } from './thread.view.tsx';
 import type { Effort } from './effort.view.tsx';
-import { ArtifactPane } from './artifact.view.tsx';
+import { AskWorkspace } from './workspaceBoard.view.tsx';
 import { AskReadiness } from './readiness.view.tsx';
 import { AskFrame } from './frame.view.tsx';
 import { describedFromAsk, handedOver } from '../work/kit.view.ts';
@@ -62,8 +62,8 @@ export function Threads() {
   const inspectText = threadId === undefined ? null : params.get('inspect');
   const inspected = inspectText === null || !/^\d+$/.test(inspectText) ? undefined : Number(inspectText);
   const inspecting = { inspected, inspect: (sequence: number | undefined) => setParams({ inspect: sequence === undefined ? undefined : String(sequence) }) };
-  // One panel beside the conversation at a time: the inspector while it is open, otherwise what Ask made.
-  const beside = inspected !== undefined ? 'inspector' : artifactId !== undefined ? 'pane' : undefined;
+  // ENG-860: a thread opens beside its workspace, where what Ask made is worked on too; the inspector takes its place while open.
+  const beside = inspected !== undefined ? 'inspector' : threadId !== undefined ? 'workspace' : undefined;
   const blockedOf = usePermits();
   const agentsMine = useQuery('listAiAgents', blockedOf('listAiAgents') === undefined ? { query: { filter: 'mine' } } : null);
   const agentsShared = useQuery('listAiAgents', blockedOf('listAiAgents') === undefined ? { query: { filter: 'shared' } } : null);
@@ -162,8 +162,9 @@ export function Threads() {
           </>
         )}
       </section>
-      {threadId !== undefined && beside === 'pane' && artifactId !== undefined ? (
-        <ArtifactPane key={artifactId} threadId={threadId} artifactId={artifactId} onClose={() => setParams({ artifact: undefined }, { push: true })} />
+      {threadId !== undefined && beside === 'workspace' ? (
+        <AskWorkspace threadId={threadId} artifactId={artifactId} onOpen={(id) => setParams({ artifact: id, inspect: undefined }, { push: true })}
+          onBack={() => setParams({ artifact: undefined }, { push: true })} />
       ) : null}
       {threadId !== undefined && beside === 'inspector' && inspected !== undefined ? (
         <AskInspector key={inspected} threadId={threadId} sequence={inspected} onClose={() => setParams({ inspect: undefined })} />
