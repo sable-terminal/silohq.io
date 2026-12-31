@@ -831,6 +831,9 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   if (plan.aggregate === undefined && plan.select.some((s) => s.node === 0)) {
     const title = nodeTypes[0]!.properties.get(nodeTypes[0]!.type.titlePropertyIdentityId);
     if (title !== undefined) reads[0]!.add(title.property.identityId);
+    // ENG-850: and its key, where that is not its title, so each is named as its system names it (AF-003, not a sentence).
+    const key = nodeTypes[0]!.type.primaryKeyPropertyIdentityId === null ? undefined : nodeTypes[0]!.properties.get(nodeTypes[0]!.type.primaryKeyPropertyIdentityId);
+    if (key !== undefined) reads[0]!.add(key.property.identityId);
   }
   // A linked step a list passes through with nothing chosen from it is named by its title (the executor shows it), so the
   // title is read (7 Dec 2026: equipment, its work orders, the part each waits for: the work orders' titles came back empty).

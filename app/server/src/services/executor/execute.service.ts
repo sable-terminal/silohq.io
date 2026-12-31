@@ -1392,7 +1392,12 @@ export class Run {
       const shown = [...chosen, ...new Map(currencies.map((q) => [q.property.identityId, q])).values()];
       // A list of the root's objects always says which objects they are: its title first, where the reader may see it and it
       // was not chosen (the UI walkthrough: a saved set of north suppliers read as "north, north, north, north", no names).
-      return node === 0 && title !== undefined && !shown.some((p) => p.property.identityId === title.property.identityId) ? [title, ...shown] : shown;
+      // ENG-850: and its key beside it, where that is not the title ("AF-003", where the title is the finding's sentence).
+      if (node !== 0) return shown;
+      const keyId = access.type.primaryKeyPropertyIdentityId;
+      const key = keyId === null || keyId === access.type.titlePropertyIdentityId ? undefined : access.properties.get(keyId);
+      const naming = [title, key].filter((p): p is PropertyAccess => p !== undefined && !shown.some((s) => s.property.identityId === p.property.identityId));
+      return [...naming, ...shown];
     }
     return title === undefined ? [] : [title];
   }
