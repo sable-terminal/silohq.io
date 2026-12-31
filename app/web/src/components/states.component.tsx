@@ -14,6 +14,7 @@ import { refusalWords, useQuery } from '../data/query.data.ts';
 import { Button, LinkButton } from './button.component.tsx';
 import { CopyButton } from './copy.component.tsx';
 import { Icon, type IconName } from './icon.component.tsx';
+import { NothingYet } from './nothingYet.component.tsx';
 import { Spinner } from './spinner.component.tsx';
 import styles from './states.component.module.css';
 
@@ -190,7 +191,8 @@ export function Ghost({ shape }: { shape: GhostShape }) {
 /**
  * Nothing here (D340, Tommy chose "Ghost preview"): over a faint outline of what the place will
  * hold, a card with what it is for and how to fill it. kind "start" is a place not yet set up
- * (an accent icon); "none" is nothing found for a search or filter (quieter, the outline dimmer).
+ * (Silo's "nothing here yet" farm, ENG-856: Tommy, 31 Dec 2026); "none" is nothing found for a search or
+ * filter (a quiet icon, the outline dimmer).
  */
 export function EmptyState({ icon = 'info', title, children, action, secondary, kind = 'start', ghost = 'table' }: {
   icon?: IconName;
@@ -207,7 +209,9 @@ export function EmptyState({ icon = 'info', title, children, action, secondary, 
     <div className={styles.block} data-grow="empty" data-kind={kind}>
       <Ghost shape={ghost} />
       <div className={styles.card} data-empty-part="card">
-        <span className={[styles.blockIcon, kind === 'none' ? styles.blockIconQuiet : ''].filter(Boolean).join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={icon} size={22} /></span>
+        {kind === 'start'
+          ? <span className={styles.blockArt} aria-hidden="true" data-empty-part="art"><NothingYet /></span>
+          : <span className={[styles.blockIcon, styles.blockIconQuiet].join(' ')} aria-hidden="true" data-empty-part="icon"><Icon name={icon} size={22} /></span>}
         <h2 className={styles.blockTitle} data-empty-part="title">{title}</h2>
         {children !== undefined ? <div className={styles.blockDetail} data-empty-part="detail">{children}</div> : null}
         {action !== undefined || secondary !== undefined ? <div className={styles.actions}>{action}{secondary}</div> : null}

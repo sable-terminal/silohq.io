@@ -1,17 +1,16 @@
-/* Home's Systems card before anything is connected (nothingConnected.view.tsx, ENG-855): a barn and its silo in greys, still. */
+/* Home's Systems card before anything is connected (nothingConnected.view.tsx, ENG-855): the farm, then the words. */
 
 .nothing {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  padding: 20px 16px 20px;
+  padding: 18px 16px 20px;
   text-align: center;
 }
 
-.art {
-  width: 156px;
-  height: auto;
+.nothing .art {
+  width: 176px;
   margin-bottom: 8px;
 }
 
@@ -28,57 +27,4 @@
   color: var(--text-muted);
   font-size: 12.5px;
   line-height: 1.5;
-}
-
-.shadeDark {
-  stop-color: color-mix(in srgb, var(--text-muted) 16%, var(--surface-raised));
-}
-
-.shadeLight {
-  stop-color: color-mix(in srgb, var(--text-muted) 4%, var(--surface-raised));
-}
-
-.line {
-  stroke: color-mix(in srgb, var(--text-muted) 70%, transparent);
-  stroke-width: 1.4;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-/* The barn's walls lighter than its roof; its door and window a shade deeper. */
-.wall {
-  fill: color-mix(in srgb, var(--text-muted) 6%, var(--surface-raised));
-}
-
-.roof {
-  fill: color-mix(in srgb, var(--text-muted) 20%, var(--surface-raised));
-}
-
-.door,
-.window {
-  fill: color-mix(in srgb, var(--text-muted) 13%, var(--surface-raised));
-}
-
-.trim {
-  fill: none;
-  stroke: color-mix(in srgb, var(--text-muted) 50%, transparent);
-  stroke-width: 1.1;
-  stroke-linecap: round;
-}
-
-.band {
-  fill: none;
-  stroke: color-mix(in srgb, var(--text-muted) 40%, transparent);
-  stroke-width: 1.1;
-}
-
-.ground {
-  stroke: var(--border-strong);
-  stroke-width: 1.2;
-  stroke-linecap: round;
-  opacity: 0.5;
-}
-
-.shadow {
-  fill: color-mix(in srgb, var(--text-muted) 14%, transparent);
 }

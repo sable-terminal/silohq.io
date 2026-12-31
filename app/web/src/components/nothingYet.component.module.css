@@ -1,0 +1,89 @@
+/* Silo's "nothing here yet" image (nothingYet.component.tsx): a small farm in greys, from the theme's own colours. The
+   place it is used sets its width; its height follows. */
+
+.art {
+  display: block;
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+}
+
+.line {
+  stroke: color-mix(in srgb, var(--text-muted) 68%, transparent);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.trim {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-muted) 48%, transparent);
+  stroke-width: 1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.shadeDark {
+  stop-color: color-mix(in srgb, var(--text-muted) 16%, var(--surface-raised));
+}
+
+.shadeLight {
+  stop-color: color-mix(in srgb, var(--text-muted) 4%, var(--surface-raised));
+}
+
+.hill {
+  fill: color-mix(in srgb, var(--text-muted) 6%, transparent);
+}
+
+.ground {
+  stroke: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.shadow {
+  fill: color-mix(in srgb, var(--text-muted) 14%, transparent);
+}
+
+.tree {
+  fill: color-mix(in srgb, var(--text-muted) 15%, var(--surface-raised));
+}
+
+.trunk {
+  stroke: color-mix(in srgb, var(--text-muted) 60%, transparent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+}
+
+.wall {
+  fill: color-mix(in srgb, var(--text-muted) 6%, var(--surface-raised));
+}
+
+.board {
+  stroke: color-mix(in srgb, var(--text-muted) 16%, transparent);
+  stroke-width: 0.8;
+}
+
+.roof {
+  fill: color-mix(in srgb, var(--text-muted) 20%, var(--surface-raised));
+}
+
+.door {
+  fill: color-mix(in srgb, var(--text-muted) 12%, var(--surface-raised));
+}
+
+.band {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-muted) 38%, transparent);
+  stroke-width: 1;
+}
+
+.ladder {
+  stroke: color-mix(in srgb, var(--text-muted) 55%, transparent);
+  stroke-width: 1;
+}
+
+.rung {
+  stroke: color-mix(in srgb, var(--text-muted) 42%, transparent);
+  stroke-width: 0.9;
+}

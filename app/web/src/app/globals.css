@@ -346,6 +346,10 @@ textarea {
     border-radius: 16px;
   }
 
+  :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) [data-empty-part="art"] {
+    width: 200px;
+  }
+
   :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) [data-empty-part="icon"] svg {
     width: 28px;
     height: 28px;
@@ -368,6 +372,10 @@ textarea {
     width: 72px;
     height: 72px;
     border-radius: 19px;
+  }
+
+  :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) [data-empty-part="art"] {
+    width: 232px;
   }
 
   :is([data-page-body], [data-grow-host]) > [data-grow="empty"]:not(:has(~ :not(dialog, .visually-hidden, :empty))):not(:is([data-section], [data-grow="panel"]) *) [data-empty-part="icon"] svg {
