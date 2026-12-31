@@ -441,7 +441,8 @@ function kindOf(value: unknown): string {
 /**
  * What main returned, as a table: a list of row objects, or { columns, rows } with each row an object or a list in column
  * order. ENG-844: also, as code commonly returns them, an object holding its rows under one name (rows, data, records,
- * result, results, items), columns of values (each a list, all as long), or one row of plain values.
+ * result, results, items), columns of values (each a list, all as long), or one row of plain values. ENG-845: and
+ * columns keyed by row (a pandas DataFrame's to_dict()).
  */
 export function tableFrom(value: unknown, step: number): Table {
   let named: string[] | undefined;
@@ -452,6 +453,11 @@ export function tableFrom(value: unknown, step: number): Table {
     && (ROWS_UNDER.some((k) => k === keys[0]) || (value[keys[0]!] as unknown[]).every(isRowObject)) ? keys[0] : undefined;
   const lists = isRowObject(value) && keys.length > 0 && keys.every((k) => Array.isArray(value[k]))
     ? keys.map((k) => value[k] as unknown[]) : undefined;
+  // ENG-845: columns keyed by row, as a pandas DataFrame's to_dict() gives them: each column an object over the same rows.
+  const byRow = isRowObject(value) && keys.length > 0 && keys.every((k) => isRowObject(value[k]))
+    ? keys.map((k) => value[k] as Record<string, unknown>) : undefined;
+  const rowKeys = byRow === undefined ? [] : Object.keys(byRow[0]!);
+  const sameRows = byRow !== undefined && byRow.every((c) => Object.keys(c).length === rowKeys.length && rowKeys.every((r) => r in c && plain(c[r])));
   if (Array.isArray(value)) items = value;
   else if (under !== undefined) items = (value as Record<string, unknown[]>)[under]!;
   else if (isRowObject(value) && Array.isArray(value.columns) && Array.isArray(value.rows)) {
@@ -462,8 +468,12 @@ export function tableFrom(value: unknown, step: number): Table {
     if (new Set(named).size !== named.length) throw new StepError(step, 'main named a column twice');
     items = value.rows;
   } else if (lists !== undefined && lists.every((l) => l.length === lists[0]!.length) && lists.every((l) => l.every(plain))) {
-    // Columns of values (a DataFrame's to_dict('list')): a row for each position.
+    // Columns of values (a DataFrame's to_dict('list')): a row for each position, its columns kept though there are none.
+    named = keys;
     items = lists[0]!.map((_, n) => Object.fromEntries(keys.map((k, c) => [k, lists[c]![n]])));
+  } else if (sameRows) {
+    named = keys;
+    items = rowKeys.map((r) => Object.fromEntries(keys.map((k, c) => [k, byRow![c]![r]])));
   } else if (isRowObject(value) && keys.length > 0 && Object.values(value).every(plain)) {
     items = [value];
   } else {

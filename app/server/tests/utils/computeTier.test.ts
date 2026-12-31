@@ -86,6 +86,13 @@ describe('the container tier on Docker', { skip }, () => {
     assert.match(library.trace?.runtime ?? '', /with the approved libraries/);
   });
 
+  test('ENG-845: a pandas DataFrame returned is its rows with its columns named, a missing value null, an empty one keeping its columns', async () => {
+    const frame = await runSandboxed('python', 'import pandas as pd\nimport numpy as np\ndef main(rows):\n    return pd.DataFrame([{"a": 1, "b": "x"}, {"a": np.nan, "b": None}])\n', []);
+    assert.deepEqual(ok(frame), { columns: ['a', 'b'], rows: [{ a: 1, b: 'x' }, { a: null, b: null }] });
+    const empty = await runSandboxed('python', 'import pandas as pd\ndef main(rows):\n    return pd.DataFrame([], columns=["order_no", "issue"])\n', []);
+    assert.deepEqual(ok(empty), { columns: ['order_no', 'issue'], rows: [] });
+  });
+
   test('a compiled function is compiled once: its next run reuses the module', async () => {
     const source = `${fixture('forecast.c')}\n/* once */\n`;
     const first = await runSandboxed('c', source, FORECAST);

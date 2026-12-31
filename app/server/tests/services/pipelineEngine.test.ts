@@ -240,6 +240,10 @@ test('code (D323): what main returns as a table: row objects, or { columns, rows
   assert.throws(() => tableFrom({ blockers: [{ a: 1 }], owners: [{ b: 2 }] }, 2), (e: unknown) => e instanceof StepError && e.columns?.join() === 'blockers,owners');
   assert.deepEqual(tableFrom({ a: [1, 2], b: ['x', 'y'] }, 1), { columns: ['a', 'b'], rows: [[1, 'x'], [2, 'y']] });
   assert.deepEqual(tableFrom({ a: 1, b: 'x' }, 1), { columns: ['a', 'b'], rows: [[1, 'x']] });
+  // ENG-845: a pandas DataFrame as its runner's to_dict() gives it: columns keyed by row.
+  assert.deepEqual(tableFrom({ order_no: { 0: 'SO-1', 1: 'SO-2' }, issue: { 0: 'late', 1: null } }, 1), { columns: ['order_no', 'issue'], rows: [['SO-1', 'late'], ['SO-2', null]] });
+  assert.deepEqual(tableFrom({ order_no: {}, issue: {} }, 1), { columns: ['order_no', 'issue'], rows: [] }, 'an empty table keeps its columns');
+  assert.deepEqual(tableFrom({ columns: ['order_no'], rows: [{ order_no: 'SO-1' }] }, 1), { columns: ['order_no'], rows: [['SO-1']] }, 'as the runner now sends one');
   assert.throws(() => tableFrom(null, 2), (e: unknown) => e instanceof StepError && /it returned nothing \(main returned None/.test(e.message));
   assert.throws(() => tableFrom({ a: [1, 2], b: [1] }, 2), (e: unknown) => e instanceof StepError && /it returned an object that is neither/.test(e.message));
   assert.throws(() => tableFrom('secret value', 2), (e: unknown) => e instanceof StepError && /it returned text$/.test(e.message) && !e.message.includes('secret'));

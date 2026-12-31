@@ -51,7 +51,16 @@ _data = json.loads(sys.stdin.buffer.read())
 # The clock is set below Python, by libfaketime (FAKETIME, LD_PRELOAD): replacing datetime's classes in Python crashes
 # pandas' compiled code.
 _random.seed(int(_data['seed']))
+def _silo_table(o):
+    # ENG-845: a pandas DataFrame as its rows, each an object of its columns, a missing value None (NaN is not JSON).
+    # Its columns named, so a table with no rows keeps them.
+    if hasattr(o, 'to_dict') and hasattr(o, 'columns') and hasattr(o, 'notna'):
+        return {'columns': [str(c) for c in o.columns], 'rows': o.astype(object).where(o.notna(), None).to_dict(orient='records')}
+    return None
 def _silo_plain(o):
+    rows = _silo_table(o)
+    if rows is not None:
+        return rows
     if isinstance(o, (_dt.datetime, _dt.date, _dt.time)):
         return o.isoformat()
     if isinstance(o, decimal.Decimal):
@@ -150,6 +159,7 @@ def _silo():
     if value is None:
         return finish({'error': 'not_json', 'message': 'main returned nothing'})
     try:
+        value = _silo_table(value) or value
         text = json.dumps(value, allow_nan=False, default=_silo_plain)
     except (TypeError, ValueError) as e:
         return finish({'error': 'not_json', 'message': str(e)})
