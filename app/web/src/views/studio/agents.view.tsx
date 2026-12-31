@@ -64,7 +64,7 @@ function AgentDirectory() {
   const create = useMutation('createAiAgent', { invalidates: ['listAiAgents'] });
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'AI agents' });
   return (
-    <Directory title="AI agents" what="AI agent" icon="agent" description="Agents for a purpose: a brief in your words, the types they work with and what they may do. Each answers in Ask under the permissions of whoever asks it."
+    <Directory title="AI agents" what="AI agent" icon="agent" description="AI agents for a purpose, each with a brief in your words. They answer with the asker&apos;s access."
       filter={filter} onFilter={setFilter} query={list} rows={(d) => d.aiAgents} hrefOf={agentHref}
       columns={[{ id: 'what', header: 'For', cell: (a) => a.description || '—' }]}
       createBlocked={create.blocked} createPending={create.pending} createError={create.error}
@@ -113,7 +113,7 @@ function AgentEditor({ aiAgentId }: { aiAgentId: string }) {
   const stale = edited && base !== undefined && a.lockVersion > base;
   return (
     <Page title={a.name} documentTitle={a.name} crumbs={[{ label: 'Apps and tools' }, { label: 'AI agents', href: '/studio/agents/' }]}
-      description="It answers in Ask under the permissions of whoever asks it: it sees only what they may see, and proposes nothing that is done without a person."
+      description="It sees only what the person asking may see."
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[a.access]}</Badge> : null}{edited ? <Badge tone="warn">Unsaved changes</Badge> : null}</span>}
       actions={
         <div className={styles.row}>

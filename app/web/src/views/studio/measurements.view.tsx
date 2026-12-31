@@ -337,7 +337,7 @@ export function Measurements() {
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'Measurements' });
   return (
     <Page title="Measurements" crumbs={[{ label: 'Apps and tools' }]}
-      description="Scans of parts measured against their design: each feature against its tolerances, or mating parts' gaps and shims at each fastener. Results are written to an Import Silo as rows."
+      description="Scans of parts measured against their design and tolerances."
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New measurement plan</Button>}>
       <QueryView query={plans} what="Measurement plans" isEmpty={(d) => d.plans.length === 0}
         empty={<Tutorial of="studio.measurements" icon="cube" title="No measurement plan yet" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>New measurement plan</Button>}>Describe a part&apos;s features, datums and tolerances; link its scans (point clouds in a media set) to the part; then measure.</Tutorial>}>

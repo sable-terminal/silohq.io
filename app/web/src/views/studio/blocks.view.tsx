@@ -70,7 +70,7 @@ function BlockDirectory() {
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'Blocks' });
   return (
     <Page title="Blocks" crumbs={[{ label: 'Apps and tools' }]}
-      description="Everything Silo and your organisation can run, in one place. Find a block by what it does, see what it takes and gives, try it on your own values, and use it in a pipeline."
+      description="Building blocks for pipelines. Find one, try it, and use it."
       actions={<Button variant="primary" icon="plus" blocked={publish.blocked} onClick={() => setAdding(true)}>New block</Button>}>
       <Toolbar>
         <SearchInput label="Find a block" value={q} onChange={setQ} placeholder="What it does: total, join, forecast…" />

@@ -231,8 +231,8 @@ function Describe({ onClose }: { onClose: () => void }) {
       if (r.ok) router.push(appEditorHref(r.data.app.id) as never);
     }}>
       <TextArea label="What should the app do?" required rows={5} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} data-autofocus
-        placeholder="For example: a board for the maintenance team showing vehicles off the road by unit, the part each one is waiting for, and a button to raise a work order's priority."
-        hint="Say who it is for, what they need to see and what they need to do. Silo drafts it from your organisation model (the types, links and Actions you can see), and you can change anything afterwards, by hand or by asking." />
+        placeholder="For example: a board showing vehicles off the road, the part each is waiting for, and a button to raise a work order's priority."
+        hint="Say who it is for, what they need to see and do. You can change anything afterwards." />
       <TextField label="Name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} hint="Optional: leave it blank and Silo names it." />
       <EffortSlider value={effort} onChange={setEffort} />
       {draft.error !== undefined ? <ErrorMessage error={draft.error} /> : null}

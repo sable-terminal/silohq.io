@@ -388,8 +388,7 @@ function BlockStepEditor({ step, inputs, onChange }: { step: BlockStep; inputs: 
   return (
     <div className={styles.stackTight}>
       <p className={styles.muted}>
-        A block from the organisation&apos;s registry: one of Silo&apos;s, or one your organisation published. The rows so far go into it, and what it gives is the table from then on.
-        It runs as you, held to what its contract says it takes and gives.
+        A block from your organisation&apos;s registry. The rows so far go in, and what it gives is the table from then on.
       </p>
       <SelectField label="Block" value={step.block} placeholder={found.status === 'loading' ? 'Finding blocks…' : 'Choose a block'}
         onChange={(e) => onChange({ op: 'block', block: e.target.value })}
@@ -418,8 +417,8 @@ function ExtractEditor({ step, columns, onChange }: { step: Extracting; columns:
   return (
     <div className={styles.stackTight}>
       <p className={styles.muted}>
-        Silo&apos;s AI reads each row&apos;s text in the columns you tick and fills a column for each value you name. Where the text does not say it, the value is left empty: it never guesses.
-        It reads only systems whose super admin lets it read their text, and each read is recorded. A text it has read is never sent again. A preview reads up to 20 rows&apos; text; a run reads every row, at most 2,000 new texts a run (run it again for the rest), so keep only the rows you need before this step.
+        Silo&apos;s AI reads the text in the columns you tick and fills a column for each value you name. If the text doesn&apos;t say, the value is left empty.
+        A run reads up to 2,000 new texts, so keep only the rows you need before this step.
       </p>
       <ColumnChecks legend="Text to read" chosen={step.from} columns={columns} onChange={(from) => onChange({ ...step, from: from.slice(0, 5) })}
         hint="Up to five columns, such as an email's subject and body." />
@@ -454,7 +453,7 @@ function CodeEditor({ step, columns, onChange }: { step: Code; columns: Columns;
   return (
     <div className={styles.stackTight}>
       <p className={styles.muted}>
-        {ENTRY_NAMES[step.language]}(rows) is given this step&apos;s rows, each its column values by name, and returns the rows that go on, the same way. It runs sealed off: no files, no network, the clock fixed at the run&apos;s moment.
+        {ENTRY_NAMES[step.language]}(rows) takes this step&apos;s rows and returns the rows that go on. It runs with no files or network.
         {columns !== undefined && columns.length > 0 ? ` Columns: ${columns.join(', ')}.` : ''}
       </p>
       <div className={styles.fields}>

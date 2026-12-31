@@ -28,9 +28,9 @@ export function PipelineUpdates({ pipeline, edited, onSaved }: { pipeline: Pipel
   return (
     <div className={styles.stack}>
       <Section title="Updates from proven links"
-        description="When Silo proves a link between two kinds of record, it looks at this pipeline's joins. A join on fields it has not proven can follow the proven key instead. Each change is checked twice: the link holds, and the pipeline still gives the right result. It is kept as a new version.">
+        description="When Silo proves a better link, it offers to update this pipeline's joins. Each update is checked and kept as a new version.">
         <QueryView query={list} what="Updates" isEmpty={(d) => d.updates.length === 0}
-          empty={<EmptyNote>Nothing to update. Silo looks again each time you open this tab, and tells you when a link it proves could change a join here.</EmptyNote>}>
+          empty={<EmptyNote>Nothing to update.</EmptyNote>}>
           {(d) => <div className={styles.stackTight}>{d.updates.map((u) => <UpdateCard key={u.id} pipeline={pipeline} update={u} edited={edited} onSaved={onSaved} />)}</div>}
         </QueryView>
       </Section>
@@ -101,7 +101,7 @@ function LimitsSection({ pipeline }: { pipeline: Pipeline }) {
   const valid = (v: string) => v.trim() !== '' && Number.isFinite(Number(v)) && Number(v) >= 0 && Number(v) <= 100;
   return (
     <Section title="Updates Silo may make on its own"
-      description="Off unless you turn it on. When on, Silo makes an update itself only if the pipeline changes nothing in your systems, reads nothing more, keeps its columns, and its results move no more than you allow here. Anything else waits for you.">
+      description="Off unless you turn it on. When on, Silo applies safe updates itself, within the limits you set here.">
       <Banner tone="info" title={limitsWords(set === null ? null : { rowsPercent: set.rowsPercent, totalsPercent: set.totalsPercent })}>
         {set === null ? 'Every update waits for you to check and approve it.' : <>Set <Time value={set.setAt} />. You are told of each update Silo makes, and can restore the version before it.</>}
       </Banner>

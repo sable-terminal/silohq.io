@@ -294,7 +294,7 @@ function PipelineEditor({ pipelineId }: { pipelineId: string }) {
           {tab === 'build' ? (
             <fieldset className={styles.fieldset} disabled={archived} aria-label="The pipeline">
               <div className={styles.stack} data-grow-host="">
-                <Section title="Inputs" description="Saved object sets, read as whoever runs it; columns are named by the properties' API names. The first is what the steps start from; the others can be joined."
+                <Section title="Inputs" description="Saved lists the pipeline reads. The steps start from the first."
                   actions={doc.inputs.length < 5 ? <Button size="sm" icon="plus" onClick={() => draft.change({ ...doc, inputs: [...doc.inputs, { id: `input_${doc.inputs.length + 1}`, objectSetId: '', propertyIds: [], limit: 10_000 }] })}>Add an input</Button> : undefined}>
                   <div className={styles.stackTight}>{doc.inputs.map((input, i) => (
                     <InputEditor key={i} input={input} onChange={(x) => draft.change({ ...doc, inputs: doc.inputs.map((y, j) => (j === i ? x : y)) })}
@@ -363,7 +363,7 @@ function Versions({ pipeline, edited, onRestored }: { pipeline: Pipeline; edited
   const [restoring, setRestoring] = useState<number | undefined>();
   const one = useQuery('getPipelineVersion', opened === undefined ? null : { params: { pipelineId: pipeline.id, version: opened } });
   return (
-    <Section title="Versions" description="Each save is kept exactly as it was. A run names the version it ran. Restoring an earlier version saves it again as a new one, so no version is ever changed.">
+    <Section title="Versions" description="Every save is kept. Restoring one saves it as a new version.">
       <QueryView query={versions} what="Versions" isEmpty={(d) => d.versions.length === 0} empty={<EmptyNote>No versions yet.</EmptyNote>}>
         {(d) => (
           <DataTable label="Versions" rows={d.versions} rowKey={(v) => String(v.version)} columns={[
@@ -398,7 +398,7 @@ function Versions({ pipeline, edited, onRestored }: { pipeline: Pipeline; edited
           }
           return r;
         }}>
-        <p>Its steps and name become the pipeline&rsquo;s again, saved as a new version. Every version stays as it was, and its schedule runs the restored steps from its next run.</p>
+        <p>It is saved as a new version and used from the next run.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -411,7 +411,7 @@ function FromQuestion({ pipelineId, kept, onKeep }: { pipelineId: string; kept: 
   if (notes === undefined || kept) return null;
   return (
     <Banner tone="info" title="Made from your question: check it, then keep it as a table">
-      <p>It reads the records your answer read, and Silo&apos;s AI reads the same values from each one&apos;s text. Preview it, change what you like, then keep it: Silo writes it as a table every day and makes it an object type you can ask about.</p>
+      <p>Preview it, change what you like, then keep it. Silo updates the table every day.</p>
       {notes.added.length > 0 ? <ul>{notes.added.map((a) => <li key={a.column}>Silo added <strong>{a.column}</strong> {a.why}.</li>)}</ul> : null}
       {notes.notCarried.length > 0 ? <ul>{notes.notCarried.map((n) => <li key={n}>Not carried over: {n}.</li>)}</ul> : null}
       <Button size="sm" variant="primary" icon="table" onClick={onKeep}>Keep as a table</Button>
@@ -442,7 +442,7 @@ function KeepTableDialog({ pipeline, columns, onClose, onMade }: { pipeline: Pip
         say(`Kept as ${name.trim()}${typed}. Its first run has started`);
         onMade();
       }}>
-        <p className={styles.muted}>Silo makes a Silo named for the table, writes this pipeline&apos;s rows into it each run (each run replacing the last), and makes it an object type you can ask about. It carries the markings of what the pipeline reads.</p>
+        <p className={styles.muted}>Each run replaces the table&apos;s rows, which you can then ask about.</p>
         <TextField label="Name" required value={name} maxLength={63} onChange={(e) => setName(e.target.value)}
           error={name.trim() === '' || TABLE_NAME.test(name.trim()) ? undefined : 'Letters, digits, spaces, _ and -, starting with a letter'} hint="What each row is, in the plural: Purchases, Deliveries." />
         <SelectField label="Each row is one" value={identifier} placeholder="Row (no column identifies it)" onChange={(e) => setIdentifier(e.target.value)}
@@ -464,7 +464,7 @@ function OutputEditor({ doc, onChange }: { doc: Doc; onChange: (d: Doc) => void 
   const out = doc.output;
   const imports = (siloes.data?.siloes ?? []).filter((s) => s.kind === 'import' && s.status === 'active');
   return (
-    <Section title="Output" description="Each run writes a CSV into an Import Silo, from where it is read through the Silo like any other data. The Silo must carry every marking of what the inputs read.">
+    <Section title="Output" description="Each run writes a CSV into an Import Silo.">
       <div className={styles.stackTight}>
         <div className={styles.fields}>
           <SelectField label="Import Silo" value={out?.siloId ?? ''} placeholder={siloes.data === undefined ? 'Listing…' : 'None yet'}
@@ -535,7 +535,7 @@ function StagePlanPanel({ pipelineId, doc }: { pipelineId: string; doc: Doc }) {
   const chosenType = (types.data?.actionTypes ?? []).find((t) => t.id === actionTypeId);
   const objectTypeId = chosenType?.current?.objectTypeId;
   return (
-    <Section title="Stage the plan" description="The chosen rows' objects, with the Action type staged on them in one of your simulation branches. Each record gets the values its row gives the Action's rules. Nothing is written until the branch is promoted and approved.">
+    <Section title="Stage the plan" description="Try the Action on these rows in a simulation branch. Nothing is written until it is approved.">
       <form className={styles.stack} data-grow-host="" aria-label="Stage the plan" onSubmit={(e) => {
         e.preventDefault();
         if (objectTypeId === undefined) return;
@@ -655,7 +655,7 @@ function ScheduleEditor({ pipeline, edited }: { pipeline: Pipeline; edited: bool
   const error = set.error ?? resume.error ?? remove.error;
   return (
     <div className={styles.stack} data-grow-host="">
-      <p className={styles.muted}>It runs unattended as its own principal: it reads and writes only what you could at each run, and you are told when a run fails.</p>
+      <p className={styles.muted}>It runs on its own, with your access. You are told if a run fails.</p>
       {s !== null ? (
         <Panel>
           <Properties items={[

@@ -296,7 +296,7 @@ function Variables({ def, onChange }: { def: AppDefinition; onChange: (d: AppDef
     setName('');
   };
   return (
-    <Section title="Variables" description="What the app's widgets show and share. An object set is a type with an optional filter, read for each viewer; a selection holds what a widget picked; a parameter is a value the viewer chooses.">
+    <Section title="Variables" description="What the app's widgets show and share.">
       <div className={styles.stackTight}>
         {Object.entries(def.variables).map(([n, v]) => (
           <div key={n} className={styles.card} role="group" aria-label={`Variable ${n}`}>
@@ -410,7 +410,7 @@ function PieceSettings({ def, widget, onChange }: { def: AppDefinition; widget: 
         chosen={widget.actions} onChange={(actions) => onChange({ ...widget, actions })} />
       <TextArea label="Code" className={styles.code} rows={18} spellCheck={false} value={widget.code} maxLength={64_000}
         onChange={(e) => onChange({ ...widget, code: e.target.value })}
-        hint="TypeScript: main(data) returns { html, css }. It runs on Silo's server in a sandbox, with no network, over the rows each viewer may see; no script runs in what it returns. The page shows it as you type." />
+        hint="TypeScript: main(data) returns { html, css }. It runs in a sandbox with no network." />
     </div>
   );
 }
