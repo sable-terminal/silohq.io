@@ -108,7 +108,7 @@ function EnrolDialog({ pool, open, onClose }: { pool: Pool; open: boolean; onClo
         </div>
       ) : (
         <div className={styles.stack} data-grow-host="">
-          <Banner tone="ok" title={<>Shown once; valid until <Time value={token.expiresAt} exact /></>}>Shown only once. If it is lost, make another.</Banner>
+          <Banner tone="ok" title={<>Shown once; valid until <Time value={token.expiresAt} exact /></>}>If it is lost, make another.</Banner>
           <div className={styles.secret}>
             <span className={styles.secretLabel}>Enrolment token</span>
             <code className={styles.mono}>{token.token}</code>

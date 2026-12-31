@@ -79,7 +79,7 @@ describe('Simulations in a browser (spec 39)', { skip }, () => {
     await which.getByRole('checkbox').first().waitFor();
     for (const box of await which.getByRole('checkbox').all()) await box.check();
     await dialog.getByRole('button', { name: 'Save the simulation' }).click();
-    await page.waitForURL(/\/scenarios\/list\/\?scenario=/);
+    await page.waitForURL(/\/simulations\/list\/\?scenario=/);
     await page.getByRole('button', { name: 'Run it', exact: true }).click();
     const scenario = page.getByRole('article', { name: 'Suppliers fail' });
     const reached = scenario.getByRole('table', { name: 'Reached through hard dependencies only' });
@@ -115,7 +115,7 @@ describe('Simulations in a browser (spec 39)', { skip }, () => {
     const opening = page.getByRole('dialog', { name: 'Open a branch' });
     await opening.getByLabel('Name', { exact: true }).fill('Switch suppliers');
     await opening.getByRole('button', { name: 'Open the branch' }).click();
-    await page.waitForURL(/\/scenarios\/branches\/\?branch=/);
+    await page.waitForURL(/\/simulations\/branches\/\?branch=/);
     await page.getByRole('heading', { name: 'Switch suppliers' }).waitFor();
     await page.getByText(/^0 clean, 0 conflicted/).waitFor();
     await page.getByText(/Nothing staged yet/).waitFor();

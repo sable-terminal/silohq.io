@@ -4,6 +4,7 @@
 // + item names a real route.
 
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { ROUTES } from '../src/api/routes.generated.ts';
 import type { RouteName } from '../src/api/client.api.ts';
@@ -61,4 +62,13 @@ test('every help guide points at real places and has steps', async () => {
     assert.ok(guide.steps.length > 0, `${guide.id} has steps`);
     for (const href of guide.places) assert.ok(href === '/help/' || PLACES.some((w) => w.place.href === href), `${guide.id}: ${href} is a place`);
   }
+});
+
+// ENG-862: a renamed area keeps every page: each page in the sidebar has a view of its own (Home has its own route), so
+// none falls back to the "being built" placeholder.
+test('every page in the sidebar has a view', () => {
+  const source = readFileSync(new URL('../src/views/views.view.tsx', import.meta.url), 'utf8');
+  const views = new Set([...source.matchAll(/^\s+'(\/[^']*\/)':/gm)].map((m) => m[1]));
+  const missing = AREAS.flatMap((a) => (a.sections ?? []).map((s) => s.href.split('?')[0]!)).filter((p) => p !== '/' && !views.has(p));
+  assert.deepEqual(missing, []);
 });

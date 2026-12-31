@@ -611,7 +611,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await code.getByText(/numpy, SciPy, pandas/).waitFor();
     await language.selectOption({ label: 'Go' });
     assert.match(await code.getByLabel('Code', { exact: true }).inputValue(), /^package main\n/);
-    await code.getByText(/Main\(rows\) is given this step/).waitFor();
+    await code.getByText(/ain\(rows\) takes this step/).waitFor();
     await language.selectOption({ label: 'Python' });
     await page.getByRole('tab', { name: 'Preview' }).click();
     await page.getByRole('button', { name: 'Preview it' }).click();

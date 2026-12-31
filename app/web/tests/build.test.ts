@@ -162,10 +162,10 @@ describe('A connector build in a browser (D370)', { skip }, () => {
     await steps.getByText(/^Made from what it reads and applied/).waitFor();
     await steps.getByRole('button', { name: 'Make it live' }).click();
     await page.getByText('Ledger is live').waitFor();
-    // Live: the steps give way to what it is for now, and the next useful thing (D372).
-    await page.getByRole('heading', { name: 'Live', exact: true }).waitFor();
+    // Live: the steps give way to what Silo has done since (D372, ENG-751), the next useful thing marked.
+    await page.getByRole('heading', { name: 'From connected to understood' }).waitFor();
     // Its object types were made as they were confirmed (D379), so it is ready to be asked about, by them.
-    await page.getByText(/^People can find, query and ask about Ledger's Customers and Invoices now\.$/).waitFor();
+    await page.getByText(/^Its tables are object types people can find and ask about: .*Customer.*Invoice/).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Make its object types' }).count(), 0, 'nothing left to make');
     await shot(page, 'build-live');
     assert.deepEqual(problems, []);

@@ -205,7 +205,7 @@ describe('the web client in a browser', { skip }, () => {
     await quick.getByRole('tab', { name: 'Apps' }).click();
     await page.locator('#quick-panel').getByText(/No apps yet|Starred/).first().waitFor();
     await quick.getByRole('tab', { name: 'Dashboard' }).click();
-    await page.locator('#quick-panel').getByText(/Nothing on your dashboard/).first().waitFor();
+    await page.locator('#quick-panel').getByText(/Nothing here yet\. Favourite a saved answer/).first().waitFor();
     await quick.getByRole('tab', { name: 'Recent' }).click();
     await page.locator('#quick-panel').getByRole('link', { name: 'Ask a question' }).waitFor();
     await shot(page, 'home');

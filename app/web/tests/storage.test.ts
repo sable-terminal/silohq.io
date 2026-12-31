@@ -359,7 +359,7 @@ describe('Siloes, Files and the dashboard in a browser', { skip }, () => {
     await page.getByText(/^Data Silo, in /).waitFor();
     await page.getByRole('region', { name: 'Stopped at its storage set up' }).or(page.getByText('Stopped at its storage set up')).first().waitFor({ timeout: 30_000 });
     await page.getByRole('button', { name: 'Resume' }).waitFor();
-    await page.getByText('A Data Silo is read through Silo.', { exact: false }).waitFor();
+    await page.getByText('Handing over and direct SQL aren\'t available for a Data Silo yet.', { exact: false }).waitFor();
     // D-16, ENG-703: a Data Silo's Warehouse is exported as Parquet at any stage; BigQuery's own export is not offered.
     await page.getByRole('button', { name: 'Export the Warehouse' }).waitFor();
     assert.equal(await page.getByRole('button', { name: 'Export', exact: true }).count(), 0);

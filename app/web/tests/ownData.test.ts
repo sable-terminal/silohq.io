@@ -72,7 +72,7 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
   });
 
   test('a member adds a spreadsheet from Your model, opens it in Explore as theirs alone, and removes it', async () => {
-    await page.getByText(/^None yet\. Add a spreadsheet or a document of your own/).waitFor();
+    await page.getByText(/^None yet\. Add a spreadsheet or document of your own/).waitFor();
     await page.getByRole('button', { name: 'Add a file' }).click();
     const dialog = page.getByRole('dialog', { name: 'Add your own data' });
     await dialog.getByLabel('What is one row?').fill('Budget line');
@@ -104,7 +104,7 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
     await table.getByRole('button', { name: 'Remove' }).click();
     await page.getByRole('dialog', { name: 'Remove Budget line?' }).getByRole('button', { name: 'Remove it' }).click();
     await page.getByText(/^Budget line is out of your model, and its rows and files are being deleted/).waitFor();
-    await page.getByText(/^None yet\. Add a spreadsheet or a document of your own/).waitFor();
+    await page.getByText(/^None yet\. Add a spreadsheet or document of your own/).waitFor();
 
     // A document: Silo's AI reads it only once they say it may, in the background, and it is theirs once read.
     const row = { object: 'Invoice', fields: { invoice_number: { value: 'INV-7' }, supplier: { value: 'Acme Ltd' }, total: { value: '120.50' } } };
@@ -126,7 +126,7 @@ describe('their own data in a browser (stage 5)', { skip }, () => {
     await table.getByRole('row', { name: /Supplier invoices.*invoice\.txt.*read by Silo's AI.*Ready/ }).waitFor({ timeout: 60_000 });
     await table.getByRole('row', { name: /Supplier invoices/ }).getByRole('button', { name: 'Remove' }).click();
     await page.getByRole('dialog', { name: 'Remove Supplier invoice?' }).getByRole('button', { name: 'Remove it' }).click();
-    await page.getByText(/^None yet\. Add a spreadsheet or a document of your own/).waitFor();
+    await page.getByText(/^None yet\. Add a spreadsheet or document of your own/).waitFor();
 
     // A system of theirs: with none connected, how to get one.
     await page.getByRole('button', { name: 'Make a system yours' }).click();

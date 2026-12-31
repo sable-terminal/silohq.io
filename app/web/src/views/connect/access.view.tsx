@@ -325,7 +325,7 @@ function WhoSignsIn({ connection }: { connection: Connection }) {
         title={choosing === 'per_person' ? 'Have each person sign in with their own account?' : 'Read everyone through one account?'}
         confirmLabel="Change and end every sign-in"
         onConfirm={() => set.run({ params: { connectionId: connection.id }, body: { mode: choosing!, version: connection.version } })}>
-        <p>Every sign-in held for {connection.name} end now.</p>
+        <p>Every sign-in held for {connection.name} ends now.</p>
         <p>{choosing === 'per_person'
           ? 'Until each person signs in with their own account, it reads nothing for them.'
           : 'Until someone signs in once on Settings and credentials, it reads nothing for anyone.'}</p>
