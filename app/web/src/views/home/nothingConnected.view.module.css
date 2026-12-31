@@ -1,4 +1,4 @@
-/* Home's Systems card before anything is connected (nothingConnected.view.tsx, ENG-855): a farm silo in greys, still. */
+/* Home's Systems card before anything is connected (nothingConnected.view.tsx, ENG-855): a barn and its silo in greys, still. */
 
 .nothing {
   display: flex;
@@ -10,7 +10,7 @@
 }
 
 .art {
-  width: 104px;
+  width: 156px;
   height: auto;
   margin-bottom: 8px;
 }
@@ -45,20 +45,31 @@
   stroke-linecap: round;
 }
 
+/* The barn's walls lighter than its roof; its door and window a shade deeper. */
+.wall {
+  fill: color-mix(in srgb, var(--text-muted) 6%, var(--surface-raised));
+}
+
+.roof {
+  fill: color-mix(in srgb, var(--text-muted) 20%, var(--surface-raised));
+}
+
+.door,
+.window {
+  fill: color-mix(in srgb, var(--text-muted) 13%, var(--surface-raised));
+}
+
+.trim {
+  fill: none;
+  stroke: color-mix(in srgb, var(--text-muted) 50%, transparent);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+}
+
 .band {
   fill: none;
   stroke: color-mix(in srgb, var(--text-muted) 40%, transparent);
   stroke-width: 1.1;
-}
-
-.ladder {
-  stroke: color-mix(in srgb, var(--text-muted) 60%, transparent);
-  stroke-width: 1.1;
-}
-
-.rung {
-  stroke: color-mix(in srgb, var(--text-muted) 45%, transparent);
-  stroke-width: 1;
 }
 
 .ground {
