@@ -5,6 +5,7 @@
 // auth, connect-registry, ontology, connect-runtime, pushdown-compiler, model-gateway,
 // metering, resolution, planner, executor and compile.
 
+import { alternativesIn } from '../../src/services/compile/modelPlan.service.ts';
 import { readObjectHistory } from '../../src/contracts/compile/objectHistory.contract.ts';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -738,6 +739,20 @@ describe('joins (spec 26.11, 27.5)', () => {
     assert.deepEqual(names(either), [...new Set([...names(open), ...names(big)])].sort(), 'any one of them is enough: the union, never the overlap');
     // Each row carries what it reached on each alternative, so it says which held.
     for (const o of either.page.objects) assert.ok((o.links['0'] ?? []).length > 0 || (o.links['1'] ?? []).length > 0, JSON.stringify(o.links));
+    // ENG-847: an alternative may be "none of these": suppliers with an open invoice, or with no invoice at all.
+    const openOrNone = answer(await run(root, plan({
+      nodes: [
+        { objectTypeId: type('supplier').id },
+        { objectTypeId: type('invoice').id, anyOf: 1, filters: [{ property: prop('invoice', 'status'), op: 'eq', value: { param: 'p1' } }] },
+        { objectTypeId: type('invoice').id, anyOf: 1, excluded: true },
+      ],
+      hops: [hop(1), hop(2)], select: [name],
+    }), { p1: 'open' }));
+    const none = names(answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, excluded: true }], hops: [hop(1)], select: [name],
+    }))));
+    assert.ok(none.includes('Echo'), 'Echo has no invoice');
+    assert.deepEqual(names(openOrNone), [...new Set([...names(open), ...none])].sort(), 'an open invoice, or none at all');
     // A lone alternative, one on the root, or one also required is refused.
     await assert.rejects(run(root, plan({ nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id, anyOf: 1 }], hops: [hop(1)] })), { category: 'validation' });
     await assert.rejects(run(root, plan({ nodes: [{ objectTypeId: type('supplier').id, anyOf: 1 }] })), { category: 'validation' });
@@ -2472,6 +2487,23 @@ describe('the same question, the same plan (D413)', () => {
     assert.deepEqual(out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort(), INVOICES.filter((i) => i.status === 'paid').map((i) => i.id).sort(),
       'the strongest model\'s reading (paid), not the fast model\'s (open)');
     modelReplies.length = 0;
+  });
+
+  test('ENG-847: a "none" beside a "has one" by the same link outside one group is found, and "or" planned as all required', () => {
+    const at = (to: number, linkTypeId = 'l1') => ({ from: 0, to, linkTypeId });
+    const contradiction = alternativesIn('Which orders were placed without an approval, or approved late?', {
+      nodes: [{ filters: [] }, { filters: [{}], anyOf: 1 }, { filters: [], excluded: true }, { filters: [{}], anyOf: 1 }], hops: [at(1), at(2), at(3, 'l2')],
+    } as never);
+    assert.match(contradiction.join(' '), /^node 2 says there is no linked record by this link while node 1 needs one/);
+    assert.deepEqual(alternativesIn('Which orders were placed without an approval, or approved late?', {
+      nodes: [{ filters: [] }, { filters: [{}], anyOf: 1 }, { filters: [], excluded: true, anyOf: 1 }], hops: [at(1), at(2)],
+    } as never), [], 'in one group: an approval late, or none');
+    assert.match(alternativesIn('Which batches have an inspection, concession or sign-off outstanding?', {
+      nodes: [{ filters: [] }, { filters: [{}], required: true }, { filters: [{}], required: true }], hops: [at(1), at(2, 'l2')],
+    } as never).join(' '), /says "or"\), but the plan requires every linked condition/);
+    assert.deepEqual(alternativesIn('Which suppliers have two or more open invoices and a late order?', {
+      nodes: [{ filters: [] }, { filters: [{}], required: true }, { filters: [{}], required: true }], hops: [at(1), at(2, 'l2')],
+    } as never), [], '"two or more" is not alternatives');
   });
 
   test('ENG-839: a plan still refused once told why is answered by the other model\'s plan, where it holds up', async () => {

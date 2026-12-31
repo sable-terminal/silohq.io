@@ -1273,6 +1273,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         missing.share ? 'the question asks for a share or percentage: count the part with a measure whose where holds its condition, count the whole, and add a share of the part per the whole' : null,
         missing.unasked.length > 0 ? `the plan works out ${missing.unasked.join(', ')}, a share the question does not ask for: answer what it asks (a value per record, such as quantity times unit price, is a calculation measured with sum)` : null,
         missing.names.length > 0 ? `the plan does not use ${missing.names.map((n) => `"${n}"`).join(', ')} from the question: filter the node whose records it names by their name or title (contains, where the question gives part of it)` : null,
+        // ENG-847: alternatives held as all required, or a "none" that contradicts a "has one" by the same link.
+        ...missing.alternatives,
       ].filter((x): x is string => x !== null).join('; ');
       const again = await askModel(deps, ctx, input.question, used, prior, input.focus?.objectTypeId, input.intents === true, input.aiAgent, input.chains === true, talk,
         what.slice(0, 600), strongestRole, false, effort);
@@ -1280,7 +1282,9 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
       const still = retried !== undefined && 'plan' in retried ? leftOut(input.question, retried.plan, retried.parameters) : missing;
       // Numbers, a value worked out and a share are strict: a plan still without one answers another question. A negation
       // may be said by a value ("unpaid"), so it is asked for once.
-      const strict = (x: typeof missing | undefined) => x !== undefined && (x.numbers.length > 0 || x.unused.length > 0 || x.share || x.unasked.length > 0);
+      // ENG-847: so is a plan whose conditions contradict each other (a "none" beside a "has one" by the same link).
+      const contradicts = (x: typeof missing | undefined) => x !== undefined && x.alternatives.some((a) => a.startsWith('node '));
+      const strict = (x: typeof missing | undefined) => x !== undefined && (x.numbers.length > 0 || x.unused.length > 0 || x.share || x.unasked.length > 0 || contradicts(x));
       await event('compile_corrected', { code: 'compile.condition_left_out', corrected: !strict(still) });
       // The last resort for a comparison worked out and still unused: applied as it states (appliedComparisons).
       const onlyUnused = (x: typeof missing | undefined) => x !== undefined && x.numbers.length === 0 && !x.share && !x.negation && x.unasked.length === 0 && x.unused.length > 0;
@@ -1297,7 +1301,8 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         await event('compile_corrected', { code: 'compile.comparison_applied', corrected: true });
         translated = { ...translated, ...fromFirst };
       } else if (strict(missing)) {
-        const named = [...missing.numbers, ...missing.unused, ...(missing.share ? ['the share asked for'] : []), ...missing.unasked.map((x) => `only what was asked (not ${x})`)].join(', ');
+        const named = [...missing.numbers, ...missing.unused, ...(missing.share ? ['the share asked for'] : []), ...missing.unasked.map((x) => `only what was asked (not ${x})`),
+          ...(contradicts(missing) ? ['its alternatives together'] : [])].join(', ');
         return workedOutOr({
           code: 'compile.condition_left_out', reason: `Silo could not apply ${named} from the question, so it gave no answer rather than one to a different question`,
           remedy: 'ask it again with that condition said another way, or in two questions',

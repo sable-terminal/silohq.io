@@ -342,7 +342,7 @@ export const INSTRUCTIONS = [
   // ENG-783: "customers never invoiced" listed every customer.
   'To keep only records that have no linked record ("customers never invoiced", "suppliers without a contract", "vehicles with no service job in the last 180 days"), hop to that link\'s node, give it any condition or period the question puts on the linked records, and set excluded on it. Select, group and measure nothing on an excluded node.',
   // ENG-823: "orders ready to ship whose inspection is not signed off, or built to an older revision, or whose material's certificate is missing" was refused as outside the vocabulary.
-  'To keep records meeting any one of several conditions on different linked records ("orders whose inspection is not signed off, or whose material has no certificate"), give each condition its own node hopped from nodes[0], each with its conditions (and nodes beneath it where the condition is further away), and set the same anyOf number on each, two or more nodes to a number: a record is kept where any of them holds. Select a name from each so the answer says which held. Alternative values of one property ("ISO 9001 or insurance", "open or on hold") are one filter with in, never anyOf. A condition on nodes[0] itself stays a filter on nodes[0]. Never call a question with alternatives outside the vocabulary.',
+  'To keep records meeting any one of several conditions on different linked records ("orders whose inspection is not signed off, or whose material has no certificate"), give each condition its own node hopped from nodes[0], each with its conditions (and nodes beneath it where the condition is further away), and set the same anyOf number on each, two or more nodes to a number: a record is kept where any of them holds. Select a name from each so the answer says which held. An alternative may be that a record has none of a linked kind ("placed without an approval, or approved after it was placed"): give that node excluded true and the same anyOf. Alternative values of one property ("ISO 9001 or insurance", "open or on hold") are one filter with in, never anyOf. A condition on nodes[0] itself stays a filter on nodes[0]. Never call a question with alternatives outside the vocabulary.',
   'Every number in the question (more than 10 days, over 5,000, the top 3) is used in the plan: as a filter\'s value, a calculation\'s number, a period\'s count or the limit.',
   // ENG-776: "open pipeline by stage" included won and lost.
   'Open, live, current or outstanding records (open opportunities, the open pipeline, live orders) exclude the closed values a property lists (won, lost, closed, cancelled, completed): filter them out with ne or in.',
@@ -725,7 +725,7 @@ export function alternatives(plan: z.infer<typeof modelPlanSchema>): z.infer<typ
   if (!plan.nodes.some((n) => n.anyOf !== undefined)) return plan;
   const fromRoot = new Set((plan.hops ?? []).filter((h) => h.from === 0).map((h) => h.to));
   const sizes = new Map<number, number>();
-  plan.nodes.forEach((n, i) => { if (n.anyOf !== undefined && i > 0 && fromRoot.has(i) && n.required !== true && n.excluded !== true) sizes.set(n.anyOf, (sizes.get(n.anyOf) ?? 0) + 1); });
+  plan.nodes.forEach((n, i) => { if (n.anyOf !== undefined && i > 0 && fromRoot.has(i) && n.required !== true) sizes.set(n.anyOf, (sizes.get(n.anyOf) ?? 0) + 1); });
   return {
     ...plan,
     nodes: plan.nodes.map((n, i) => {
@@ -796,7 +796,39 @@ export function namesIn(question: string): string[] {
   return [...new Set(out)];
 }
 
-export function leftOut(question: string, plan: QueryPlan, parameters: PlanParameters): { numbers: string[]; negation: boolean; unused: string[]; share: boolean; unasked: string[]; names: string[] } | undefined {
+/**
+ * ENG-847: alternatives the plan does not hold as alternatives. A record with none of a linked kind (a node excluded, no
+ * condition on it) beside one that must have such a record by the same link, outside one anyOf group with it, can never
+ * match: "placed without approval, or approved after it was placed" planned as both. And a question listing alternatives
+ * ("an inspection, concession or sign-off outstanding") planned with every linked condition required.
+ */
+export function alternativesIn(question: string, plan: QueryPlan): string[] {
+  const out: string[] = [];
+  const via = (i: number) => plan.hops.find((h) => h.to === i);
+  for (const [i, n] of plan.nodes.entries()) {
+    if (n.excluded !== true || n.filters.length > 0) continue;
+    const hop = via(i);
+    if (hop === undefined) continue;
+    const clash = plan.nodes.findIndex((m, j) => {
+      const other = via(j);
+      return j !== i && m.excluded !== true && other !== undefined && other.from === hop.from && other.linkTypeId === hop.linkTypeId
+        && !(m.anyOf !== undefined && m.anyOf === n.anyOf);
+    });
+    if (clash >= 0) {
+      out.push(`node ${i} says there is no linked record by this link while node ${clash} needs one by the same link, so no record can match: `
+        + `where the question means one or the other ("without one, or ..."), put node ${i} in node ${clash}'s anyOf group (give both the same anyOf)`);
+    }
+  }
+  const plain = question.replace(/\b(one|two|three|\d+) or more\b|\bmore or less\b|\bor so\b/gi, '');
+  const conditioned = plan.nodes.filter((n, i) => i > 0 && (n.filters.length > 0 || n.excluded === true || n.required === true));
+  if (/\b(or|either)\b/i.test(plain) && conditioned.length >= 2 && plan.nodes.every((n) => n.anyOf === undefined)) {
+    out.push('the question asks for records with any of several things (it says "or"), but the plan requires every linked condition: '
+      + 'put the linked nodes that are alternatives in one anyOf group (the same anyOf number), keeping required only what every record must have');
+  }
+  return out;
+}
+
+export function leftOut(question: string, plan: QueryPlan, parameters: PlanParameters): { numbers: string[]; negation: boolean; unused: string[]; share: boolean; unasked: string[]; names: string[]; alternatives: string[] } | undefined {
   const text = JSON.stringify({ parameters, limit: plan.limit ?? null, calculate: plan.calculate ?? [], periods: plan.nodes.map((n) => n.period ?? null), history: plan.history ?? null, asOf: plan.asOf ?? null });
   const said = [...question.matchAll(/(?<![\w-])\d[\d,]*(?:\.\d+)?(?![\w-])/g)].map((m) => m[0].replace(/,/g, ''));
   const numbers = said.filter((n) => {
@@ -827,8 +859,9 @@ export function leftOut(question: string, plan: QueryPlan, parameters: PlanParam
   // can't deliver" planned over every supplier's orders. Matched by its first word, in any case, among the parameters.
   const values = JSON.stringify(parameters).toLowerCase();
   const names = namesIn(question).filter((n) => !values.includes(n.split(' ')[0]!.toLowerCase()));
-  return numbers.length === 0 && !negation && unused.length === 0 && !share && unasked.length === 0 && names.length === 0 ? undefined
-    : { numbers, negation, unused, share, unasked, names };
+  const alternatives = alternativesIn(question, plan);
+  return numbers.length === 0 && !negation && unused.length === 0 && !share && unasked.length === 0 && names.length === 0 && alternatives.length === 0 ? undefined
+    : { numbers, negation, unused, share, unasked, names, alternatives };
 }
 
 /**

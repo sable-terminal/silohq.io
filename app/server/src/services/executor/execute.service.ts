@@ -1335,8 +1335,9 @@ export class Run {
         for (const o of this.population[0]!) {
           const mine = this.links.get(o.id);
           const linked = (mine?.get(hop.index) ?? []).filter((t) => alive.has(t.id));
-          mine?.set(hop.index, linked);
-          if (linked.length > 0) reached.add(o.id);
+          // ENG-847: an alternative of "none of these" is met by a record reaching none of them.
+          mine?.set(hop.index, excluded ? [] : linked);
+          if (excluded ? linked.length === 0 : linked.length > 0) reached.add(o.id);
         }
         continue;
       }

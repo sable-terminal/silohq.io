@@ -447,7 +447,8 @@ export const queryPlan = z.strictObject({
   plan.nodes.forEach((n, i) => {
     if (n.anyOf === undefined) return;
     if (i === 0) issue(['nodes', 0, 'anyOf'], 'the root has no parent to narrow');
-    if (n.required === true || n.excluded === true) issue(['nodes', i, 'anyOf'], 'an alternative is neither required nor excluded: any one of its group is enough');
+    // ENG-847: an alternative may be "none of these" (excluded): a record with none of its linked kind is kept by it.
+    if (n.required === true) issue(['nodes', i, 'anyOf'], 'an alternative is not required: any one of its group is enough');
     if (!plan.hops.some((h) => h.to === i && h.from === 0)) issue(['nodes', i, 'anyOf'], 'an alternative is reached from the root');
     groups.set(n.anyOf, (groups.get(n.anyOf) ?? 0) + 1);
   });
