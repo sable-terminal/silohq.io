@@ -56,6 +56,19 @@ export function recordOutcome(operation: string, error?: unknown): void {
   });
 }
 
+// A process signal as a gauge, silo.<name> (ENG-758): the same number the Fleet agent's release gates read, sent
+// to the collector so the cell's monitoring can page on it (operations doc, section 2). Read when the metrics are
+// collected; a signal that has no value then is left out. One gauge per name, however often it is registered.
+const observed = new Set<string>();
+export function observeSignal(name: string, read: () => Promise<number | undefined>): void {
+  if (observed.has(name) || !/^[a-z][a-z0-9_]{0,62}$/.test(name)) return;
+  observed.add(name);
+  meter().createObservableGauge(`silo.${name}`).addCallback(async (result) => {
+    const value = await read().catch(() => undefined);
+    if (value !== undefined && Number.isFinite(value)) result.observe(value);
+  });
+}
+
 // "A value found anywhere outside the table above is a SEV1" (spec 8.5); pages (spec 13.2).
 export function recordRedactionViolation(kinds: string[]): void {
   const counter = meter().createCounter('silo.redaction_violations');

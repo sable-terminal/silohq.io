@@ -4,6 +4,7 @@
 // a caller or anything a request carried.
 
 import { LATENCY_BUCKETS_MS, type ProcessSignals } from '../contracts/fleet-control/signals.contract.ts';
+import { observeSignal } from './telemetry.infra.ts';
 
 export interface RequestSignals {
   /** One answered request: its status, how long it took, and whether its latency counts (no extended bound). */
@@ -38,6 +39,7 @@ export function createRequestSignals(): RequestSignals {
     },
     gauge(name, read) {
       gauges.set(name, read);
+      observeSignal(name, read);
     },
     async snapshot() {
       const read: Record<string, number> = {};
