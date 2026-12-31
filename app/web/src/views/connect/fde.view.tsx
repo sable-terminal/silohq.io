@@ -736,7 +736,9 @@ function Escalations({ engagement }: { engagement: Engagement }) {
   const tasks = useQuery('listFdeTasks', { params: { engagementId: engagement.id } });
   const subjects = [
     ...(proposals.data?.proposals ?? []).map((p) => ({
-      value: `proposal:${p.id}`, label: `${KIND[p.kind]} (${PROPOSAL_STATE[p.status].toLowerCase()})${STEPS[stepOf(p.stageNumber)] === undefined ? '' : `, ${STEPS[stepOf(p.stageNumber)]!.title}`}`,
+      // Named as the Proposals tab names it, so two of a kind are told apart.
+      value: `proposal:${p.id}`, label: `${KIND[p.kind]}${((n) => (n === '' ? '' : `: ${n}`))(String(p.payload['apiName'] ?? p.payload['name'] ?? p.payload['displayName'] ?? ''))}`
+        + ` (${PROPOSAL_STATE[p.status].toLowerCase()})${STEPS[stepOf(p.stageNumber)] === undefined ? '' : `, ${STEPS[stepOf(p.stageNumber)]!.title}`}`,
     })),
     ...(tasks.data?.tasks ?? []).filter((t) => t.status === 'failed' || t.status === 'partial').map((t) => ({
       value: `task:${t.id}`, label: `A ${t.status === 'failed' ? 'failed' : 'part-done'} task: ${t.kind.replaceAll('_', ' ')}`,
