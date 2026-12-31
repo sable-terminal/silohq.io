@@ -50,7 +50,7 @@ function Library() {
   const threads = useQuery('listAskThreads', { query: { archived: 'false', limit: 200 } }, { staleMs: 60_000 });
   const repeated = repeatedWork(threads.data?.threads ?? []).filter((r) => !skills.some((s) => s.name.toLowerCase() === r.title.toLowerCase()))[0];
   return (
-    <Page title="Skills" description="How work is done here. Describe a piece of work and Silo writes the skill; it is tried, then approved by someone who did not write it, before anyone relies on it."
+    <Page title="Skills" description="How work is done here. Describe a piece of work and Silo writes the skill."
       actions={<span className={styles.row}>
         <Button icon="upload" onClick={() => set({ import: '1' })}>Import a skill</Button>
         <Button variant="primary" icon="sparkle" onClick={() => set({ new: '1' })}>New skill</Button>
@@ -61,12 +61,12 @@ function Library() {
             handedOver.description = `In Ask I keep starting the same piece of work: "${repeated.title}" (${repeated.count} times in the last 90 days). Turn it into a skill that does it the same way each time: what it starts from, what it looks up, what it checks and what it hands over.`;
             set({ new: '1' });
           }}>Keep it as a skill</Button>}>
-          You have started {repeated.count} conversations in Ask like &ldquo;{repeated.title}&rdquo; in the last 90 days. As a skill it is done the same way each time, every value traced, and checked before anyone relies on it.
+          You have started {repeated.count} conversations in Ask like &ldquo;{repeated.title}&rdquo; in the last 90 days. As a skill it is done the same way each time.
         </Banner>
       ) : null}
       <QueryView query={list} what="Skills" isEmpty={() => skills.length === 0}
         empty={<EmptyState icon="sparkle" title="No skills yet" action={<Button variant="primary" icon="sparkle" onClick={() => set({ new: '1' })}>New skill</Button>}>
-          Describe a piece of work you do (where it starts, what you look up, what you check, what you hand over), attach a sample and your templates, and Silo writes the skill.
+          Describe a piece of work you do, attach a sample and your templates, and Silo writes the skill.
         </EmptyState>}>
         {() => (
           <DataTable label="Skills" rows={skills} rowKey={(s) => s.id} rowHref={(s) => skillHref(s.id)} columns={[
@@ -101,7 +101,7 @@ function ImportSkill({ onClose }: { onClose: () => void }) {
   const made = imp.data;
   return (
     <Dialog open onClose={onClose} title="Import a skill" size="md" busy={imp.pending}
-      description="A skill exported as a folder (a .silo-skill.zip file), from this organisation or another. It becomes a new draft of yours, with its templates, and someone else approves it before anyone relies on it.">
+      description="A .silo-skill.zip file. It becomes a draft for someone else to approve.">
       <form className={styles.stack} onSubmit={async (e) => {
         e.preventDefault();
         if (file === undefined) return;
@@ -150,7 +150,7 @@ function NewSkill({ onClose }: { onClose: () => void }) {
   const ready = description.trim().length >= 10;
   return (
     <Dialog open onClose={onClose} title="New skill" size="lg" busy={draft.pending}
-      description="Silo writes the skill from your words and what you attach: where every value comes from, the checks it makes, and the deliverables in your own templates.">
+      description="Silo writes the skill from your words and what you attach.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         if (!ready) return;
@@ -167,7 +167,7 @@ function NewSkill({ onClose }: { onClose: () => void }) {
       }}>
         <TextArea label="What is the work?" required rows={7} maxLength={8000} value={description} onChange={(e) => setDescription(e.target.value)} data-autofocus
           placeholder="For example: every batch I get a spreadsheet from production. For each component I look its batch up in the ERP for the lot and date code, and its part in the PLM system for the PAD issue and variant, check the test reports are there, compare it with the as-designed list, and write it up in our as-built template."
-          hint="Say where it starts, what you look up and where, what you check, and what you hand over. Silo never guesses a value: what it cannot find is flagged for you." />
+          hint="Where it starts, what you look up, what you check, and what you hand over." />
         <TextField label="Name" maxLength={200} value={name} onChange={(e) => setName(e.target.value)} hint="Optional: leave it blank and Silo names it." />
         <FileField label="A sample of what it starts from" accept=".xlsx,.csv,.tsv" onFiles={(f) => setSample(f[0])}
           hint="A spreadsheet or CSV. Silo reads its column headers to write the skill; its rows are only used when you try it." />
@@ -315,8 +315,8 @@ function AskForChange({ skillId, initial, onClose }: { skillId: string; initial:
         });
       }}>
         <TextArea label="What should change?" rows={6} required value={request} onChange={(e) => setRequest(e.target.value)}
-          hint="In your own words: a value it should read from somewhere else, a check it should make, a column to add, a template that changed. Silo keeps everything else as it is." />
-        <p className={styles.muted}>The change becomes a new draft version. The version in use stays in use until the new one passes the skill&rsquo;s test cases and someone else approves it.</p>
+          hint="In your own words, what should change." />
+        <p className={styles.muted}>The change becomes a draft. The current version stays in use until it is approved.</p>
         <EffortSlider value={effort} onChange={setEffort} />
         {ask.error !== undefined ? <ErrorMessage error={ask.error} /> : null}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" icon="sparkle" pending={ask.pending} disabled={request.trim().length < 5}>Make the change</Button></FormActions>
@@ -394,7 +394,7 @@ function SkillTests({ skillId, version, def }: { skillId: string; version: numbe
         the same values, and the same things flagged for a person. Keep one from a finished piece of work with “Keep as a test case”.
       </p>
       <QueryView query={list} what="Test cases" isEmpty={(d) => d.tests.length === 0}
-        empty={<EmptyState icon="check" title="No test cases yet">Open a piece of work done with this skill and choose “Keep as a test case”: its answers become what every later version must give.</EmptyState>}>
+        empty={<EmptyState icon="check" title="No test cases yet">Open a finished piece of work and choose “Keep as a test case”.</EmptyState>}>
         {(d) => (
           <>
             <DataTable label="Test cases" rows={d.tests} rowKey={(t) => t.id} columns={[
@@ -480,7 +480,7 @@ function DefinitionEditor({ skillId, version }: { skillId: string; version: { pr
       }}>
         <TextArea label="SKILL.md (the procedure)" rows={10} value={procedure} onChange={(e) => setProcedure(e.target.value)} className={styles.code} />
         <TextArea label="Definition" rows={24} value={text} onChange={(e) => setText(e.target.value)} className={styles.code} spellCheck={false} error={problem}
-          hint="What Silo runs: inputs, items, lookups, fields with their sources and rules, checks, comparison and deliverables. Saved as a draft; approved by someone else before it is used." />
+          hint="What Silo runs. Saved as a draft for someone else to approve." />
         {save.error !== undefined ? <ErrorMessage error={save.error} /> : null}
         <FormActions><Button type="submit" variant="primary" pending={save.pending} blocked={save.blocked}>Save as a draft</Button></FormActions>
       </form>

@@ -47,11 +47,9 @@ function PaymentRequired({ mayPay }: { mayPay: boolean }) {
       <section className={own.card} aria-labelledby="payment-required">
         <h1 id="payment-required" className={own.title}>{mayPay ? 'Pay for your plan to start' : `${organisation} has not been paid for yet`}</h1>
         {mayPay ? (
-          <p className={own.text}>{organisation} is set up, but its plan has not been paid for. Nothing can be added or changed in it until it is,
-            and Silo opens as soon as the payment arrives.</p>
+          <p className={own.text}>{organisation} is set up, but its plan hasn&apos;t been paid for yet.</p>
         ) : (
-          <p className={own.text}>Silo opens for you once whoever bought it finishes paying for its plan. They can do that from Settings › Billing;
-            this page opens on its own when they have.</p>
+          <p className={own.text}>Silo opens once whoever bought it pays for its plan, from Settings › Billing.</p>
         )}
         <div className={own.actions}>
           {mayPay ? <LinkButton href={PAYING_PAGE} variant="primary">Pay for your plan</LinkButton> : null}

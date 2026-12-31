@@ -163,7 +163,7 @@ function WrongReading({ patternId, role }: { patternId: string; role: string }) 
         const r = await decide.run({ params: { patternId }, body: { decision: 'reject', reason: `Not the ${role}, as Silo's AI read it` } });
         if (!r.ok) return;
         setDone(true);
-        say('The link is rejected in your name: answers stop using it now, and this answer is worked out again when asked. You can undo it on the link.');
+        say('Link rejected. Answers stop using it. You can undo this on the link.');
       }}>It is not the {role}</Button>
       {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
     </>

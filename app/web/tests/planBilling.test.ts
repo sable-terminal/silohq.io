@@ -132,7 +132,7 @@ describe('a self-serve plan on the billing page (ENG-744)', { skip }, () => {
     await unpaid.waitForURL(/\/sign-in\//);
     await signIn(unpaid, 'root@india.example', PASSWORD, 'india');
     await unpaid.getByRole('heading', { name: 'Pay for your plan to start' }).waitFor();
-    await unpaid.getByText('India Works is set up, but its plan has not been paid for.', { exact: false }).waitFor();
+    await unpaid.getByText('India Works is set up, but its plan hasn\'t been paid for yet.', { exact: false }).waitFor();
     await shot(unpaid, 'billing-payment-required');
     await unpaid.getByRole('link', { name: 'Pay for your plan' }).click();
     await unpaid.waitForURL(`${origin}/settings/billing/`);

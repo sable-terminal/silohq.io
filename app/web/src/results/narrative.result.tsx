@@ -104,7 +104,7 @@ function ReasonItThrough({ queryId, question, followUps }: { queryId: string; qu
           {data.narrative.caveats.length > 0 ? (
             <><h4 className={styles.narrativeHead}>What the answers cannot tell</h4><ul className={styles.narrativeList}>{data.narrative.caveats.map((e, i) => <li key={i}>{e}</li>)}</ul></>
           ) : null}
-          <p className={styles.muted}>Reasoned by Silo&rsquo;s AI from the answers above and the {plural(answered, 'question')} it asked; every figure is one Silo computed. Check the ones you act on.</p>
+          <p className={styles.muted}>Written by Silo&rsquo;s AI from the answers above and the {plural(answered, 'question')} it asked. Check the figures you act on.</p>
         </section>
       ) : null}
     </div>

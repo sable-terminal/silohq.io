@@ -50,7 +50,7 @@ function YourWork() {
   const version = useQuery('getSkillVersion', skill === undefined ? null : { params: { skillId: skill.id, version: skill.approvedVersion! } });
   const rows = runs.data?.runs ?? [];
   return (
-    <Page title="Your work" description="Work you do with Silo. Each run finds every value from where its skill says, flags what it cannot settle, and produces the deliverables once you have."
+    <Page title="Your work" description="Work you do with Silo. It finds every value, flags what it can&apos;t settle, and produces the deliverables."
       actions={<Button variant="primary" icon="play" onClick={() => setChoosing(true)}>Start work</Button>}>
       <QueryView query={runs} what="Your work" isEmpty={() => rows.length === 0}
         empty={<EmptyState icon="work" title="No work yet" action={<Button variant="primary" icon="play" onClick={() => setChoosing(true)}>Start work</Button>}>
@@ -107,7 +107,7 @@ export function StartWork({ skillId, version, def, sample, onClose }: { skillId:
   const finished = (useQuery('listWorkRuns', { query: {} }).data?.runs ?? []).filter((r) => r.state === 'produced' && r.skillId !== skillId);
   const missing = def.inputs.filter((i) => i.required && (i.kind === 'value' ? (values[i.key] ?? '').trim() === '' : files[i.key] === undefined && (fromRun[i.key] ?? '') === ''));
   return (
-    <Dialog open onClose={onClose} title="Start the work" size="md" busy={start.pending} description="Silo reads what you give it as you, finds every value it needs, and shows you what it found and what it could not settle.">
+    <Dialog open onClose={onClose} title="Start the work" size="md" busy={start.pending} description="Silo shows what it found and what it couldn&apos;t settle.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const inputs: Record<string, { upload: { name: string; contentBase64: string } } | { value: string | number | boolean | null } | { fromRun: string }> = {};
@@ -289,7 +289,7 @@ function RunPage({ runId }: { runId: string }) {
                   <ul className={styles.plainList}>{def!.publish!.map((p) => (
                     <li key={p.key}><strong>{p.label}</strong> <span className={styles.muted}>through the Action {p.actionType}, {p.per === 'work' ? 'once for the whole piece of work' : `for each of the ${evidence.items.filter((it) => !it.excluded).length} items kept`}</span></li>
                   ))}</ul>
-                  <p className={styles.muted}>Each is proposed as you, and goes through its Action&rsquo;s own approvals before anything is written. You can follow and undo each one under Changes.</p>
+                  <p className={styles.muted}>Each is approved before anything is written. Follow or undo each under Changes.</p>
                   <div className={styles.row}><Button variant="primary" icon="send" pending={publish.pending} blocked={publish.blocked}
                     onClick={() => void publish.run({ params: { runId }, body: { lockVersion: run.lockVersion } }).then((r) => r.ok && say(`Proposed: ${r.data.published.filter((p) => p.mutationId !== null).length} of ${r.data.published.length}`))}>Publish</Button></div>
                 </div>
@@ -333,7 +333,7 @@ function KeepAsTest({ runId, skillName, onClose }: { runId: string; skillName: s
           if (r.ok) { say('Kept: every new version of the skill is tested on it before it is approved'); onClose(); }
         });
       }}>
-        <p className={styles.muted}>What it started from, and the answers as you settled them, become a case every new version of this skill must answer the same way: the same values, and the same things flagged for a person. A version that answers differently is not approved.</p>
+        <p className={styles.muted}>Every new version of this skill must give the same answers for it.</p>
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} />
         {keep.error !== undefined ? <ErrorMessage error={keep.error} /> : null}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={keep.pending} disabled={name.trim() === ''}>Keep it</Button></FormActions>
