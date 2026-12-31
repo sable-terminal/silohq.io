@@ -169,3 +169,15 @@
     justify-content: flex-start;
   }
 }
+
+/* ENG-856: Silo's "nothing here yet" farm at the card's head, grown with the window by globals.css. */
+.art {
+  display: block;
+  width: 220px;
+  max-width: 100%;
+  margin-bottom: 6px;
+}
+
+.art svg {
+  width: 100%;
+}

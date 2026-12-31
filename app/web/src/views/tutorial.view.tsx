@@ -14,6 +14,7 @@
 import type { ReactNode } from 'react';
 import { LinkButton } from '../components/button.component.tsx';
 import { Icon, type IconName } from '../components/icon.component.tsx';
+import { NothingYet } from '../components/nothingYet.component.tsx';
 import { Ghost, type GhostShape } from '../components/states.component.tsx';
 import { usePermit, useQuery } from '../data/query.data.ts';
 import { useVocabulary } from '../hooks/vocabulary.hook.ts';
@@ -42,16 +43,16 @@ const NEW_SILO = { label: 'New Silo', href: '/siloes/overview/?new=1' };
 export const TUTORIALS = {
   // Explorer
   'explorer.types': { need: ['connection'], steps: [
-    { icon: 'sparkle', title: 'Derive the types', copy: 'Silo drafts types, their properties and links from what a connection holds; you confirm each.', link: { label: 'Make the model', href: '/ontology/derive/' } },
-    { icon: 'ontology', title: 'Or define one yourself', copy: 'Name a type, its properties and the system each is read from, as a proposal.', link: { label: 'Open the model', href: '/ontology/model/' } },
+    { icon: 'sparkle', title: 'Derive the types', copy: 'Silo drafts them from a connection. You confirm each.', link: { label: 'Make the model', href: '/ontology/derive/' } },
+    { icon: 'ontology', title: 'Or define one yourself', copy: 'Name a type and its properties.', link: { label: 'Open the model', href: '/ontology/model/' } },
   ] },
   'explorer.sets': { need: ['types'], steps: [
     { icon: 'filter', title: 'Narrow a type', copy: 'In Object types, filter a type down to the objects you want.', link: { label: 'Object types', href: '/explorer/types/' } },
-    { icon: 'star', title: 'Save it as a set', copy: 'The set keeps the filters and is read again whenever it is opened, in views, apps and Crons.' },
+    { icon: 'star', title: 'Save it as a set', copy: 'It keeps your filters and stays up to date.' },
   ] },
   'explorer.findings': { need: ['types'], steps: [
     { icon: 'eye', title: 'Configure detectors', copy: 'Choose what Silo looks for in your data.', link: { label: 'Detectors', href: '/ontology/detectors/' } },
-    { icon: 'sparkle', title: 'Read its findings', copy: 'What a detector notices is ranked here by what matters, with what it references and why.' },
+    { icon: 'sparkle', title: 'Read its findings', copy: 'What Silo spots, ranked by importance.' },
   ] },
   // Clones
   'clones.saved': { need: ['types'], steps: [
@@ -60,24 +61,24 @@ export const TUTORIALS = {
   ] },
   'clones.estate': { need: ['connection'], steps: [
     { icon: 'object', title: 'Derive its types', copy: 'What a connection holds becomes object types the estate counts.', link: { label: 'From a system', href: '/ontology/derive/' } },
-    { icon: 'clones', title: 'See the estate', copy: 'Every connected system, the types it feeds, the agents that reach it and its change streams, each with its health.' },
+    { icon: 'clones', title: 'See the estate', copy: 'Every connected system and its health.' },
   ] },
   'clones.states': { need: ['types'], steps: [
     { icon: 'success', title: 'Propose a state rule', copy: 'How live values become states such as running, alarm or offline.' },
-    { icon: 'check', title: 'Confirm it', copy: 'A rule applies once confirmed; say how old a value may be before it shows as stale.' },
+    { icon: 'check', title: 'Confirm it', copy: 'It applies once confirmed.' },
   ] },
   'clones.spatial': { need: ['types'], steps: [
     { icon: 'upload', title: 'Register a plan or model', copy: 'A site plan or a 3D model for objects to be placed on.' },
-    { icon: 'map', title: 'Place objects', copy: 'Place objects and anchors on it; the canvas draws them there as they change.', link: { label: 'Canvas', href: '/clones/canvas/' } },
+    { icon: 'map', title: 'Place objects', copy: 'Place objects on it. They update live.', link: { label: 'Canvas', href: '/clones/canvas/' } },
   ] },
   // Studio
   'studio.apps': { need: ['types'], steps: [
-    { icon: 'studio', title: 'Start an app', copy: 'From a template bound to your own types, or a blank page of widgets over object sets.' },
+    { icon: 'studio', title: 'Start an app', copy: 'Start from a template or a blank page.' },
     { icon: 'share', title: 'Release and publish', copy: 'Have it reviewed and released, then publish it to the teams who use it.' },
   ] },
   'studio.layouts': { need: ['types'], steps: [
     { icon: 'panelRight', title: 'Design a layout', copy: 'For a type, starting from its generated layout.' },
-    { icon: 'check', title: 'Have it approved', copy: 'Once approved it replaces the generated layout for everyone who opens that type.' },
+    { icon: 'check', title: 'Have it approved', copy: 'Once approved, everyone sees it.' },
   ] },
   'studio.pipelines': { need: ['connection'], steps: [
     { icon: 'edit', title: 'Build a pipeline', copy: 'Transform data, and preview it before it runs.' },
@@ -85,7 +86,7 @@ export const TUTORIALS = {
   ] },
   'studio.measurements': { need: ['types'], steps: [
     { icon: 'cube', title: 'Describe a part', copy: 'Its features, datums and tolerances.' },
-    { icon: 'upload', title: 'Measure a scan', copy: 'See where the scan deviates from the design, and mating parts’ gaps and shims.' },
+    { icon: 'upload', title: 'Measure a scan', copy: 'See where the scan differs from the design.' },
   ] },
   'studio.workbooks': { need: ['types'], steps: [
     { icon: 'table', title: 'Make a workbook', copy: 'Formulas over live ranges of your objects.' },
@@ -130,7 +131,7 @@ export const TUTORIALS = {
   ] },
   'scenarios.branches': { need: ['types'], steps: [
     { icon: 'branch', title: 'Open a branch', copy: 'Stage Actions in it.' },
-    { icon: 'scenarios', title: 'Compare it', copy: 'See their effects before anything runs; settle any clashes, then turn them into real proposals.' },
+    { icon: 'scenarios', title: 'Compare it', copy: 'See the effects before anything runs.' },
   ] },
   'scenarios.graph': { need: ['types'], steps: [
     { icon: 'sparkle', title: 'Find dependencies', copy: 'What depends on what, from the model and from history.' },
@@ -142,13 +143,13 @@ export const TUTORIALS = {
   ] },
   // Governance
   'governance.approvals': { need: ['routing'], steps: [
-    { icon: 'play', title: 'A change is proposed', copy: 'An Action, a purge, a scan or a declassification that needs approval waits here.' },
+    { icon: 'play', title: 'A change is proposed', copy: 'Anything that needs approval waits here.' },
     { icon: 'eye', title: 'Decide', copy: 'See exactly what would change and what it affects, then approve or reject.' },
   ] },
   'governance.changes': { steps: [
     { icon: 'play', title: 'Propose an Action', copy: 'On an object, from Explore.', link: { label: 'Object types', href: '/explorer/types/' } },
     { icon: 'check', title: 'It is approved and runs', copy: 'As your approval routing asks.' },
-    { icon: 'undo', title: 'Read its receipt', copy: 'Every executed Action is listed here with its receipt; revert one if you must.' },
+    { icon: 'undo', title: 'Read its receipt', copy: 'Every Action run, with its receipt. You can undo one.' },
   ] },
   'governance.crons': { steps: [
     { icon: 'cron', title: 'Create a Cron', copy: 'What it watches, and when.' },
@@ -167,8 +168,8 @@ export const TUTORIALS = {
   ] },
   // Connect
   'connect.connections': { steps: [
-    { icon: 'plug', title: 'Pick the system', copy: 'From the catalogue; or, if it is not there, give the address of its API documentation and Silo writes its connector.' },
-    { icon: 'check', title: 'Sign in and test it', copy: 'Its page takes you through signing in, a test read and going live, one step at a time.' },
+    { icon: 'plug', title: 'Pick the system', copy: 'Pick it from the catalogue, or give its API docs.' },
+    { icon: 'check', title: 'Sign in and test it', copy: 'Its page walks you through each step.' },
     { icon: 'object', title: 'Turn it into object types', copy: 'So people can find, query and ask about what it holds.', link: { label: 'Object types', href: '/ontology/derive/' } },
   ] },
   'connect.agents': { steps: [
@@ -177,17 +178,17 @@ export const TUTORIALS = {
     { icon: 'plug', title: 'Connect through it', copy: 'Connections to systems on your network run through the pool.' },
   ] },
   'connect.builder': { steps: [
-    { icon: 'document', title: 'Describe the system', copy: 'From its documentation or a description file; or write the connector yourself.' },
+    { icon: 'document', title: 'Describe the system', copy: 'From its docs or a file, or write it yourself.' },
     { icon: 'play', title: 'Try it', copy: 'Read a little from the system and look at what comes back.' },
     { icon: 'check', title: 'Publish it', copy: 'Its tests run; then anyone may connect with it.' },
   ] },
   'connect.industrial': { need: ['agent'], steps: [
     { icon: 'building', title: 'Add an endpoint', copy: 'An OPC UA or MQTT plant system; verify it.' },
-    { icon: 'shield', title: 'Declare writable points', copy: 'Their risk and test-safe values; actuation needs an allow-list entry, requested and decided.' },
+    { icon: 'shield', title: 'Declare writable points', copy: 'Their risk and safe test values.' },
   ] },
   'connect.oauthApps': { steps: [
-    { icon: 'key', title: 'Make an app at the provider', copy: 'A connection\'s page shows the steps, written from the provider\'s own pages.' },
-    { icon: 'check', title: 'Register it here', copy: 'Its client ID and secret; Silo signs in through it, and you can revoke it at any time.' },
+    { icon: 'key', title: 'Make an app at the provider', copy: 'A connection\'s page shows the steps.' },
+    { icon: 'check', title: 'Register it here', copy: 'Its client ID and secret. You can revoke it any time.' },
   ] },
   'connect.webhooks': { steps: [
     { icon: 'send', title: 'Add a destination', copy: 'The address of the system to tell.' },
@@ -197,7 +198,7 @@ export const TUTORIALS = {
   'studio.engineer': { steps: [
     { icon: 'sparkle', title: 'Say what to build or improve', copy: 'In your own words. You own the work and sign off each step.' },
     { icon: 'ask', title: 'Answer its questions', copy: 'It asks what it cannot work out from your systems.' },
-    { icon: 'check', title: 'Accept what it proposes', copy: 'Actions, apps, checks and dashboards, each step in order. Nothing changes until someone accepts it.' },
+    { icon: 'check', title: 'Accept what it proposes', copy: 'Each step in order. Nothing changes until it\'s accepted.' },
   ] },
   'connect.discovery': { need: ['agent'], steps: [
     { icon: 'search', title: 'Authorise a scan', copy: 'Each scan is authorised and approved on its own.' },
@@ -226,10 +227,10 @@ export const TUTORIALS = {
   ] },
   'ontology.branches': { need: ['types'], steps: [
     { icon: 'branch', title: 'Open a branch', copy: 'Change the model in it.' },
-    { icon: 'check', title: 'Propose it', copy: 'Someone else reviews it before it applies; bring it up to date or abandon it at any time.' },
+    { icon: 'check', title: 'Propose it', copy: 'Someone else reviews it before it applies.' },
   ] },
   'ontology.resolution': { need: ['connection'], steps: [
-    { icon: 'link', title: 'Run resolution', copy: 'Which records in different systems are the same thing: confirm or reject pairs and splits.' },
+    { icon: 'link', title: 'Run resolution', copy: 'Confirm which records are the same thing.' },
     { icon: 'check', title: 'Declare field authorities', copy: 'Which system wins each field.' },
   ] },
   'ontology.derive': { need: ['connection'], steps: [
@@ -237,7 +238,7 @@ export const TUTORIALS = {
     { icon: 'check', title: 'Confirm the decisions', copy: 'The types, properties and links drafted from it.' },
   ] },
   'ontology.aliases': { need: ['connection'], steps: [
-    { icon: 'sparkle', title: 'Profile it', copy: 'Its fields are listed once you look at them under Organisation model › From a system.', link: { label: 'From a system', href: '/ontology/derive/' } },
+    { icon: 'sparkle', title: 'Profile it', copy: 'See its fields under Organisation model › From a system.', link: { label: 'From a system', href: '/ontology/derive/' } },
     { icon: 'edit', title: 'Name its fields', copy: 'Plain names for cryptic fields.' },
   ] },
   // Files
@@ -278,7 +279,7 @@ export const TUTORIALS = {
     { icon: 'send', title: 'Send points', copy: 'Read it back from a time-series property.' },
   ] },
   'siloes.warehouse': { need: ['siloes'], steps: [
-    { icon: 'table', title: 'Create the Warehouse', copy: 'Your whole business as Silo maps it, kept in step, where you choose to keep it.' },
+    { icon: 'table', title: 'Create the Warehouse', copy: 'Your whole business as Silo sees it, kept up to date.' },
     { icon: 'key', title: 'Grant SQL access', copy: 'For analysis in the tools you already use.' },
   ] },
   'siloes.purges': { need: ['siloes'], steps: [
@@ -365,7 +366,7 @@ function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactN
       const n = vocabulary?.objectTypes.length;
       const ok = n !== undefined && n > 0;
       done &&= ok;
-      steps.push({ icon: 'object', title: 'Have object types', copy: 'The kinds of thing your systems hold, which everything here is over.', done: ok,
+      steps.push({ icon: 'object', title: 'Have object types', copy: 'The kinds of thing your systems hold.', done: ok,
         state: n === undefined ? 'Checking…' : ok ? `${plural(n, 'type')} you may see` : 'None yet',
         action: overrides.types ?? <LinkButton href="/explorer/types/" size="sm" variant="primary">Set up object types</LinkButton> });
     }
@@ -373,23 +374,23 @@ function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactN
       const live = connections.data?.connections.filter((c) => c.status === 'active').length;
       const ok = live !== undefined && live > 0;
       done &&= ok;
-      steps.push({ icon: 'plug', title: 'Connect a system', copy: 'The system this reads; Silo reads it where it is.', done: ok,
-        state: canConnect === false ? 'Done by someone who may add connections' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'connection')} live` : 'None live yet',
+      steps.push({ icon: 'plug', title: 'Connect a system', copy: 'The system this reads.', done: ok,
+        state: canConnect === false ? 'An admin does this' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'connection')} live` : 'None live yet',
         action: canConnect === false ? undefined : overrides.connection ?? <LinkButton href="/connect/connections/?new=1" size="sm" variant="primary" icon="plus">Add a connection</LinkButton> });
     }
     if (need === 'siloes') {
       const ok = siloes.data?.enabled === true;
       done &&= ok;
-      steps.push({ icon: 'siloes', title: 'Turn Siloes on', copy: 'What Silo keeps for you is kept in Siloes, only once they are on.', done: ok,
-        state: canSiloes === false ? 'Done by an administrator' : siloes.data === undefined ? 'Checking…' : ok ? 'On' : 'Off',
+      steps.push({ icon: 'siloes', title: 'Turn Siloes on', copy: 'Siloes keep copies of your data.', done: ok,
+        state: canSiloes === false ? 'An admin does this' : siloes.data === undefined ? 'Checking…' : ok ? 'On' : 'Off',
         action: canSiloes === false ? undefined : overrides.siloes ?? <LinkButton href="/siloes/overview/" size="sm" variant="primary">Turn Siloes on</LinkButton> });
     }
     if (need === 'agent') {
       const live = pools.data?.pools.filter((p) => p.status === 'active').reduce((n, p) => n + p.agents.length, 0);
       const ok = live !== undefined && live > 0;
       done &&= ok;
-      steps.push({ icon: 'agent', title: 'Enrol a Silo Agent', copy: 'Inside your network, for the systems Silo cannot reach from outside.', done: ok,
-        state: canAgents === false ? 'Done by someone who manages agents' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'agent')} enrolled` : 'None yet',
+      steps.push({ icon: 'agent', title: 'Enrol a Silo Agent', copy: 'For systems inside your network.', done: ok,
+        state: canAgents === false ? 'An admin does this' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'agent')} enrolled` : 'None yet',
         action: canAgents === false ? undefined : overrides.agent ?? <LinkButton href="/connect/agents/" size="sm" variant="primary">Enrol an agent</LinkButton> });
     }
     if (need === 'routing') {
@@ -398,8 +399,8 @@ function useNeeds(needs: readonly Need[], overrides: Partial<Record<Need, ReactN
       const ok = live !== undefined && live > 0;
       done &&= ok;
       // ENG-810: approval is never a default; what a person needs before anyone can approve, said where they set it up.
-      steps.push({ icon: 'check', title: 'Choose who approves', copy: 'Give someone a role that approves changes (Settings, Roles: "Approve or reject a proposed change") and access to the systems they approve for; a routing policy then says who approves what.', done: ok,
-        state: canRoute === false ? 'Done by someone who sets approval policies' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'policy', 'policies')} in force` : 'None yet',
+      steps.push({ icon: 'check', title: 'Choose who approves', copy: 'Give someone a role that approves changes, then set who approves what.', done: ok,
+        state: canRoute === false ? 'An admin does this' : live === undefined ? 'Checking…' : ok ? `${plural(live, 'policy', 'policies')} in force` : 'None yet',
         action: canRoute === false ? undefined : overrides.routing ?? <LinkButton href="/settings/approval-routing/" size="sm" variant="primary" iconEnd="arrowRight">Approval routing</LinkButton> });
     }
   }
@@ -428,7 +429,8 @@ export function Tutorial({ of, icon, title, children, action, needAction = {}, g
     <section className={styles.setup} aria-labelledby={`setup-${of.replace('.', '-')}`} data-grow="empty" data-setup="">
       <Ghost shape={ghost} />
       <div className={styles.card} data-empty-part="card">
-        <span className={styles.icon} aria-hidden="true" data-empty-part="icon"><Icon name={icon ?? tutorial.steps[0]!.icon} size={22} /></span>
+        {/* ENG-856: Silo's "nothing here yet" farm, as every place not yet set up shows. */}
+        <span className={styles.art} aria-hidden="true" data-empty-part="art"><NothingYet /></span>
         <h2 id={`setup-${of.replace('.', '-')}`} className={styles.title} data-empty-part="title">{title}</h2>
         {children !== undefined ? <p className={styles.lead} data-empty-part="detail">{children}</p> : null}
         <h3 className={styles.label}>To set it up</h3>
