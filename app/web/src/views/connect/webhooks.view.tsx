@@ -176,7 +176,7 @@ function WebhookDialog({ editing, onClose, onMade }: { editing?: Hook | undefine
   const valid = name.trim() !== '' && /^https:\/\/.+/.test(url.trim()) && events.size > 0;
   return (
     <Dialog open onClose={onClose} title={editing === undefined ? 'Add a webhook' : `Change ${editing.name}`} size="lg" busy={mutation.pending}
-      description="Silo posts each event you choose to this address as it happens, signed with a secret only you and Silo hold. Each one is sent only if its owner may see it then.">
+      description="Silo sends each event you choose to this address as it happens.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Name" required value={name} onChange={(e) => setName(e.target.value)} data-autofocus maxLength={120}
           hint="Yours to recognise it by, such as the system it feeds." error={fieldError(mutation.error, 'name')} />
@@ -190,10 +190,10 @@ function WebhookDialog({ editing, onClose, onMade }: { editing?: Hook | undefine
         </QueryView>
         {editing === undefined && held.managesAccounts && owners.length > 0 ? (
           <SelectField label="Owned by" value={owner} onChange={(e) => setOwner(e.target.value)}
-            hint="A service account's webhook keeps working when you leave, and is sent only what that account may see."
+            hint="A service account's webhook keeps working if you leave."
             options={[{ value: '', label: 'You' }, ...owners.map((p) => ({ value: p.id, label: `${p.name} (${p.kind === 'api_client' ? 'API client' : 'automation'})` }))]} />
         ) : null}
-        <p className={styles.muted}>Narrow it down if you like. Choose nothing below to send every event you chose.</p>
+        <p className={styles.muted}>Optional. Leave empty to send every event you chose.</p>
         <div className={styles.split}>
           <Choices legend="Risk" options={(Object.keys(RISK) as (keyof typeof RISK)[]).map((v) => ({ value: v, label: RISK[v] }))} chosen={risks} onChange={setRisks} />
           <Choices legend="Outcome (when an Action ran)" options={(Object.keys(OUTCOME) as (keyof typeof OUTCOME)[]).map((v) => ({ value: v, label: OUTCOME[v] }))} chosen={outcomes} onChange={setOutcomes} />
@@ -224,7 +224,7 @@ function SecretShown({ hook, secret, onClose }: { hook: Hook; secret: string; on
     <Dialog open onClose={onClose} title={`${hook.name}: its signing secret`} size="md">
       <div className={styles.stack} data-grow-host="">
         <Banner tone="warn" title="Copy the secret now: it is shown this once">
-          Give it to the system that receives the events, so it can check each one came from Silo. If it is lost, rotate it to get a new one.
+          Give it to the receiving system, so it can check each event came from Silo.
         </Banner>
         <SecretOnce label="Signing secret" value={secret} />
         <p className={styles.muted}>Each delivery carries Silo-Timestamp and Silo-Signature. The receiver checks them like this:</p>
@@ -254,7 +254,7 @@ function DeliveryDetails({ hook, delivery, onClose }: { hook: Hook; delivery: De
               { id: 'status', header: 'Answer', width: 'sm', cell: (a) => <span className={styles.mono}>{a.statusCode ?? a.error ?? '—'}</span> },
               { id: 'took', header: 'Took', width: 'sm', align: 'end', cell: (a) => <span className={styles.mono}>{a.durationMs.toLocaleString()} ms</span> },
             ]} />
-            <p className={styles.muted}>What was sent. Identifiers only: the receiver reads more through the API, under its own permissions.</p>
+            <p className={styles.muted}>What was sent. Identifiers only.</p>
             <pre className={styles.code}>{JSON.stringify(d.payload, null, 2)}</pre>
             <FormActions><CopyButton value={delivery.id} label="Copy the delivery's reference" /><Button variant="primary" onClick={onClose}>Done</Button></FormActions>
           </div>
@@ -289,7 +289,7 @@ function Deliveries({ hook, onClose }: { hook: Hook; onClose: () => void }) {
     }
   };
   return (
-    <Section title={`Deliveries to ${hook.name}`} description="Each event sent, newest first: what the destination answered, and when Silo tries again. Kept with every attempt."
+    <Section title={`Deliveries to ${hook.name}`} description="Each event sent, newest first, with the answer and the next try."
       actions={<Button size="sm" onClick={onClose}>Close</Button>}>
       <Toolbar>
         <SelectField label="State" value={state} placeholder="Any" onChange={(e) => set({ 'delivery-state': e.target.value })}
@@ -299,7 +299,7 @@ function Deliveries({ hook, onClose }: { hook: Hook; onClose: () => void }) {
         <Button size="sm" icon="refresh" onClick={pages.refetch}>Refresh</Button>
       </Toolbar>
       <PagesView pages={pages} what="The deliveries" isEmpty={(ps) => ps.every((p) => p.deliveries.length === 0)}
-        empty={<EmptyState icon="send" title="Nothing sent yet">Events appear here as they happen. Send a test to check the destination now.</EmptyState>}>
+        empty={<EmptyState icon="send" title="Nothing sent yet">Nothing sent yet. Send a test to check the address.</EmptyState>}>
         {(ps) => (
           <DataTable label="Deliveries" rows={ps.flatMap((p) => p.deliveries)} rowKey={(d) => d.id} columns={[
             { id: 'when', header: 'When', width: 'md', cell: (d) => <Time value={d.createdAt} /> },
@@ -377,7 +377,7 @@ function EventsOut() {
   const add = <Button variant="primary" icon="plus" blocked={makeBlocked} onClick={() => set({ new: '1' })}>Add a webhook</Button>;
   return (
     <>
-      <Section title="Events out" description="Events sent as they happen to the systems you choose, each signed so the receiver can check it came from Silo, and sent only if the webhook's owner may see it."
+      <Section title="Events out" description="Events sent to other systems as they happen."
         actions={add}>
         {held.managesAll ? (
           <Toolbar>
@@ -447,7 +447,7 @@ function EventsOut() {
           }
           return r;
         }}>
-        <p>A new secret signs every delivery from now on, and the old one is destroyed at once. The receiver must be given the new one, or it will refuse what Silo sends.</p>
+        <p>The old secret stops working now. Give the receiver the new one.</p>
       </ConfirmDialog>
       <ConfirmDialog open={deleting !== undefined} onClose={() => setDeleting(undefined)} title={`Delete ${deleting?.name ?? 'this webhook'}?`} confirmLabel="Delete" tone="danger"
         onConfirm={async () => {
@@ -458,7 +458,7 @@ function EventsOut() {
           }
           return r;
         }}>
-        <p>Nothing more is sent to it, and its secret is destroyed. What it was sent stays in the record.</p>
+        <p>Nothing more is sent to it.</p>
       </ConfirmDialog>
     </>
   );
@@ -487,14 +487,14 @@ function RegisterTargetDialog({ connectionId, connectionName, open, onClose }: {
       description="An Action with a webhook side effect posts here, signed with this target's own secret.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
-          <Banner tone="ok" title="Registered">Give the receiver its signing secret. It is shown only now.</Banner>
+          <Banner tone="ok" title="Registered">Give the receiver this secret. It is shown only once.</Banner>
           <SecretOnce label="Signing secret" value={done.secret} />
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>
         </div>
       ) : (
         <form onSubmit={submit} className={styles.form}>
           <TextField label="Target address" type="url" required value={target} onChange={(e) => setTarget(e.target.value)} data-autofocus
-            hint="Posted from the Silo Agent when the connection runs through one, so it may be a private address." error={fieldError(register.error, 'targetUrl')} />
+            hint="Sent from the Silo Agent, so it may be a private address." error={fieldError(register.error, 'targetUrl')} />
           <TextField label="Status address (optional)" type="url" value={statusUrl} onChange={(e) => setStatusUrl(e.target.value)}
             hint="Where Silo reads whether a delivery took effect, not only that it arrived." error={fieldError(register.error, 'statusUrl')} />
           <RadioGroup name="risk" label="What it does" value={risk} onChange={setRisk} options={[
@@ -529,7 +529,7 @@ function ActionTargets() {
   const [registering, setRegistering] = useState(false);
   const [revoking, setRevoking] = useState<Endpoint | undefined>(undefined);
   return (
-    <Section title="Action targets" description="Addresses an Action's webhook side effect posts to, registered on the connection for the system that receives them.">
+    <Section title="Action targets" description="Addresses Actions can send to on this system.">
       {connectionsPermit.blocked !== undefined ? <p className={styles.muted}>{connectionsPermit.blocked.message}</p> : (
         <>
           <Toolbar end={chosen !== undefined ? <Button icon="plus" blocked={registerBlocked} onClick={() => setRegistering(true)}>Register a target</Button> : undefined}>
@@ -562,7 +562,7 @@ function ActionTargets() {
           if (r.ok) say('Target revoked: its secret is destroyed');
           return r;
         }}>
-        <p>Its secret is destroyed and nothing posts to it again. Action types whose side effect posts here can no longer run until they name another target.</p>
+        <p>Nothing is sent to it again. Actions that send here stop until they name another address.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -573,7 +573,7 @@ export function Webhooks() {
   const tabs: readonly TabDef<'events' | 'targets'>[] = [{ id: 'events', label: 'Events out' }, { id: 'targets', label: 'Action targets' }];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="Webhooks" description="What Silo sends to other systems: the events you choose as they happen, and the posts Actions make."
+    <Page title="Webhooks" description="What Silo sends to other systems."
       crumbs={[{ label: 'Connections' }]}>
       <Tabs label="Webhooks" tabs={tabs} current={tab} onChange={setTab} />
       <TabPanel id={tab}>{tab === 'events' ? <EventsOut /> : <ActionTargets />}</TabPanel>

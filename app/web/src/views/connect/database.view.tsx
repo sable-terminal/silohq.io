@@ -78,8 +78,7 @@ export function ConnectDatabaseDialog({ open, onClose }: { open: boolean; onClos
         </div>
         {pools.data !== undefined && live.length === 0 ? (
           <Banner tone="warn" title="First, a Silo Agent on your network">
-            Silo reaches a database inside your network through a Silo Agent: a small program you install on a machine that can reach the database.
-            It connects out to Silo, so nothing connects in. <Link href="/connect/agents/?new=1">Set one up in Agents</Link>, then come back here.
+            Silo reaches the database through a Silo Agent: a small program you install on a machine that can reach it. <Link href="/connect/agents/?new=1">Set one up in Agents</Link>, then come back here.
           </Banner>
         ) : (
           <SelectField label="Silo Agent" required value={poolId} onChange={(e) => setPoolId(e.target.value)} placeholder="The agent on the database's network"

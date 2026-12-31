@@ -262,7 +262,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
   if (oauth && r !== undefined) {
     steps.push(r.client === 'none' ? {
       id: 'app', title: `Sign-in app at ${provider}`, state: 'todo',
-      detail: `Silo signs in to ${provider} through an app your organisation makes there. Do these steps at ${provider}, then give Silo the app's client ID and secret.`,
+      detail: `Make an app at ${provider} with these steps, then give Silo its client ID and secret.`,
       body: s !== undefined ? <ApplicationSetup setup={s} readiness={r} /> : undefined,
     } : {
       id: 'app', title: `Sign-in app at ${provider}`, state: 'done',
@@ -321,7 +321,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
     readState = 'running';
     readDetail = probeFindings?.correcting === true
       ? `Some objects came back empty or could not be read (${[...(probeFindings.dropped ?? []).map((d) => d.object), ...(probeFindings.empty ?? []), ...(probeFindings.sparse ?? []).map((x) => x.object)].map(named).join(', ')}): Silo is correcting the connector and reading again.`
-      : <>Reading a sample of each object from {provider}{readRow?.startedAt != null ? <>, since <Time value={readRow.startedAt} /></> : null}. A system with many kinds of record, or one that asks Silo to slow down, can take several minutes. You can leave this page: it carries on, and the step shows here when it is done.</>;
+      : <>Reading a sample of each object from {provider}{readRow?.startedAt != null ? <>, since <Time value={readRow.startedAt} /></> : null}. This can take several minutes. You can leave this page.</>;
   } else if (readRow?.status === 'failed') {
     readState = 'failed';
     const dropped = readFindings?.dropped ?? probeFindings?.dropped ?? [];
@@ -418,7 +418,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
     detail: <>People can query its objects, and Ask can answer from them. <Link href={connectionHref(connectionId)}>Its connection</Link>.</>,
   } : verifyFailed ? {
     id: 'live', title: 'Live', state: 'failed',
-    detail: 'Someone who may verify connectors has to confirm it before it goes live: ask an admin to open its connection and confirm it.',
+    detail: 'An admin must confirm it before it goes live.',
   } : {
     id: 'live', title: 'Live', state: verified ? 'todo' : 'waiting',
     detail: verified ? `Make ${name} live: people can then query it, and Ask answer from it.` : 'Once its object types are confirmed.',
@@ -444,7 +444,7 @@ export function BuildSteps({ connectionId }: { connectionId: string }) {
         <Checklist label={`Connecting ${name}`} steps={steps} />
       </Section>
       {s !== undefined && s.objects.length > 0 && readRow !== undefined && readRow.status === 'completed' ? (
-        <Section title="Look at what it reads" description="A few records, read now and shown only to you. Silo keeps none of them.">
+        <Section title="Look at what it reads" description="A few records, shown only to you and not kept.">
           <Toolbar end={<Button pending={preview.pending} blocked={preview.blocked} disabled={object === ''} onClick={() => void preview.run({ params: { connectionId }, body: { object, limit: 10 } })}>Read 10</Button>}>
             <SelectField label="Object" value={object} onChange={(e) => setObject(e.target.value)} placeholder="Choose one" options={s.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} />
           </Toolbar>

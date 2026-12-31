@@ -93,7 +93,7 @@ function ImportDialog({ open, onClose, onImported }: { open: boolean; onClose: (
   };
   return (
     <Dialog open={open} onClose={onClose} title="Start from a service description" size="lg" busy={importing.pending}
-      description="Compiled without a model. What could not be carried over is named. It replaces what is in the editor.">
+      description="Replaces what is in the editor. Anything not carried over is named.">
       <form onSubmit={submit} className={styles.form}>
         <RadioGroup name="import-kind" label="Description" value={kind} onChange={setKind} options={[
           { value: 'wsdl', label: 'WSDL (SOAP)' }, { value: 'graphql', label: 'GraphQL schema or introspection' }, { value: 'odata', label: 'OData $metadata' },
@@ -128,10 +128,10 @@ function InferPanel({ connectionId }: { connectionId: string }) {
   const read = useQuery('readConnectionInference', probeRunId === undefined ? null : { params: { probeRunId } }, { staleMs: 10 * 60_000 });
   const out = read.data?.schema === null || read.data === undefined ? undefined : { schema: read.data.schema, failures: read.data.failures };
   return (
-    <Section title="What the test connection holds" description="Silo reads a sample of each object and works out its fields, identifier, paging and relationships, to help you write them.">
+    <Section title="What the test connection holds" description="Silo reads a sample of each object to suggest its fields and paging.">
       <Toolbar end={<Button icon="search" pending={infer.pending || working} blocked={infer.blocked}
         onClick={() => void infer.run({ params: { connectionId }, body: {} }).then((r) => r.ok && say('Reading a sample of each object: Silo tells you when it is done'))}>Work it out</Button>} />
-      {working ? <p className={styles.muted} role="status">Reading a sample of each object. You can leave this page: Silo carries on, and tells you when it is done.</p> : null}
+      {working ? <p className={styles.muted} role="status">Reading a sample of each object. You can leave this page.</p> : null}
       {job?.status === 'failed' || job?.status === 'interrupted' ? <p className={styles.muted} role="status">It could not be worked out: {job.failureMessage ?? 'something went wrong'}.</p> : null}
       {infer.error !== undefined ? <ErrorMessage error={infer.error} /> : null}
       {read.error !== undefined ? <ErrorMessage error={read.error} /> : null}
@@ -282,7 +282,7 @@ function Editor({ connectorId }: { connectorId: string }) {
           {error !== undefined ? <ErrorMessage error={error} /> : null}
         </Section>
         <div className={styles.stack} data-grow-host="">
-          <Section title="Try it" description="Saves a draft version, moves the test connection to it and reads one object. The rows are shown to you and kept nowhere.">
+          <Section title="Try it" description="Saves a draft and reads one object with it. The rows aren't kept.">
             <div className={styles.form}>
               <SelectField label="Test connection" value={sandboxId ?? ''} onChange={(e) => set({ connection: e.target.value })}
                 placeholder={sandboxes.length === 0 ? 'Made on the first try' : undefined} options={sandboxes.map((c) => ({ value: c.id, label: `${c.name} (${c.status})` }))} />
@@ -359,12 +359,12 @@ function ConnectorList() {
   const own = (list.data?.connectors ?? []).filter((c) => c.kind === 'private' && c.organisationId === workspace.session.organisationId);
   const sandboxOf = (c: Connector) => (connections.data?.connections ?? []).find((x) => x.connectorId === c.id && (x.status === 'draft' || x.status === 'probing'));
   return (
-    <Page title="Connector code" description="For developers: write and fix connectors as code, try them against a test connection, and publish their versions. To connect a system, use Connections, where Silo writes its connector for you."
+    <Page title="Connector code" description="For developers: write, test and publish connectors as code. To connect a system, use Connections."
       crumbs={[{ label: 'Connections' }]}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>New connector</Button>}>
       <QueryView query={list} what="Connectors" isEmpty={() => own.length === 0}
         empty={<Tutorial of="connect.builder" icon="edit" title="No connector of your own yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Write one</Button>}>
-          Connectors Silo writes when you connect a system appear here too, to fix in code when they need it.
+          Connectors Silo writes appear here too.
         </Tutorial>}>
         {() => (
           <DataTable label="Your connectors" rows={own} rowKey={(c) => c.id} rowHref={(c) => hrefWith('/connect/builder/', { edit: c.id })} columns={[

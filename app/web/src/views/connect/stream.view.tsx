@@ -59,10 +59,10 @@ function EnableDialog({ connection, open, onClose }: { connection: Connection; o
   };
   return (
     <Dialog open={open} onClose={close} title="Stream its changes" size="md" busy={enable.pending}
-      description="Silo starts taking the changes the system sends, and reading the ones it can ask for, for each object its connector streams.">
+      description="Silo starts receiving this system's changes.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
-          <Banner tone="ok" title="Streaming">Give the system what follows. The secret is shown only now: if it is lost, rotate it.</Banner>
+          <Banner tone="ok" title="Streaming">Give the system these details. The secret is shown only once.</Banner>
           {done.webhook !== undefined ? (
             <>
               <ShownOnce label="Webhook address" value={`${window.location.origin}${done.webhook.path}`} />
@@ -74,8 +74,7 @@ function EnableDialog({ connection, open, onClose }: { connection: Connection; o
           {done.email !== undefined && done.stream.privateOnly ? (
             // D-25 (ENG-710): a Silo reached only over the private link takes mail only from the organisation's own mail system.
             <Banner tone="info" title="Only mail your own mail system sends">
-              This Silo is reached only over your organisation&apos;s private link, so mail sent from the internet cannot reach this address.
-              Have your own mail system forward the system&apos;s emails to it over the link.
+              Mail from the internet can&apos;t reach this address. Forward the system&apos;s emails to it from your own mail system.
             </Banner>
           ) : null}
           <FormActions><Button variant="primary" onClick={close}>Done</Button></FormActions>
@@ -84,7 +83,7 @@ function EnableDialog({ connection, open, onClose }: { connection: Connection; o
         <form onSubmit={submit} className={styles.form} autoComplete="off">
           <TextField label="The system's own signing secret (optional)" type="password" autoComplete="new-password" value={secret} minLength={16}
             onChange={(e) => setSecret(e.target.value)} error={fieldError(enable.error, 'secret')}
-            hint="Where the system issues its own secret for signing webhooks, give it here. Otherwise Silo makes one and shows it once." />
+            hint="If the system makes its own signing secret, paste it here. Otherwise leave it empty." />
           {enable.error !== undefined && fieldError(enable.error, 'secret') === undefined ? <ErrorMessage error={enable.error} /> : null}
           <FormActions>
             <Button onClick={close} disabled={enable.pending}>Cancel</Button>
@@ -111,7 +110,7 @@ function RotateDialog({ connection, open, onClose }: { connection: Connection; o
   const done = rotate.data;
   return (
     <Dialog open={open} onClose={close} title="Rotate the webhook secret" size="md" busy={rotate.pending}
-      description="Deliveries signed with the old secret are refused from now on: give the system the new one straight away.">
+      description="The old secret stops working now. Give the system the new one.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           {done.secret !== undefined ? <ShownOnce label="New signing secret" value={done.secret} /> : <Banner tone="ok">Rotated to the secret you gave, ending {done.lastFour}.</Banner>}
@@ -144,7 +143,7 @@ function Webhook({ connection, stream }: { connection: Connection; stream: Strea
   if (w === null) return null;
   const error = pause.error ?? resume.error;
   return (
-    <Section title="Webhook" description="The system calls Silo when its records change. Each delivery is checked against the signing secret.">
+    <Section title="Webhook" description="The system tells Silo when its records change.">
       {stream.privateOnly ? <PrivateOnlyNote /> : null}
       <Panel>
         <div className={styles.next}>
@@ -182,7 +181,7 @@ function Webhook({ connection, stream }: { connection: Connection; stream: Strea
           if (r.ok) say('Streaming stopped: its objects are read when asked');
           return r;
         }}>
-        <p>Its secret is revoked and deliveries are refused. Live views and Crons that wait for its changes stop seeing them; queries still read it when asked.</p>
+        <p>Its changes stop arriving. Questions still read the system as usual.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -205,14 +204,14 @@ function CaptureDialog({ connection, open, onClose }: { connection: Connection; 
   };
   return (
     <Dialog open={open} onClose={onClose} title="Set up change capture" size="md" busy={set.pending}
-      description="A Silo Agent reads the database's own log of changes. For that it creates a replication slot on your database, with the read-only replication login the agent holds.">
+      description="A Silo Agent reads the database's change log, through a replication slot it creates.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Slot name" required value={slot} onChange={(e) => setSlot(e.target.value.trim())} maxLength={63} spellCheck={false}
-          hint="Lower-case letters, digits and underscores. This is the name your database administrators will see." error={fieldError(set.error, 'slotName')} />
+          hint="Lower-case letters, digits and underscores." error={fieldError(set.error, 'slotName')} />
         <TextField label="Publication (Postgres only)" value={publication} onChange={(e) => setPublication(e.target.value.trim())} maxLength={63} spellCheck={false}
-          hint="For logical replication: the publication made for the captured tables. Leave empty for MySQL, SQL Server, MQTT or OPC UA." error={fieldError(set.error, 'publication')} />
+          hint="Postgres only. Leave empty for other databases and plant systems." error={fieldError(set.error, 'publication')} />
         <Checkbox label={`I confirm Silo may create the slot ${slot === '' ? '' : `“${slot}”`} on this database`} checked={confirmed} onChange={() => setConfirmed(!confirmed)}
-          hint="A slot keeps the database's log until it is read. If capture is dropped, an agent drops the slot." />
+          hint="The slot is removed if you stop capturing changes." />
         {set.error !== undefined && fieldError(set.error, 'slotName') === undefined && fieldError(set.error, 'publication') === undefined ? <ErrorMessage error={set.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={set.pending}>Cancel</Button>
@@ -233,7 +232,7 @@ function Capture({ connection, stream }: { connection: Connection; stream: Strea
   const declared = stream.objects.some((o) => o.declared.some((d) => d === 'cdc' || d === 'mqtt' || d === 'opcua'));
   if (c === null && !declared) return null;
   return (
-    <Section title="Change capture" description="Changes read from the database's own log, or a plant system's subscription, by a Silo Agent inside your network.">
+    <Section title="Change capture" description="Changes read by a Silo Agent inside your network.">
       {c === null ? (
         <Panel>
           <div className={styles.next}>
@@ -246,7 +245,7 @@ function Capture({ connection, stream }: { connection: Connection; stream: Strea
         <Panel>
           {c.lastGap !== null ? (
             <Banner tone="warn" title="Some changes were lost on the way">
-              {GAP[c.lastGap.reason]}{c.lastGap.changes !== null ? ` (${c.lastGap.changes} changes)` : ''}, <Time value={c.lastGap.reportedAt} />. The records affected show correctly again when they next change.
+              {GAP[c.lastGap.reason]}{c.lastGap.changes !== null ? ` (${c.lastGap.changes} changes)` : ''}, <Time value={c.lastGap.reportedAt} />. Those records correct themselves when they next change.
             </Banner>
           ) : null}
           <div className={styles.next}>
@@ -262,7 +261,7 @@ function Capture({ connection, stream }: { connection: Connection; stream: Strea
             ]} />
             {c.status !== 'dropping' ? <Button variant="ghost" icon="trash" blocked={drop.blocked} onClick={() => setDropping(true)}>Drop it</Button> : null}
           </div>
-          {c.status === 'dropping' ? <p className={styles.muted}>An agent is dropping the slot. Until it reports back, the slot still holds your database's log.</p> : null}
+          {c.status === 'dropping' ? <p className={styles.muted}>Removing the slot from your database.</p> : null}
         </Panel>
       )}
       {setting ? <CaptureDialog connection={connection} open onClose={() => setSetting(false)} /> : null}
@@ -272,7 +271,7 @@ function Capture({ connection, stream }: { connection: Connection; stream: Strea
           if (r.ok) say('Dropping change capture: an agent drops the slot');
           return r;
         }}>
-        <p>The reader stops, and an agent of the pool drops the slot {c === null ? '' : `“${c.slotName}”`} on your database. Objects captured this way are read when asked until it is set up again.</p>
+        <p>The reader stops, and an agent of the pool drops the slot {c === null ? '' : `“${c.slotName}”`} from your database.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -293,7 +292,7 @@ function PollingDialog({ connection, object, open, onClose }: { connection: Conn
   };
   return (
     <Dialog open={open} onClose={onClose} title={`Poll ${object.object}`} size="sm" busy={set.pending}
-      description="It cannot stream live, so Silo asks the system for what changed every few minutes. It is shown as polled, never as live.">
+      description="Silo checks for changes every few minutes.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Every (minutes)" type="number" min={1} max={1440} required value={minutes} onChange={(e) => setMinutes(e.target.value)}
           hint="Never more often than its connector allows; polls share the connection's request budget with queries." error={fieldError(set.error, 'intervalMinutes')} />
@@ -325,7 +324,7 @@ function StreamTestDialog({ connection, object, open, onClose }: { connection: C
   const run = start.data;
   return (
     <Dialog open={open} onClose={close} title={`Test ${object.object}'s change stream`} size="lg" busy={start.pending}
-      description="Silo creates a test record, changes it twice and deletes it, and watches the stream: changes must arrive, in order, once each, resumably, with the delete. Passing makes the object subscribable.">
+      description="Silo makes, changes and deletes a test record, and checks every change arrives.">
       {run !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone={run.gate.verified ? 'ok' : 'warn'} title={run.gate.verified ? 'Passed' : 'Did not pass'}>
@@ -336,7 +335,7 @@ function StreamTestDialog({ connection, object, open, onClose }: { connection: C
         </div>
       ) : (
         <form onSubmit={submit} className={styles.form}>
-          <JsonObjectField label="The test record" required state={create} hint="Values the system will accept for a new record; field names as the connector declares them." />
+          <JsonObjectField label="The test record" required state={create} hint="Values the system accepts for a new record." />
           <div className={styles.split}>
             <JsonObjectField label="First change" required state={first} rows={3} />
             <JsonObjectField label="Second change" required state={second} rows={3} />
@@ -378,7 +377,7 @@ function Objects({ connection, stream }: { connection: Connection; stream: Strea
     return items;
   };
   return (
-    <Section title="Objects" description="Live means changes arrive as they happen and the object passed its change-stream test. Polled objects are never called live.">
+    <Section title="Objects" description="Live: changes arrive as they happen. Polled: checked every few minutes.">
       {stream.objects.length === 0 ? <EmptyState icon="table" title="No object is streamed">Each is read when asked.</EmptyState> : (
         <DataTable label="Streamed objects" rows={stream.objects} rowKey={(o) => o.object} columns={[
           { id: 'object', header: 'Object', primary: true, sortValue: (o) => o.object, cell: (o) => <span className={o.object === focus ? styles.focus : undefined}>{o.object}</span> },
@@ -423,7 +422,7 @@ export function Stream({ connection }: { connection: Connection }) {
                 <div className={styles.next}>
                   <div>
                     <h2 className={styles.subheading}>{streaming ? 'Take changes the system sends' : 'Not streamed yet'}</h2>
-                    <p className={styles.muted}>Its connector can stream changes. Until it does, each object is read when someone asks, and nothing that waits for a change sees one.</p>
+                    <p className={styles.muted}>This system can send its changes. Turn it on to keep live views and Crons up to date.</p>
                   </div>
                   <Button variant="primary" blocked={enableBlocked} onClick={() => setEnabling(true)}>Stream its changes</Button>
                 </div>
@@ -435,8 +434,7 @@ export function Stream({ connection }: { connection: Connection }) {
                   <div>
                     <h2 className={styles.subheading}>Read when asked</h2>
                     <p className={styles.muted}>
-                      Its connector does not send changes as they happen, so Silo reads {connection.name} each time someone asks: answers are always current,
-                      but a Cron or a live view waiting for a change sees it only when it next reads. To keep its history over time, keep it in a Capture Silo.
+                      Silo reads {connection.name} each time someone asks. To keep its history, keep it in a Capture Silo.
                     </p>
                   </div>
                   <LinkButton href="/siloes/capture/">Keep its history</LinkButton>
@@ -458,8 +456,7 @@ export function Stream({ connection }: { connection: Connection }) {
 function PrivateOnlyNote() {
   return (
     <Banner tone="info" title="Only from your own network">
-      This Silo is reached only over your organisation&apos;s private link, so a system on the internet cannot call this address.
-      A system on your network can. For one on the internet, turn on polling for its objects instead.
+      Only systems on your network can reach this address. For a system on the internet, turn on polling instead.
     </Banner>
   );
 }

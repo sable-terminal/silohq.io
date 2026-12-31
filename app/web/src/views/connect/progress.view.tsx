@@ -96,7 +96,7 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
   } else if (counts.found === 0) {
     steps.push({
       id: 'linked', title: 'Linked to your other systems', state: 'done',
-      detail: 'No field in it holds another system\'s keys, or another system\'s its, as far as the values show. Silo looks again whenever a system is connected or changes.',
+      detail: 'No links to other systems found yet.',
     });
   } else {
     const parts = [

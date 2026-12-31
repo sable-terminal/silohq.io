@@ -70,7 +70,7 @@ function NewPoolDialog({ open, onClose }: { open: boolean; onClose: () => void }
   };
   return (
     <Dialog open={open} onClose={onClose} title="New agent pool" size="sm" busy={create.pending}
-      description="Agents in a pool share its connections: any of them can serve a call, so one can update or fail without stopping them.">
+      description="Agents in a pool share its connections, so one can stop without stopping them.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Name" required maxLength={100} value={name} onChange={(e) => setName(e.target.value)} data-autofocus
           hint="Where the agents run: “London data centre”, “Plant 2 OT network”." error={fieldError(create.error, 'name')} />
@@ -97,7 +97,7 @@ function EnrolDialog({ pool, open, onClose }: { pool: Pool; open: boolean; onClo
   };
   return (
     <Dialog open={open} onClose={close} title={`Enrol an agent in ${pool.name}`} size="md" busy={issue.pending}
-      description="Install the Silo Agent on a host inside your network, then give it a one-time enrolment token. It connects out to this cell over TCP 443; nothing connects in.">
+      description="Install the Silo Agent inside your network and give it this one-time token. It connects out on port 443 only.">
       {token === undefined ? (
         <div className={styles.stack} data-grow-host="">
           {issue.error !== undefined ? <ErrorMessage error={issue.error} /> : null}
@@ -108,7 +108,7 @@ function EnrolDialog({ pool, open, onClose }: { pool: Pool; open: boolean; onClo
         </div>
       ) : (
         <div className={styles.stack} data-grow-host="">
-          <Banner tone="ok" title={<>Shown once; valid until <Time value={token.expiresAt} exact /></>}>Silo keeps only its hash. If it is lost, make another.</Banner>
+          <Banner tone="ok" title={<>Shown once; valid until <Time value={token.expiresAt} exact /></>}>Shown only once. If it is lost, make another.</Banner>
           <div className={styles.secret}>
             <span className={styles.secretLabel}>Enrolment token</span>
             <code className={styles.mono}>{token.token}</code>
@@ -179,7 +179,7 @@ function PoolDetail({ pool, releases, onClose }: { pool: Pool; releases: Release
   return (
     <Dialog open onClose={onClose} drawer title={pool.name} description={`${pool.environment === 'production' ? 'Production' : 'Non-production'}; ${plural(live, 'healthy agent')}`}>
       <div className={styles.stack} data-grow-host="">
-        {pool.underProvisioned ? <Banner tone="warn" title="Fewer than two live agents">A production pool needs at least two, so one can update or fail without stopping its connections.</Banner> : null}
+        {pool.underProvisioned ? <Banner tone="warn" title="Fewer than two live agents">Enrol at least two, so one can stop without stopping its connections.</Banner> : null}
         <div className={styles.row}>
           <Button variant="primary" icon="plus" blocked={enrolBlocked} onClick={() => setEnrolling(true)}>Enrol an agent</Button>
           <Button blocked={policyBlocked} onClick={() => setChanging(true)}>Update policy</Button>
@@ -234,7 +234,7 @@ function PoolDetail({ pool, releases, onClose }: { pool: Pool; releases: Release
           if (r.ok) say('Agent revoked: its certificate no longer works');
           return r;
         }}>
-        <p>Its certificate stops working at once and it can no longer reach this cell. The pool's other agents carry on. To use the host again, enrol it afresh.</p>
+        <p>It stops working now. The pool's other agents carry on.</p>
       </ConfirmDialog>
     </Dialog>
   );
@@ -269,12 +269,12 @@ export function Agents() {
   const openId = params.get('pool');
   const open = active.find((p) => p.id === openId);
   return (
-    <Page title="Agents" description="The Silo Agent runs inside your network and reaches systems Silo cannot reach from outside. It only ever connects out, to Silo: nothing reaches into your network."
+    <Page title="Agents" description="The Silo Agent reaches systems inside your network. It only connects out."
       crumbs={[{ label: 'Connections' }]}
       actions={<Button variant="primary" icon="plus" blocked={create} onClick={() => set({ new: '1' })}>New pool</Button>}>
       <QueryView query={pools} what="Agent pools" isEmpty={() => active.length === 0}
         empty={<Tutorial of="connect.agents" icon="agent" title="No agent pool yet" action={<Button variant="primary" blocked={create} onClick={() => set({ new: '1' })}>Create a pool</Button>}>
-          A pool is where agents for one network live. Create one, then enrol two agents in it.
+          Create a pool for one network, then enrol two agents in it.
         </Tutorial>}>
         {() => (
           <DataTable label="Agent pools" rows={active} rowKey={(p) => p.id} rowHref={(p) => hrefWith('/connect/agents/', { pool: p.id })} columns={[

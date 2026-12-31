@@ -41,7 +41,7 @@ export function SandboxSecrets({ connectionId, fields, strategy, provider }: {
   if (strategy === 'oauth2_code' || strategy === 'oauth2_code_pkce') {
     return (
       <div className={styles.next}>
-        <p className={styles.muted}>You are sent to {provider} to allow access, then brought back. Silo keeps the token it is given, sealed.</p>
+        <p className={styles.muted}>You are sent to {provider} to allow access, then brought back.</p>
         <Button variant="primary" icon="external" pending={oauth.pending} blocked={oauth.blocked} onClick={async () => {
           const r = await oauth.run({ body: { connectionId } });
           if (r.ok) goToSignIn(r.data.authorisationUrl);

@@ -63,8 +63,7 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
             <Button onClick={() => set({ database: '1' })}>Connect a database</Button>
             <LinkButton variant="ghost" href="/studio/engineer/?new=1">Ask the AI engineer</LinkButton>
           </span>}>
-          Silo can connect most systems that have an API: give it the system&apos;s name, and it finds the documentation, writes the connector and walks you through the rest.
-          A database (PostgreSQL, MySQL, SQL Server or Oracle) connects through a Silo Agent on your network instead: Silo reads its own tables, columns and keys.
+          Give the system&apos;s name and Silo does the rest. Databases connect through a Silo Agent on your network.
         </EmptyState>}>
         {() => (
           <DataTable label="Connectors" rows={usable} rowKey={(e) => e.id} rowHref={(e) => hrefWith('/connect/connections/', { new: '1', connector: e.id })} columns={[
@@ -189,7 +188,7 @@ export function NewConnection() {
       <PlanRoomNotice need="connection" />
       {entry.data?.trustTier === 'shared' ? (
         <Banner tone="warn" title="Built by another organisation">
-          Silo has not checked this connector. A connection of it sends the sign-in you give it to the addresses shown in the catalogue: connect it only if they are {entry.data.provider}&apos;s.
+          Silo hasn&apos;t checked this connector. Connect it only if the addresses in the catalogue are {entry.data.provider}&apos;s.
         </Banner>
       ) : null}
       {connectorId === undefined ? <Catalogue onChoose={(id) => set({ connector: id }, { push: true })} /> : <CreateForm connectorId={connectorId} defaultName={entry.data?.name} />}

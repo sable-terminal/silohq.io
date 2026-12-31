@@ -118,7 +118,7 @@ export function ChooseSignIn({ connection, setup, onChosen }: { connection: Conn
       </div>
       <ConfirmDialog open={confirm !== undefined} onClose={() => setConfirm(undefined)} title={`Sign in by "${confirm?.label ?? ''}" instead?`}
         confirmLabel="Change how it signs in" tone="danger" onConfirm={() => pick(confirm!)}>
-        <p>What was given for &ldquo;{current?.label}&rdquo; (its keys or sign-in) is removed, and {connection.name} reads nothing until it is given what the new way needs.</p>
+        <p>What was given for &ldquo;{current?.label}&rdquo; is removed, and {connection.name} stops until you set up the new way.</p>
       </ConfirmDialog>
     </>
   );
@@ -227,8 +227,7 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
     <Panel>
       <h3 className={styles.subheading}>Let Silo set it up at {connection.provider}</h3>
       <p className={styles.muted}>
-        Silo runs {connection.provider}&rsquo;s own tool ({offer.tool}) for you in a space made for this and deleted after, makes what this way
-        needs, and keeps it sealed. {offer.signIn.length > 0 ? 'The tool needs this to act for you; Silo uses it once and never keeps it.' : ''}
+        Silo runs {connection.provider}&rsquo;s own tool ({offer.tool}) for you and keeps the result sealed. {offer.signIn.length > 0 ? 'Used once and never kept.' : ''}
       </p>
       {working ? <p className={styles.muted} role="status">Setting it up at {connection.provider}&hellip;</p> : null}
       {result !== undefined && result !== null && result['outcome'] === 'made' ? (
@@ -259,7 +258,7 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
               onChange={(e) => setValues({ ...values, [f.name]: e.target.value })} hint={f.hint ?? undefined} />
           ))}
           {withheld.length > 0 ? (
-            <p className={styles.muted}>To set it up without {withheld.length === 1 ? 'it' : 'them'}, give the tool what it needs again: Silo never keeps it.</p>
+            <p className={styles.muted}>To set it up without {withheld.length === 1 ? 'it' : 'them'}, give the tool what it needs again.</p>
           ) : null}
           {leaveOut.error !== undefined ? <ErrorMessage error={leaveOut.error} /> : null}
           {start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
@@ -296,9 +295,7 @@ export function ScopesLeftOut({ connection }: { connection: Connection }) {
     <Panel>
       <h3 className={styles.subheading}>Connected without {scopes.join(', ')}</h3>
       <p className={styles.muted}>
-        {connection.provider} said it does not let this app have {scopes.length === 1 ? 'this scope' : 'these scopes'} until it allows {them}, so, as you chose,
-        Silo does not ask for {them} and leaves out the records that need {them}. Once {connection.provider} allows {them}, ask for {them} again, sign in or set it
-        up again, then press Read it again on the connection&rsquo;s Overview.
+        {connection.provider} doesn't allow {scopes.length === 1 ? 'this scope' : 'these scopes'} yet, so records that need {them} are left out. Once it allows {them}, set it up again and press Read it again on the Overview.
       </p>
       {change.error !== undefined ? <ErrorMessage error={change.error} /> : null}
       <FormActions>

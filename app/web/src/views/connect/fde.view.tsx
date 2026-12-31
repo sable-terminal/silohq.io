@@ -201,12 +201,12 @@ function StartDialog({ open, onClose }: { open: boolean; onClose: () => void }) 
   };
   return (
     <Dialog open={open} onClose={onClose} title="Give the AI engineer something to build or improve" size="lg" busy={start.pending}
-      description="It proposes; your people accept each piece. Nothing changes in your systems until someone does, and anyone allowed can stop it at once.">
+      description="It proposes each piece; your people accept it. You can stop it at any time.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} data-autofocus
           placeholder="For example: Late orders" error={fieldError(start.error, 'name')} />
         <TextArea label="What should it build or improve?" required rows={5} value={goals} onChange={(e) => setGoals(e.target.value)}
-          hint="In your own words: what people do now, what goes wrong, and what good looks like. It reads your words and your systems' names, never your records."
+          hint="In your own words: what happens now, what goes wrong, and what good looks like."
           error={fieldError(start.error, 'goals')} />
         {(scopes.data?.scopes.length ?? 0) > 1 ? (
           <SelectField label="Only for this team (optional)" value={scopeId} onChange={(e) => setScopeId(e.target.value)} placeholder="The whole organisation"
@@ -252,7 +252,7 @@ function PaceDialog({ engagement, open, onClose }: { engagement: Engagement; ope
   };
   return (
     <Dialog open={open} onClose={onClose} title="How fast it works" size="md" busy={set.pending}
-      description="Its spending is held by the organisation's monthly limit (Settings › Tokens and allowances). These set its pace. A deployment engineer may only lower them.">
+      description="These set its pace, within your monthly limit.">
       <form onSubmit={submit} className={styles.form}>
         <div className={styles.split}>
           {(Object.keys(LIMIT) as (keyof Limits)[]).map((k) => (
@@ -349,7 +349,7 @@ function Overview({ engagement, onPeople }: { engagement: Engagement; onPeople: 
         <h3 className={styles.subheading}>What it is to build or improve</h3>
         <p className={styles.muted}>{engagement.goals}</p>
       </Panel>
-      <Section title="Steps" description={`It works through these in order, and cannot skip one. Each ends only when its checks are met, then ${ownerName} signs it off. The first step's checks pass on their own as Silo checks your systems.`}>
+      <Section title="Steps" description={`Done in order, each signed off by ${ownerName}.`}>
         <ol className={styles.steps} aria-label="Steps, in order">
           {STEPS.map((step, i) => {
             const state = stepState(step, stages, engagement.currentStage);
@@ -392,7 +392,7 @@ function Overview({ engagement, onPeople }: { engagement: Engagement; onPeople: 
                     </span>
                   ) : null}
                   {state === 'done' && last?.exitConfirmedBy != null ? <p className={styles.muted}>Signed off by {people.nameOf(last.exitConfirmedBy)}, <Time value={last.exitedAt} /></p> : null}
-                  {state === 'failed' && current?.failureDetail != null ? <p className={styles.muted}>It stopped here; Silo support is told when a step keeps failing. Try it again from Systems and tasks once the cause is fixed.</p> : null}
+                  {state === 'failed' && current?.failureDetail != null ? <p className={styles.muted}>It stopped here. Fix the cause, then try again from Systems and tasks.</p> : null}
                 </Panel>
               </li>
             );
@@ -400,7 +400,7 @@ function Overview({ engagement, onPeople }: { engagement: Engagement; onPeople: 
         </ol>
         {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
       </Section>
-      <Section title="Its AI workers" description="One per role, each with only the tools that role needs. They do the work; only your people approve it.">
+      <Section title="Its AI workers" description="One per role. Only your people approve their work.">
         <DataTable label="AI workers" rows={engagement.principals} rowKey={(p) => p.id} dense columns={[
           { id: 'role', header: 'Role', primary: true, cell: (p) => p.role },
           { id: 'tools', header: 'Tools', cell: (p) => <span className={styles.muted}>{p.toolPermissions.join(', ')}</span> },
@@ -439,7 +439,7 @@ function AddSystemDialog({ engagement, open, onClose }: { engagement: Engagement
   };
   return (
     <Dialog open={open} onClose={onClose} title="A system to onboard" size="lg" busy={add.pending}
-      description="Give it the system's documentation. It drafts a connector and a connection, which waits for the system's owner to give its credential.">
+      description="Give it the system's documentation. The system's owner then adds the credential.">
       <form onSubmit={submit} className={styles.form}>
         <div className={styles.split}>
           <TextField label="System" required value={name} onChange={(e) => setName(e.target.value)} data-autofocus />
@@ -496,7 +496,7 @@ function Systems({ engagement }: { engagement: Engagement }) {
         </QueryView>
         {withdraw.error !== undefined ? <ErrorMessage error={withdraw.error} /> : null}
       </Section>
-      <Section title="Tasks" description="What its AI workers have done and are doing: what each worked on, how much and at what cost, never your data.">
+      <Section title="Tasks" description="What its AI workers did, and what it cost.">
         <QueryView query={tasks} what="Tasks" isEmpty={(d) => d.tasks.length === 0} empty={<EmptyNote>No task yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="Tasks" rows={d.tasks} rowKey={(t) => t.id} dense columns={[
@@ -617,7 +617,7 @@ function Proposals({ engagement }: { engagement: Engagement }) {
   const rows = list.data?.proposals ?? [];
   const chosen = rows.filter((p) => selected.has(p.id) && p.status === 'pending');
   return (
-    <Section title="Proposals" description="Each with its evidence and how sure it is. Accept, correct, defer or reject; several of high confidence may be accepted together.">
+    <Section title="Proposals" description="Accept, correct, put off or reject each one.">
       <Toolbar end={chosen.length > 0 ? (
         <span className={styles.row}>
           <Button variant="primary" pending={group.pending} blocked={group.blocked} onClick={async () => {
@@ -672,7 +672,7 @@ function Sessions({ engagement }: { engagement: Engagement }) {
   const [mode, setMode] = useState<'queue' | 'workshop'>('workshop');
   const [participants, setParticipants] = useState<Set<string>>(new Set());
   return (
-    <Section title="Confirmation sessions" description="Work through the current step's waiting proposals in order: object types before links, links before resolution, each group by confidence."
+    <Section title="Confirmation sessions" description="This step's proposals, in order."
       actions={<Button icon="play" blocked={start.blocked} onClick={() => setStarting(true)}>Start a session</Button>}>
       <QueryView query={list} what="Sessions" isEmpty={(d) => d.sessions.length === 0} empty={<EmptyNote>No session yet.</EmptyNote>}>
         {(d) => (
@@ -784,7 +784,7 @@ function Escalations({ engagement }: { engagement: Engagement }) {
           }
         }}>
           {chosen === undefined
-            ? <EmptyNote>An escalation is raised about one of the AI engineer's proposals or a task that failed; this engagement has neither yet.</EmptyNote>
+            ? <EmptyNote>Nothing needs your attention.</EmptyNote>
             : <SelectField label="About" value={chosen.value} onChange={(e) => setAbout(e.target.value)} options={subjects} />}
           <SelectField label="Cause" value={cause} onChange={(e) => setCause(e.target.value as Escalation['cause'])} options={(Object.keys(CAUSE) as Escalation['cause'][]).filter((c) => c !== 'regulated_requirement').map((c) => ({ value: c, label: CAUSE[c] }))} />
           <SelectField label="To" value={path} onChange={(e) => setPath(e.target.value as Escalation['path'])} options={(Object.keys(PATH) as Escalation['path'][]).map((p) => ({ value: p, label: PATH[p] }))} />
@@ -838,7 +838,7 @@ function Results({ engagement }: { engagement: Engagement }) {
           )}
         </QueryView>
       </Section>
-      <Section title="Measures" description="From its own records; every ratio with its sample and how far a small one can be trusted.">
+      <Section title="Measures" description="How it has done so far.">
         <QueryView query={metrics} what="Measures">
           {(m) => (
             <>
@@ -864,7 +864,7 @@ function Handover({ engagement }: { engagement: Engagement }) {
   const accept = useMutation('acceptHandover', { invalidates: ['listEngagements'] });
   const [keep, setKeep] = useState(true);
   return (
-    <Section title="Hand-over" description="Every artefact with the person who confirmed it, what was deferred and rejected, open escalations, and systems left out.">
+    <Section title="Hand-over" description="What was built, who confirmed it, and what is still open.">
       <QueryView query={read} what="The hand-over">
         {(h) => (
           <div className={styles.stack} data-grow-host="">
@@ -887,7 +887,7 @@ function Handover({ engagement }: { engagement: Engagement }) {
                   if (r.ok) say(r.data.successorEngagementId !== null ? 'Handed over: it keeps watching your systems' : 'Handed over');
                 }}>
                   <Checkbox label="Keep watching the systems" checked={keep} onChange={() => setKeep(!keep)}
-                    hint="Every other AI worker stops. One keeps watching your systems and proposes repairs when they change, within the organisation's monthly limit." />
+                    hint="One AI worker keeps watching your systems and proposes repairs." />
                   {accept.error !== undefined ? <ErrorMessage error={accept.error} /> : null}
                   <FormActions><Button type="submit" variant="primary" pending={accept.pending} blocked={accept.blocked}>Accept the hand-over</Button></FormActions>
                 </form>
@@ -976,7 +976,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
           if (r.ok) say('Stopped: every AI worker has been stopped');
           return r;
         }}>
-        <p>Every AI worker stops at its next step, its waiting proposals are withdrawn and its tasks cancelled. It cannot be resumed; what people already confirmed stays.</p>
+        <p>All work stops and can&apos;t be resumed. What people confirmed stays.</p>
       </ConfirmDialog>
       <ConfirmDialog open={closing} onClose={() => setClosing(false)} title={`Close ${e.name}?`} confirmLabel="Close it" tone="danger"
         onConfirm={async () => {
@@ -984,7 +984,7 @@ function EngagementPage({ engagementId }: { engagementId: string }) {
           if (r.ok) say('Closed');
           return r;
         }}>
-        <p>It ends without a hand-over: its AI workers stop and nothing further is proposed. To keep it watching your systems, accept the hand-over instead.</p>
+        <p>It ends now. To keep it watching your systems, accept the hand-over instead.</p>
       </ConfirmDialog>
     </Page>
   );
@@ -997,7 +997,7 @@ function MyReviews() {
   if (reviews.length === 0) return null;
   return (
     <Section title={`Waiting for you as compliance officer (${reviews.length})`}
-      description="Regulatory requirements of what the AI engineer builds. Nothing is built for one until you confirm, change or withdraw it.">
+      description="Rules what it builds must follow. Confirm each one first.">
       <DataTable label="Regulatory requirements waiting for you" rows={reviews} rowKey={(x) => x.escalationId}
         rowHref={(x) => hrefWith('/studio/engineer/', { engagement: x.engagementId, tab: 'usecases', useCase: x.useCaseId })} columns={[
           { id: 'req', header: 'Requirement', primary: true, cell: (x) => <span className={styles.stackTight}><span>{x.ref}: {x.statement}</span><span className={styles.muted}>{x.useCase}</span></span> },
@@ -1017,14 +1017,14 @@ function EngagementList() {
   usePageContext({ scope: { kind: 'page', page: 'studio' }, scopeLabel: 'AI engineer' });
   return (
     <Page title="AI engineer" crumbs={[{ label: 'Apps and tools' }]}
-      description="Say what to build or improve. It works through fixed steps, from checking your systems to working apps, and proposes each piece for your people to accept; its owner signs off each step."
+      description="Say what to build or improve. It proposes each piece for your people to accept."
       meta={settings.data !== undefined ? <span>This month: <MonthLine month={settings.data.month} settings={settings.data} /></span> : undefined}
       actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Give it work</Button>}>
       <MyReviews />
       <MyQuestions />
       <QueryView query={list} what="Its work" isEmpty={(d) => d.engagements.length === 0}
         empty={<Tutorial of="studio.engineer" icon="sparkle" title="Nothing given to it yet" action={<Button variant="primary" blocked={blocked} onClick={() => set({ new: '1' })}>Give it work</Button>}>
-          Say what to build or improve; it checks your systems, asks what it cannot settle, and proposes each piece, step by step.
+          Say what to build or improve. It asks what it needs and proposes each piece.
         </Tutorial>}>
         {(d) => (
           <DataTable label="Work for the AI engineer" rows={d.engagements} rowKey={(x) => x.id} rowHref={(x) => hrefWith('/studio/engineer/', { engagement: x.id })} columns={[

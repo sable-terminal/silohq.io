@@ -100,12 +100,12 @@ function RequestDialog({ open, onClose }: { open: boolean; onClose: () => void }
   };
   return (
     <Dialog open={open} onClose={onClose} title="Request a scan" size="lg" busy={request.pending}
-      description="Say exactly where the agent may look and how. Approvers see this document and quote its hash when they approve it.">
+      description="Where the agent may look, and how. Approvers see this.">
       <form onSubmit={submit} className={styles.form}>
         <SelectField label="Agent" required value={agentId} onChange={(e) => setAgentId(e.target.value)} placeholder={agents.blocked ?? (agents.agents.length === 0 ? 'No agent enrolled' : 'Choose an agent')}
           options={agents.agents.map((a) => ({ value: a.id, label: `${a.name} (${a.pool})${a.status === 'healthy' ? '' : `, ${a.status}`}` }))} error={fieldError(request.error, 'agentId')} />
         <TextArea label="Targets" required rows={4} value={targets} onChange={(e) => setTargets(e.target.value)} spellCheck={false} placeholder={'10.20.0.0/24\nhistorian.plant.local'}
-          hint="One per line: an IPv4 address, a range no wider than /16, or a host name. Never a default subnet." error={fieldError(request.error, 'ranges')} />
+          hint="One per line: an IPv4 address, a range up to /16, or a host name." error={fieldError(request.error, 'ranges')} />
         <fieldset className={styles.choices}>
           <legend>Methods allowed</legend>
           {(Object.keys(METHOD) as Method[]).map((m) => (
@@ -188,7 +188,7 @@ function AuthorisationDetail({ authorisation, onClose }: { authorisation: Author
           if (r.ok) say('Revoked: scans under it stop within seconds');
           return r;
         }}>
-        <p>No new scan may run under it, and one running stops within seconds. What was found stays for review.</p>
+        <p>Scans stop. What was found stays for review.</p>
       </ConfirmDialog>
     </Dialog>
   );
@@ -282,7 +282,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
             <form onSubmit={approve} className={styles.form}>
               {promotable ? (
                 <>
-                  <p className={styles.muted}>Approving it can make a private connector and a draft connection from it. Credentials are given on the connection afterwards.</p>
+                  <p className={styles.muted}>Approving it makes a draft connection. Add its credentials afterwards.</p>
                   <SelectField label="Connection owned by" value={scopeId} onChange={(e) => setScopeId(e.target.value)} placeholder="Approve without making a connection"
                     options={(scopes.data?.scopes ?? []).map((s) => ({ value: s.id, label: s.name }))} />
                   {scopeId !== '' ? (
@@ -308,7 +308,7 @@ function FindingDetail({ findingId, onClose }: { findingId: string; onClose: () 
           if (r.ok) say('Rejected');
           return r;
         }}>
-        <p>Nothing is made from it. It stays in the record of what the scan found.</p>
+        <p>Nothing is made from it.</p>
       </ConfirmDialog>
     </Dialog>
   );
@@ -323,7 +323,7 @@ function Findings() {
   const run = useQuery('getScanRun', runId === undefined ? null : { params: { runId } });
   useRefreshWhile(run.data?.status === 'running', run.refetch, 3000);
   return (
-    <Section title="Findings" description="What scans found: structure only, never a row. Each is a proposal to review.">
+    <Section title="Findings" description="What scans found, to review. Structure only, never data.">
       <Toolbar end={runId !== undefined ? <Button size="sm" variant="ghost" onClick={() => set({ run: undefined })}>Show every run</Button> : undefined}>
         <SelectField label="Decision" hideLabel value={decision} onChange={(e) => set({ decision: e.target.value === 'pending' ? undefined : e.target.value })}
           options={[{ value: 'pending', label: 'Waiting for review' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }, { value: 'all', label: 'All' }]} />
@@ -362,11 +362,11 @@ export function Discovery() {
   const [tab, setTab] = useTab(tabs);
   const off = settings.data !== undefined && !settings.data.enabled;
   return (
-    <Page title="Discovery" description="A Silo Agent finds the systems on your network and reads their structure, never their data. Each scan is authorised and approved on its own."
+    <Page title="Discovery" description="A Silo Agent finds systems on your network. Each scan is approved first."
       crumbs={[{ label: 'Connections' }]}>
       {off ? (
         <EmptyState icon="search" title="Discovery is off" action={<LinkButton href="/settings/discovery/" icon="settings">Discovery settings</LinkButton>}>
-          While it is off nothing can be scanned or reviewed. A super admin switches it on in Settings.{settings.data?.disabledAt != null ? <> Switched off <Time value={settings.data.disabledAt} />.</> : null}
+          A super admin can turn it on in Settings.{settings.data?.disabledAt != null ? <> Switched off <Time value={settings.data.disabledAt} />.</> : null}
         </EmptyState>
       ) : settings.status === 'error' ? <ErrorState error={settings.error} what="Discovery" onRetry={settings.refetch} /> : (
         <>

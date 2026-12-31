@@ -69,9 +69,9 @@ export function DepthReview({ u }: { u: UseCase }) {
       {shallow.length > 0 ? (
         <>
           <ul className={styles.plainList}>{shallow.map((d) => <li key={d.dimension}><strong>{DIMENSION[d.dimension]}</strong>: {d.note}</li>)}</ul>
-          {u.depth.raised.length > 0 ? <p>It raised {u.depth.raised.join(', ')} below, marked “Raised by the independent review”: confirm each, change it, or withdraw it with your reason.</p> : null}
+          {u.depth.raised.length > 0 ? <p>It raised {u.depth.raised.join(', ')} below, marked “Raised by the independent review”. Confirm, change or withdraw each.</p> : null}
         </>
-      ) : <p>It reviewed the requirements on ten points, from what it does to what happens when something goes wrong.</p>}
+      ) : <p>It checked the requirements on ten points.</p>}
     </Banner>
   );
 }
@@ -80,7 +80,7 @@ export function GateBanner({ u }: { u: UseCase }) {
   if (u.gate === null || u.gate.outcome === 'passed' || u.status !== 'blocked') return null;
   return (
     <Banner tone="danger" title="Held back: not everything it must do is done">
-      <p>Nothing is proposed until every requirement it must do is checked, withdrawn or waived. Build it again, or change, withdraw or waive a requirement below (with your reason).</p>
+      <p>Some required checks have not passed. Build it again, or change, withdraw or waive a requirement below.</p>
       <ul className={styles.plainList}>{u.gate.blockers.map((b) => <li key={b.requirementId}><strong className={styles.mono}>{b.ref}</strong> {STATUS[b.status].label}: {b.why}</li>)}</ul>
     </Banner>
   );
@@ -107,9 +107,7 @@ export function Requirements({ u }: { u: UseCase }) {
     <div className={styles.stackTight}>
       <h3 className={styles.subheading}>What it must do</h3>
       <p className={styles.muted}>
-        Each requirement says how it is checked. Nothing is built until each is confirmed, and nothing is proposed until every one marked “must” is checked,
-        withdrawn or waived, and each needs an independent check: a test written by a separate assurance AI from your words, or your own
-        confirmation.{u.gate?.outcome === 'passed' ? ' The release check passed for the latest build.' : ''}
+        Confirm each requirement before anything is built. Each one marked “must” is checked independently.{u.gate?.outcome === 'passed' ? ' The release check passed for the latest build.' : ''}
       </p>
       <DepthReview u={u} />
       {proposed.length > 0 && changeable ? (
@@ -118,7 +116,7 @@ export function Requirements({ u }: { u: UseCase }) {
             const r = await confirm.run({ params: { useCaseId: u.id }, body: { requirements: proposed.map((x) => ({ id: x.id, version: x.version })) } });
             if (r.ok) say(proposed.length === 1 ? 'Confirmed' : `${proposed.length} requirements confirmed`);
           }}>{proposed.length === 1 ? 'Confirm it' : `Confirm all ${proposed.length}`}</Button>}>
-          Read each one: change any that is not right, or withdraw one you do not need. Those marked “Assumed” are the AI engineer’s assumptions.
+          Change any that is wrong, or withdraw one you don&apos;t need. “Assumed” marks the AI engineer&apos;s guesses.
         </Banner>
       ) : null}
       {regulatory.length > 0 && changeable ? (isOfficer ? (
@@ -127,11 +125,11 @@ export function Requirements({ u }: { u: UseCase }) {
             const r = await confirm.run({ params: { useCaseId: u.id }, body: { requirements: regulatory.map((x) => ({ id: x.id, version: x.version })) } });
             if (r.ok) say(regulatory.length === 1 ? 'Confirmed' : `${regulatory.length} regulatory requirements confirmed`);
           }}>{regulatory.length === 1 ? 'Confirm it' : `Confirm all ${regulatory.length}`}</Button>}>
-          Only you can confirm, change or withdraw these. Nothing is built for this use case until you have.
+          Only you can confirm these. Nothing is built until you do.
         </Banner>
       ) : (
         <Banner tone="info" title={`${plural(regulatory.length, 'regulatory requirement')} waiting for ${people.nameOf(officer)}`}>
-          Your organisation sends regulatory requirements to its compliance officer, who alone confirms, changes or withdraws them. They have been told.
+          Your compliance officer confirms regulatory requirements. They have been told.
         </Banner>
       )) : null}
       {confirm.error !== undefined ? <ErrorMessage error={confirm.error} /> : null}
@@ -296,7 +294,7 @@ function AddRequirement({ open, onClose, useCaseId }: { open: boolean; onClose: 
         <SelectField label="Whose responsibility" value={concern} onChange={(e) => setConcern(e.target.value as Concern)}
           options={[{ value: 'business', label: 'The business (yours)' }, { value: 'security', label: 'Security' }, { value: 'administration', label: 'Administration' },
             { value: 'regulatory', label: 'Regulatory: a law, regulation, licence or standard' }]}
-          hint="Security and administration requirements are changed, withdrawn or waived only by the people responsible for them; regulatory ones by your compliance officer, where your organisation sends them there." />
+          hint="Security, administration and regulatory requirements are changed only by the people responsible for them." />
         <CriteriaEditor value={criteria} onChange={setCriteria} />
         {add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" disabled={!complete} pending={add.pending}>Add it</Button></FormActions>
@@ -350,7 +348,7 @@ export function BuiltFor({ artefactKind, artefactId }: { artefactKind: 'pipeline
   const found = affected.data?.requirements ?? [];
   if (found.length === 0) return null;
   return (
-    <Section title="What it was built for" description="The AI engineer built this for these requirements. After changing it, check them again.">
+    <Section title="What it was built for" description="Built for these requirements. Check them again after a change.">
       <ul className={styles.plainList}>{found.map((a) => (
         <li key={a.requirement.id} className={styles.stackTight}>
           <span className={styles.row}><strong className={styles.mono}>{a.requirement.ref}</strong>{a.requirement.statement}

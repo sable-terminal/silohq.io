@@ -166,7 +166,7 @@ function SideEditor({ side, old, onChange, onFields, onRemove }: {
         </div>
         {old ? (
           <TextField label="Written in the new system with this before it (optional)" maxLength={40} value={side.keyPrefix} onChange={(e) => onChange({ ...side, keyPrefix: e.target.value })}
-            hint={'Where the new system tells old systems apart by a prefix, such as "A-" before 1042.'} />
+            hint={'If the new system marks old records with a prefix, such as "A-" before 1042.'} />
         ) : null}
         {onRemove !== undefined ? <FormActions><Button size="sm" variant="ghost" onClick={onRemove}>Remove this system</Button></FormActions> : null}
       </div>
@@ -219,10 +219,10 @@ function CheckEditor({ check, onClose }: { check?: Check | undefined; onClose: (
 
   return (
     <Dialog open onClose={onClose} title={check === undefined ? 'New migration check' : `Change ${check.name}`} size="xl" busy={saving}
-      description="Name the old systems and the new one, how a record finds its match, and what to compare. Silo checks the fields exist, and that you may read them all, before it saves.">
+      description="The old systems and the new one, how records match, and what to compare.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Name" required maxLength={200} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Customers into the new ERP" />
-        <Section title="The old systems" description="Where the records come from. Each keeps the key that finds it in the new system.">
+        <Section title="The old systems" description="Where the records come from.">
           <div className={styles.stack}>
             {d.from.map((s, i) => (
               <SideEditor key={i} side={s} old onFields={fieldsFor(String(i))} onChange={(next) => setD({ ...d, from: d.from.map((x, k) => (k === i ? next : x)) })}
@@ -243,7 +243,7 @@ function CheckEditor({ check, onClose }: { check?: Check | undefined; onClose: (
           <SideEditor side={d.to} old={false} onFields={fieldsFor('new')} onChange={(next) => setD({ ...d, to: next })} />
           <Checkbox label="Keys match whatever their case" checked={d.ignoreCase} onChange={() => setD({ ...d, ignoreCase: !d.ignoreCase })} />
         </Section>
-        <Section title="Totals to add up" description="Records are always counted. Add the figures that should add up the same on both sides, such as a balance.">
+        <Section title="Totals to add up" description="Records are always counted. Add figures that should match on both sides, such as a balance.">
           <div className={styles.stack}>
             {d.totals.map((t, i) => (
               <Panel key={i}>
@@ -278,7 +278,7 @@ function CheckEditor({ check, onClose }: { check?: Check | undefined; onClose: (
             </Panel>
           ) : null}
         </Section>
-        <Section title="Fields to compare, record by record" description="For each record found in both, these should hold the same. Old codes can be mapped to the new system's.">
+        <Section title="Fields to compare, record by record" description="Fields that should match for each record. Old codes can be mapped to new ones.">
           <div className={styles.stack}>
             {d.compare.map((c, i) => (
               <Panel key={i}>
@@ -320,7 +320,7 @@ function DifferenceValues({ runId, difference, onClose }: { runId: string; diffe
   const values = useQuery('readMigrationCheckDifference', { params: { runId, seq: difference.seq } });
   return (
     <Dialog open onClose={onClose} title={KIND[difference.kind].label} size="lg"
-      description="Read now from each system, as you: Silo keeps no values, only which records and which fields differed.">
+      description="Read now from each system. Only which records and fields differ is kept.">
       <QueryView query={values} what="The records">
         {(v) => (
           <DataTable label="The records side by side" rows={[{ label: 'Key', values: v.records.map((r) => r.key) },
@@ -427,9 +427,9 @@ function Report({ run, check }: { run: Run; check: Check }) {
     <div className={styles.stack}>
       {!r.compared ? (
         <Banner tone="warn" title="Counted, but not compared record by record">
-          {unread.map((s) => `${s.label}: ${why(s.read.refused)}`).join(' ')} Nothing is called missing from a system Silo could not read whole. The counts and totals below stand where they are shown.
+          {unread.map((s) => `${s.label}: ${why(s.read.refused)}`).join(' ')} Records are not compared until every system can be read in full.
         </Banner>
-      ) : run.differencesFound === 0 ? <Banner tone="ok" title="Everything arrived">Every record arrived, once, with the same values, and nothing is in the new system from nowhere.</Banner> : null}
+      ) : run.differencesFound === 0 ? <Banner tone="ok" title="Everything arrived">Every record arrived once, with the same values.</Banner> : null}
       <Section title="Counts and totals" description="The old systems together, against the new one.">
         <DataTable label="Counts and totals" rows={[{ label: 'Records', old: r.records.old, new: r.records.new }, ...r.totals.map((t) => ({ label: t.label, old: t.old, new: t.new }))]}
           rowKey={(x) => x.label} columns={[
@@ -475,7 +475,7 @@ function Report({ run, check }: { run: Run; check: Check }) {
           ) : null}
           {d.onlyOld > 0 ? (
             <Banner tone="info" title={`${formatNumber(d.onlyOld)} not in ${check.definition.to.label}`}>
-              Once what kept them out is put right (a field the new system refused, say), load only those, from the system they are in:{' '}
+              Once the cause is fixed, load just these from:{' '}
               {check.definition.from.map((side, i) => (
                 <span key={i}>{i > 0 ? ', ' : ''}<Link href={hrefWith('/connect/loads/', { new: 1, missingRun: run.id, side: i }) as never}>load the missing ones from {side.label}</Link></span>
               ))}.
@@ -525,7 +525,7 @@ function CheckPage({ checkId }: { checkId: string }) {
       {run.data === undefined ? (
         c.lastRun === null ? (
           <EmptyState icon="play" title="Not run yet" action={<Button variant="primary" onClick={() => void start.run({ params: { checkId } })}>Run it now</Button>}>
-            A run counts and adds up each system, then compares them record by record. It runs in the background: you are told when it finishes.
+            A run compares every record. You are told when it finishes.
           </EmptyState>
         ) : <Loading label="Opening the latest run" />
       ) : (
@@ -558,7 +558,7 @@ function CheckPage({ checkId }: { checkId: string }) {
         }
         return r;
       }}>
-        <p>The check and its runs are deleted. Nothing changes in any system.</p>
+        <p>Nothing changes in any system.</p>
       </ConfirmDialog>
     </Page>
   );
@@ -572,13 +572,12 @@ export function MigrationChecks() {
   if (checkId !== null) return <CheckPage key={checkId} checkId={checkId} />;
   return (
     <Page title="Migration checks" crumbs={[{ label: 'Connections' }]}
-      description="Whether what your old systems hold arrived in the new one, and arrived right: counts and totals on both sides, then record by record."
+      description="Check every record arrived in the new system, and arrived right."
       actions={<Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New migration check</Button>}>
       <QueryView query={list} what="Migration checks" isEmpty={(d) => d.checks.length === 0}
         empty={(
           <EmptyState icon="success" title="No migration checks yet" action={<Button variant="primary" onClick={() => set({ new: '1' })}>New migration check</Button>}>
-            Moving records from one system into another, after a merger or a change of system? Name the old systems and the new one, and Silo checks
-            that every record arrived, once, with the same values.
+            Moved records into a new system? Silo checks every record arrived, once, with the same values.
           </EmptyState>
         )}>
         {(d) => (

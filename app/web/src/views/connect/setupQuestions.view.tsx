@@ -61,7 +61,7 @@ function Link({ question, onAnswer, onSkip, pending }: {
     <div className={styles.stack}>
       <p>
         Does <strong>{question.holder.field}</strong> in <strong>{question.holder.typeName}</strong> name <strong>{question.target.typeName}</strong>
-        {' '}(by their {question.target.field}){question.across ? ', in another system' : ''}? If it does, Silo links them, so you can go from one to the other and ask across both.
+        {' '}(by their {question.target.field}){question.across ? ', in another system' : ''}? If so, Silo links them.
       </p>
       {question.evidence.length > 0 ? <ul className={styles.plainList}>{question.evidence.map((e, i) => <li key={i} className={styles.muted}>{e}</li>)}</ul> : null}
       <div className={styles.row}>
@@ -81,8 +81,7 @@ function Same({ question, onAnswer, onSkip, pending }: {
     <div className={styles.stack}>
       <p>
         Are these <strong>{question.type.typeName}</strong> the same kind of record as your <strong>{question.existing.typeName}</strong>
-        {' '}(from {question.existing.systems.join(' and ')})? If they are, {question.existing.typeName} are read from both from now on, the same one
-        in both counted once and where the two disagree shown side by side; {question.type.typeName} stay as they are too.
+        {' '}(from {question.existing.systems.join(' and ')})? If they are, {question.existing.typeName} are read from both, each counted once; {question.type.typeName} stay as they are too.
       </p>
       {question.evidence.length > 0 ? <ul className={styles.plainList}>{question.evidence.map((e, i) => <li key={i} className={styles.muted}>{e}</li>)}</ul> : null}
       <div className={styles.row}>
@@ -154,7 +153,7 @@ function LookForProblems({ name, answered }: { name: string; answered: number })
           <h2 className={styles.subheading}>{answered > 0 ? `Silo has no more questions about ${name}` : `Silo understands ${name}`}</h2>
           <p className={styles.muted}>
             {answered > 0 ? 'Thanks, your answers are saved. ' : ''}
-            Next, Silo can look across every system it understands for what is going wrong: suppliers getting later, prices creeping up, failures, orders overdue.
+            Next, Silo can look across your systems for what is going wrong, such as late suppliers or rising prices.
           </p>
         </div>
         {can === false ? null : (

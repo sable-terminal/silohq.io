@@ -101,10 +101,10 @@ function AddEndpointDialog({ connection, open, onClose }: { connection: Connecti
               error={fieldError(create.error, 'securityPolicy')} />
             {signed ? (
               <TextField label="The server's certificate thumbprint" value={thumbprint} onChange={(e) => setThumbprint(e.target.value)} spellCheck={false}
-                hint="As the server's configuration shows it, SHA-1 or SHA-256. The agent refuses any other server." error={fieldError(create.error, 'serverCertificateThumbprint')} />
+                hint="SHA-1 or SHA-256, as the server shows it." error={fieldError(create.error, 'serverCertificateThumbprint')} />
             ) : (
               <Checkbox label="Record an exception: this server is on a segregated network" checked={exception} onChange={() => setException(!exception)}
-                hint="Policy None is refused without it. The exception is recorded against you and shown on every clone from this connection." />
+                hint="Needed for policy None. It is recorded against you." />
             )}
           </>
         ) : null}
@@ -206,19 +206,19 @@ function DeclarePointDialog({ connection, open, onClose }: { connection: Connect
   };
   return (
     <Dialog open={open} onClose={onClose} title="Declare a writable point" size="lg" busy={declare.pending}
-      description="A node, topic or webhook action Silo may write, against the connector version the connection runs. Nothing is written until an allow-list entry for it is approved.">
+      description="A node, topic or webhook action Silo may write, once approved.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Address" required value={address} onChange={(e) => setAddress(e.target.value)} spellCheck={false} placeholder="ns=2;s=Line1.Pump1.Setpoint"
           hint="The node id, topic or webhook action name." error={fieldError(declare.error, 'address')} />
         <TextArea label="Value check" required rows={3} value={check} onChange={(e) => setCheck(e.target.value)} spellCheck={false} placeholder="value >= 0.0 && value <= 80.0 && abs(value - prior) <= 5.0"
-          hint="A CEL expression over value and prior. A point without one cannot be written." error={fieldError(declare.error, 'valueCheck.cel')} />
+          hint="A CEL expression over value and prior. Required." error={fieldError(declare.error, 'valueCheck.cel')} />
         <div className={styles.split}>
           <TextField label="Read back from (optional)" value={feedback} onChange={(e) => setFeedback(e.target.value)} spellCheck={false}
             hint="The node that shows the write took effect." error={fieldError(declare.error, 'feedbackAddress')} />
           <TextField label="Wait for it to settle (seconds)" type="number" min={0} max={3600} value={settle} onChange={(e) => setSettle(e.target.value)} error={fieldError(declare.error, 'settleSeconds')} />
         </div>
         <Checkbox label="Physical: it drives equipment" checked={physical} onChange={() => setPhysical(!physical)}
-          hint="MQTT and OPC UA points are physical whatever is chosen; a risk class can be raised later, never lowered." />
+          hint="MQTT and OPC UA points are always physical. A risk class can be raised, never lowered." />
         <Checkbox label="Safe to write to in tests" checked={testSafe} onChange={() => setTestSafe(!testSafe)} hint="Silo's tests may write test values to it." />
         {declare.error !== undefined && ['address', 'valueCheck.cel', 'feedbackAddress', 'settleSeconds'].every((f) => fieldError(declare.error, f) === undefined) ? <ErrorMessage error={declare.error} /> : null}
         <FormActions>
@@ -244,7 +244,7 @@ function Points({ connection }: { connection: Connection }) {
   const [retiring, setRetiring] = useState<Point | undefined>(undefined);
   const error = raise.error ?? safe.error;
   return (
-    <Section title="Writable points" description="What may be written on this connection, each with the check its values must pass and where the result is read back."
+    <Section title="Writable points" description="What may be written here, and the check each value must pass."
       actions={<Button icon="plus" blocked={blocked} onClick={() => setDeclaring(true)}>Declare a point</Button>}>
       <Toolbar><Checkbox label="Show retired points" checked={retiredToo} onChange={() => set({ retired: retiredToo ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Writable points" isEmpty={(d) => d.points.length === 0}
@@ -280,7 +280,7 @@ function Points({ connection }: { connection: Connection }) {
           if (r.ok) say('Point retired: it can no longer be written');
           return r;
         }}>
-        <p>It can no longer be written, and allow-list entries for it stop working. It stays in the history; declare it again to use it.</p>
+        <p>It can no longer be written. Declare it again to use it.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -333,7 +333,7 @@ function RequestEntryDialog({ connection, points, open, onClose }: { connection:
   };
   return (
     <Dialog open={open} onClose={onClose} title="Request an allow-list entry" size="lg" busy={request.pending}
-      description="Exactly what Silo may actuate on this node, and within what bounds. Another person approves it; you cannot approve your own. Never an interlock, safety function, alarm limit or protection setting.">
+      description="What Silo may change on this node, and within what bounds. Someone else approves it. Never an interlock, safety function, alarm limit or protection setting.">
       {physical.length === 0 ? <Banner tone="warn">Declare a physical writable point first: an entry is for one of them.</Banner> : (
         <form onSubmit={submit} className={styles.form}>
           <SelectField label="Node" required value={node} onChange={(e) => setNode(e.target.value)} options={physical.map((p) => ({ value: p.address, label: p.address }))} />
@@ -411,7 +411,7 @@ function Allowlist({ connection }: { connection: Connection }) {
   const [removing, setRemoving] = useState<Entry | undefined>(undefined);
   const pending = (list.data?.pending ?? []).filter((p) => p.status === 'pending');
   return (
-    <Section title="Actuation allow-list" description="Signed by Silo once approved: the agent refuses any write to a node not on the current signed list, whatever the cell asks."
+    <Section title="Actuation allow-list" description="The agent refuses any write to a node not on this list."
       actions={<Button icon="plus" blocked={blocked} onClick={() => setRequesting(true)}>Request an entry</Button>}>
       {pending.length > 0 ? (
         <Section title="Waiting for a decision">
@@ -457,7 +457,7 @@ function Allowlist({ connection }: { connection: Connection }) {
           if (r.ok) say('Removed: the agent refuses writes to it from the next signed list');
           return r;
         }}>
-        <p>Silo signs a new list without it, and the agent refuses writes to it. An entry is never edited: to change its bounds, remove it and request a new one.</p>
+        <p>Writes to it are refused. To change its bounds, remove it and ask for a new one.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -474,10 +474,10 @@ export function Industrial() {
   ];
   const [tab, setTab] = useTab(tabs);
   return (
-    <Page title="Industrial" description="OPC UA servers and MQTT brokers reached through your Silo Agents, and exactly what Silo may change on them."
+    <Page title="Industrial" description="OPC UA servers and MQTT brokers, and what Silo may change on them."
       crumbs={[{ label: 'Connections' }]}>
       <QueryView query={list} what="Connections" isEmpty={() => candidates.length === 0}
-        empty={<EmptyState icon="building" title="No connection runs through a Silo Agent">Plant systems are reached through an agent inside your network. Create a connection on an agent pool first.</EmptyState>}>
+        empty={<EmptyState icon="building" title="No connection runs through a Silo Agent">Plant systems are reached through a Silo Agent. Connect an agent pool first.</EmptyState>}>
         {() => (connection === undefined ? null : (
           <>
             <Toolbar>

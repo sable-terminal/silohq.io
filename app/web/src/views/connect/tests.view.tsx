@@ -136,7 +136,7 @@ function RunDetail({ runId, onClose, own = true }: { runId: string; onClose: () 
           ]} />
           {r.status === 'running' ? (
             <Banner tone="info" title={`Running: ${plural(r.tests.length, 'test')} done so far`}>
-              Each object is read a little, then whole for the paging and filtering tests: that can take up to a minute an object. Results appear here as each test finishes.
+              This can take up to a minute for each object. Results appear as each test finishes.
             </Banner>
           ) : null}
           {r.status !== 'running' ? <WhatToDo tests={r.tests} own={own} /> : null}
@@ -280,8 +280,7 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
         <form onSubmit={submit} className={styles.form}>
           {writable.length === 0 ? (
             <Banner tone="warn" title="This connector cannot write yet">
-              It declares no way to change, create or remove any of the records it reads. If the system's documentation describes
-              them, press Read it again on the connection's Overview: Silo writes the connector again from it.
+              It can&apos;t change records yet. If the documentation says how, press Read it again on the Overview.
             </Banner>
           ) : null}
           <SelectField label="Object" required value={object} onChange={(e) => {

@@ -152,7 +152,7 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
     event.preventDefault();
     const r = await create.run({ body: { name: d.name.trim(), definition: definitionOf(d) } });
     if (r.ok) {
-      say('Asked for. Silo counts it, then it waits for approval: you are told on its page.');
+      say('Load asked for. It now waits for approval.');
       // One change of the address: the form closes (new) as its load opens; closing it separately would undo the load.
       set({ load: r.data.id, new: undefined, missingRun: undefined, side: undefined });
     }
@@ -160,19 +160,18 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
 
   return (
     <Dialog open onClose={onClose} title="New bulk load" size="xl" busy={create.pending}
-      description="Name where the records come from and go, and how each field of the new record is filled. Silo counts them, then the load waits for approval as one write of all of them.">
+      description="Where the records come from and go, and how each field is filled. The load is approved once, as a whole.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="Name" required maxLength={200} value={d.name} onChange={(e) => setD({ ...d, name: e.target.value })} placeholder="Customers into the new ERP" />
         {d.missingRun !== '' && check.data !== undefined ? (
           <Banner tone="info" title="Only what the check found missing"
             action={<Button size="sm" variant="ghost" onClick={() => setD({ ...d, missingRun: '' })}>Load every record instead</Button>}>
-            The records {check.data.name} found in {d.from.label} and not in {d.to.label}{run.data?.finishedAt ? <>, on its run <Time value={run.data.finishedAt} /></> : null}.
-            They are read by their identifiers, within any filters, and the check runs again when the load ends.
+            The records {check.data.name} found in {d.from.label} and not in {d.to.label}{run.data?.finishedAt ? <>, on its run <Time value={run.data.finishedAt} /></> : null}. The check runs again when the load ends.
             {run.data !== undefined && run.data.differencesFound > run.data.differencesKept ? ' The check kept only some of what it found: run it again after this load to find the rest.' : ''}
           </Banner>
         ) : null}
         {missingRun !== null && (run.status === 'error' || check.status === 'error') ? <ErrorMessage error={run.error ?? check.error} /> : null}
-        <Section title="From" description="The system the records are read from, in order of a key, a page at a time.">
+        <Section title="From" description="The system the records come from.">
           <Panel>
             <div className={styles.form}>
               <div className={styles.split}>
@@ -183,11 +182,11 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
                   options={from.objects.map((o) => ({ value: o.name, label: o.label ?? o.name }))} onChange={(e) => setD({ ...d, missingRun: '', from: { ...d.from, object: e.target.value, key: '' } })} />
               </div>
               <SelectField label="Read in order of" required value={d.from.key} placeholder="Choose a field" options={sourceFields}
-                hint="A field every record has, such as its number: the load keeps the last one it sent, so it can carry on from there." onChange={(e) => setD({ ...d, from: { ...d.from, key: e.target.value } })} />
+                hint="A field every record has, such as its number, so the load can carry on where it stopped." onChange={(e) => setD({ ...d, from: { ...d.from, key: e.target.value } })} />
             </div>
           </Panel>
         </Section>
-        <Section title="Into" description="The system the records are written to. It must have passed its write test.">
+        <Section title="Into" description="The system the records go into. It must have passed its write test.">
           <Panel>
             <div className={styles.form}>
               <div className={styles.split}>
@@ -202,14 +201,14 @@ function LoadEditor({ onClose }: { onClose: () => void }) {
                 options={[{ value: 'create', label: 'Created as new' }, { value: 'upsert', label: 'Created, or updated where its identifier is already there' }]} />
               {d.operation === 'create' ? (
                 <SelectField label="If it is already in the new system" value={d.match} onChange={(e) => setD({ ...d, match: e.target.value as Draft['match'] })}
-                  hint="Silo finds the same thing through your organisation model (an object type that holds both systems' records, by its match keys), as Explore does."
+                  hint="Silo finds records that are already there, as Explore does."
                   options={[{ value: '', label: 'Created anyway' }, { value: 'update', label: 'Updated there' }, { value: 'skip', label: 'Left as it is' }]} />
               ) : null}
             </div>
           </Panel>
         </Section>
         {to.fields.length > 0 ? (
-          <Section title="Each field of the new record" description="From a field of the old record, a fixed value, or a pattern of the old record's fields in braces, such as A-{cust_no}."
+          <Section title="Each field of the new record" description="A field of the old record, a fixed value, or a pattern such as A-{cust_no}."
             actions={from.fields.length > 0 ? <Button size="sm" onClick={matchByName}>Fill those with the same name</Button> : undefined}>
             <div className={styles.stack}>
               {to.fields.map((f) => {
@@ -292,7 +291,7 @@ function Outcomes({ load }: { load: Load }) {
 
   return (
     <Section title={load.withdraws !== null ? 'Records not deleted for certain' : 'Records not written for certain'}
-      description={`Failed with the new system's reason, or unknown where it never said. ${load.outcomesKept < load.progress.failed + load.progress.unknown ? `The first ${formatNumber(load.outcomesKept)} are kept.` : ''}`}
+      description={`With the new system's reason, where it gave one. ${load.outcomesKept < load.progress.failed + load.progress.unknown ? `The first ${formatNumber(load.outcomesKept)} are kept.` : ''}`}
       actions={<Button size="sm" icon="download" pending={saving} onClick={() => void download()}>Download as CSV</Button>}>
       {failed !== undefined ? <ErrorMessage error={failed} /> : null}
       <Toolbar>
@@ -369,7 +368,7 @@ function LoadPage({ loadId }: { loadId: string }) {
           {formatNumber(total)} records, approved as one write. {l.approvalChainId !== null ? <Link href={approvalHref(l.approvalChainId)}>Open its approval</Link> : null}
         </Banner>
       ) : null}
-      {l.status === 'approved' ? <Banner tone="info" title="Approved">Start it when you are ready: it runs in the background, a page of records at a time.</Banner> : null}
+      {l.status === 'approved' ? <Banner tone="info" title="Approved">Start it when you are ready. It runs in the background.</Banner> : null}
       {l.status === 'failed' ? <Banner tone="danger" title="It stopped">{stoppedWhy(l.failureCode)}</Banner> : null}
       {l.status === 'rejected' ? <Banner tone="info" title="Rejected">Its approvers rejected it, or its approval expired. Nothing was written.</Banner> : null}
       {l.status === 'cancelled' ? <Banner tone="info" title="Cancelled">{p.sent > 0 ? `What it ${out ? 'deleted' : 'wrote'} before it stopped stays ${out ? 'deleted' : 'written'}: ${formatNumber(p.applied)} records.` : out ? 'Nothing was deleted.' : 'Nothing was written.'}</Banner> : null}
@@ -389,7 +388,7 @@ function LoadPage({ loadId }: { loadId: string }) {
           formatNumber(l.definition.match?.found === 'skip' ? l.matched.skipped : l.matched.updated)] as [string, string]] : []),
       ]} />
       {l.missing !== null && l.missing.gone > 0 ? (
-        <p className={styles.muted}>{formatNumber(l.missing.gone)} of the records the check found missing are no longer in {l.definition.from.label}, or its filters leave them out: they were not loaded.</p>
+        <p className={styles.muted}>{formatNumber(l.missing.gone)} of the missing records are no longer in {l.definition.from.label}, or its filters leave them out. They were not loaded.</p>
       ) : null}
       {l.missing?.partial === true ? <Banner tone="warn" title="Some missing records were not listed">The check kept only some of what it found. Run it again after this load to find the rest.</Banner> : null}
       {l.status === 'running' ? <Loading label={out ? `Withdrawing: ${formatNumber(p.sent)} of ${formatNumber(total)} deleted`
@@ -410,14 +409,14 @@ function LoadPage({ loadId }: { loadId: string }) {
         onConfirm={async () => {
           const r = await withdraw.run({ params: { loadId } });
           if (r.ok) {
-            say('Asked for. Silo counts what it created, then the withdrawal waits for approval.');
+            say('Withdrawal asked for. It now waits for approval.');
             set({ load: r.data.id });
           }
           return r;
         }}>
         <p>
-          Each of the {formatNumber(l.created)} records it created in {l.definition.to.label} is deleted there, however it has changed since, through{' '}
-          {l.definition.to.label}&apos;s own delete. It is approved as one write, as the load was, and started by a person; nothing is deleted before then.
+          Each of the {formatNumber(l.created)} records it created in {l.definition.to.label} is deleted there, even if it changed since, through{' '}
+          {l.definition.to.label}&apos;s own delete. Nothing is deleted until it is approved and started.
           {l.matched !== null && l.matched.updated > 0 ? ` The ${formatNumber(l.matched.updated)} it found already there and updated are not deleted, and stay as updated.` : ''}
         </p>
       </ConfirmDialog>
@@ -442,12 +441,12 @@ export function BulkLoads() {
   if (loadId !== null) return <LoadPage key={loadId} loadId={loadId} />;
   return (
     <Page title="Bulk loads" crumbs={[{ label: 'Connections' }]}
-      description="Move one system's records into another's, thousands or millions at a time: approved once, run in the background, every record not written kept."
+      description="Move records from one system into another, approved once and run in the background."
       actions={<Button variant="primary" icon="plus" onClick={() => set({ new: '1' })}>New bulk load</Button>}>
       <QueryView query={list} what="Bulk loads" isEmpty={(d) => d.loads.length === 0}
         empty={(
           <EmptyState icon="upload" title="No bulk loads yet" action={<Button variant="primary" onClick={() => set({ new: '1' })}>New bulk load</Button>}>
-            Moving records into a new system, after a merger or a change of system? Name where they come from and go, and how each field is filled.
+            Moving records into a new system? Say where they come from and go, and how each field is filled.
           </EmptyState>
         )}>
         {(d) => (

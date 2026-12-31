@@ -383,12 +383,12 @@ export function BatchPage({ batchId }: { batchId: string }) {
         <>
           {busy > 0 ? (
             <Banner tone="info" title={`Silo is working on ${plural(busy, 'system')}`}>
-              You can leave this page: Silo carries on, and tells you in your notifications when it has done all it can.
+              You can leave this page. You'll be told when it's done.
               {flagged.length > 0 ? ` ${plural(flagged.length, 'system needs', 'systems need')} your input: they are listed last, each saying what it needs.` : ''}
             </Banner>
           ) : onYou > 0 ? (
             <Banner tone="warn" title={`${plural(onYou, 'system needs', 'systems need')} you`}>
-              Silo has done what it can alone. Each one below says what it needs.{connected > 0 ? ` ${connected} connected already.` : ''}
+              Each one below says what it needs from you.{connected > 0 ? ` ${connected} connected already.` : ''}
             </Banner>
           ) : connected === live.length ? (
             <Banner tone="ok" title="All connected">People can query each one, and Ask can answer from them.</Banner>

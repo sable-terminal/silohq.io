@@ -33,7 +33,7 @@ const KIND: Record<GranteeKind, string> = { membership: 'A person', scope: 'A te
 
 const AUTHORITY: Record<Authority, { label: string; hint: string }> = {
   owner_set: { label: 'Its owner', hint: 'The connection\'s owner sets who approves writes through it.' },
-  delegated: { label: 'A named admin', hint: 'One admin you name sets it. Approval policies already written stay if the delegation ends.' },
+  delegated: { label: 'A named admin', hint: 'One admin you name sets it.' },
   locked: { label: 'Super admins only', hint: 'Nobody else may change who approves writes through it.' },
 };
 
@@ -91,7 +91,7 @@ function GrantDialog({ connection, open, onClose }: { connection: Connection; op
   };
   return (
     <Dialog open={open} onClose={onClose} title={`Who may use ${connection.name}`} size="md" busy={grant.pending}
-      description="Reading through a connection is still decided per object and field by your organisation's policies; a grant lets someone use the connection at all.">
+      description="Your organisation's policies still decide what each person sees.">
       <form onSubmit={submit} className={styles.form}>
         <RadioGroup name="grantee-kind" label="Grant to" value={kind} onChange={(k) => {
           setKind(k);
@@ -107,7 +107,7 @@ function GrantDialog({ connection, open, onClose }: { connection: Connection; op
           { value: 'write', label: 'Write', hint: 'Also propose Actions that change records in it, once writes are enabled.' },
         ]} />
         <TextField label="Until (optional)" type="date" value={until} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setUntil(e.target.value)}
-          hint="Ends at the close of that day. Leave empty to keep it until revoked." error={fieldError(grant.error, 'expiresAt')} />
+          hint="Leave empty to keep it until removed." error={fieldError(grant.error, 'expiresAt')} />
         {grant.error !== undefined && fieldError(grant.error, 'grantee.id') === undefined ? <ErrorMessage error={grant.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={grant.pending}>Cancel</Button>
@@ -135,7 +135,7 @@ function Grants({ connection }: { connection: Connection }) {
         <Checkbox label="Show ended grants" checked={ended === '1'} onChange={() => setEnded(ended === '1' ? undefined : '1')} />
       </Toolbar>
       <QueryView query={grants} what="Its grants" isEmpty={(d) => d.grants.length === 0}
-        empty={<EmptyState icon="people" title="Nobody else yet">Only its owner and the admins of the team that owns it may use it. Grant access to let other people, teams or roles read through it.</EmptyState>}>
+        empty={<EmptyState icon="people" title="Nobody else yet">Only its owner and their team's admins can use it. Grant access to let others use it.</EmptyState>}>
         {(d) => (
           <DataTable label="Grants" rows={d.grants} rowKey={(g) => g.id} columns={[
             { id: 'who', header: 'Who', primary: true, sortValue: (g) => names.nameOf(g).name, cell: (g) => names.nameOf(g).name },
@@ -158,7 +158,7 @@ function Grants({ connection }: { connection: Connection }) {
           if (r.ok) say('Access revoked');
           return r;
         }}>
-        <p>They can no longer use the connection. Queries already answered stay as they were.</p>
+        <p>They can no longer use the connection.</p>
       </ConfirmDialog>
     </Section>
   );
@@ -254,7 +254,7 @@ function AiReadsText({ connection }: { connection: Connection }) {
     said: (d) => (d.aiReadsText ? 'Silo\'s AI may now read its text to answer questions' : 'Silo\'s AI no longer reads its text: questions that need it say so'),
   });
   return (
-    <Section title="Silo's AI and its text" description="Whether Silo's AI may read what this system's records say, to answer questions about it: an amount in a receipt email, an order number in a note.">
+    <Section title="Silo's AI and its text" description="Whether Silo's AI may read the text in this system's records, such as an amount in an email.">
       <Panel>
         <div className={styles.stack} data-grow-host="">
           <Switch label="Silo's AI may read the text of its records" checked={connection.aiReadsText} blocked={set.blocked}
@@ -276,11 +276,11 @@ type SignIn = Connection['signIn'];
 const SIGN_IN: Record<SignIn, { label: string; hint: string }> = {
   shared: {
     label: 'One account for everyone',
-    hint: 'Someone signs in once and everyone who may use the system reads through that account. For shared records: a parts database, a CRM, a warehouse.',
+    hint: 'One account for everyone. For shared records, such as a CRM.',
   },
   per_person: {
     label: 'Each person signs in with their own',
-    hint: 'Each person signs in to their own account and reads only what it holds; nobody reads through anyone else\'s. For private records: email, calendars, personal drives.',
+    hint: 'Each person signs in to their own account. For private records, such as email.',
   },
 };
 
@@ -311,7 +311,7 @@ function WhoSignsIn({ connection }: { connection: Connection }) {
               value: m, label: SIGN_IN[m].label, hint: SIGN_IN[m].hint,
               disabled: blocked !== undefined || (m === 'per_person' && viaAgent),
             }))} />
-          {viaAgent ? <p className={styles.muted}>It is reached through the Silo Agent, which holds one login, so each person cannot sign in with their own.</p> : null}
+          {viaAgent ? <p className={styles.muted}>It is reached through the Silo Agent, which has one login for everyone.</p> : null}
           {connection.signIn === 'per_person' && signedIn !== undefined && signedIn !== null
             ? <p>{signedIn === 0 ? 'Nobody has signed in yet.' : `${signedIn} ${signedIn === 1 ? 'person has' : 'people have'} signed in with their own account.`} Each person signs in on Settings and credentials.</p>
             : null}
@@ -325,7 +325,7 @@ function WhoSignsIn({ connection }: { connection: Connection }) {
         title={choosing === 'per_person' ? 'Have each person sign in with their own account?' : 'Read everyone through one account?'}
         confirmLabel="Change and end every sign-in"
         onConfirm={() => set.run({ params: { connectionId: connection.id }, body: { mode: choosing!, version: connection.version } })}>
-        <p>Every sign-in held for {connection.name} ends now, so nobody keeps reading through an account given under the old rule.</p>
+        <p>Every sign-in held for {connection.name} end now.</p>
         <p>{choosing === 'per_person'
           ? 'Until each person signs in with their own account, it reads nothing for them.'
           : 'Until someone signs in once on Settings and credentials, it reads nothing for anyone.'}</p>

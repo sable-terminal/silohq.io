@@ -19,10 +19,10 @@ export const STATUS: Record<ConnectionStatus, { label: string; tone: Tone }> = {
 
 /** What a person does next from each status, and the move that does it. */
 export const NEXT: Record<ConnectionStatus, { move: Exclude<Move, 'revoke'>; label: string; hint: string } | undefined> = {
-  draft: { move: 'probe', label: 'Test it', hint: 'Fill in its settings and credentials, then test it: Silo reads a little from each object to check it works.' },
-  probing: { move: 'confirm', label: 'Confirm it', hint: 'Run its tests: they read and page through the system and check its errors are understood. Once they pass, someone who may verify connectors confirms it.' },
+  draft: { move: 'probe', label: 'Test it', hint: 'Fill in its settings and credentials, then test it.' },
+  probing: { move: 'confirm', label: 'Confirm it', hint: 'Run its tests. Once they pass, an admin confirms it.' },
   verified: { move: 'activate', label: 'Activate', hint: 'It passed its tests. Activating it lets people query it.' },
-  active: { move: 'halt', label: 'Halt', hint: 'It answers queries. Halting it stops every read and write until it is resumed.' },
+  active: { move: 'halt', label: 'Halt', hint: 'It is working. Halting it stops every read and write.' },
   halted: { move: 'resume', label: 'Resume', hint: 'It serves nothing until it is resumed.' },
   revoked: undefined,
 };

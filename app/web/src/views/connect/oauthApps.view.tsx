@@ -67,7 +67,7 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
   };
   return (
     <Dialog open={open} onClose={close} title="Register an app you made at a provider" size="md" busy={register.pending}
-      description="Give Silo the client ID and secret of the app your organisation made at the provider. Connections that sign in there use it from now on.">
+      description="The client ID and secret of your organisation's app at the provider.">
       {done !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone="ok" title="Registered">The provider must allow this redirect address for the application, or sign-ins will be refused.</Banner>
@@ -81,7 +81,7 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
       ) : (
         <form onSubmit={submit} className={styles.form} autoComplete="off">
           <RadioGroup name="for" label="Used for" value={scope} onChange={setScope} options={[
-            { value: 'server', label: 'Every connector that signs in at a provider', hint: 'Connectors built later for the same provider, by hand or by Silo\'s builder, sign in with it too.' },
+            { value: 'server', label: 'Every connector that signs in at a provider', hint: 'New connections to this provider use it too.' },
             { value: 'connector', label: 'One connector' },
           ]} />
           {scope === 'connector' ? (
@@ -90,13 +90,13 @@ function RegisterDialog({ open, onClose }: { open: boolean; onClose: () => void 
               error={fieldError(register.error, 'connectorId')} />
           ) : (
             <TextField label="The provider's token address" type="url" required value={tokenEndpoint} onChange={(e) => setTokenEndpoint(e.target.value)} spellCheck={false}
-              placeholder="https://login.example.com/oauth2/token" hint="From the provider's OAuth documentation. Every connector whose token address is on this host uses the client."
+              placeholder="https://login.example.com/oauth2/token" hint="From the provider's OAuth documentation."
               error={fieldError(register.error, 'tokenEndpoint')} />
           )}
           <TextField label="Client ID" required maxLength={500} value={clientId} onChange={(e) => setClientId(e.target.value)} spellCheck={false}
             error={fieldError(register.error, 'clientId')} />
           <TextField label="Client secret (optional)" type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)}
-            hint="Leave empty for a public client, which signs in with PKCE. Sealed when saved; never shown again." error={fieldError(register.error, 'clientSecret')} />
+            hint="Leave empty for a public client. Never shown again once saved." error={fieldError(register.error, 'clientSecret')} />
           {register.error !== undefined && ['connectorId', 'tokenEndpoint', 'clientId', 'clientSecret'].every((f) => fieldError(register.error, f) === undefined) ? <ErrorMessage error={register.error} /> : null}
           <FormActions>
             <Button onClick={close} disabled={register.pending}>Cancel</Button>
@@ -122,7 +122,7 @@ function DiscoverDialog({ open, onClose }: { open: boolean; onClose: () => void 
       discover.reset();
       onClose();
     }} title="Discover a provider" size="lg" busy={discover.pending}
-      description="Read a provider's published OAuth metadata: its endpoints, flows and scopes, for writing a connector for it.">
+      description="Read a provider's OAuth details, to write a connector for it.">
       <form onSubmit={submit} className={styles.form}>
         <TextField label="The provider's address" type="url" required value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://login.example.com"
           hint="Its issuer, or the address of its metadata document." data-autofocus error={fieldError(discover.error, 'url')} />
@@ -163,7 +163,7 @@ export function OAuthApps() {
   const usedFor = (c: Client) => (c.connectorId === null ? c.tokenOrigin ?? '' : connectors.nameOf(c.connectorId));
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'OAuth apps' });
   return (
-    <Page title="OAuth apps" description="The apps your organisation made at providers such as Google or Microsoft, which Silo signs in through. Silo uses its own only for connectors in its catalogue."
+    <Page title="OAuth apps" description="Your organisation's apps at providers such as Google or Microsoft."
       crumbs={[{ label: 'Connections' }]}
       actions={<>
         <Button icon="search" blocked={discoverBlocked} onClick={() => set({ discover: '1' })}>Look up a provider</Button>
@@ -173,7 +173,7 @@ export function OAuthApps() {
         <Checkbox label="Show revoked apps" checked={ended} onChange={() => set({ ended: ended ? undefined : '1' })} />
       </Toolbar>
       <QueryView query={clients} what="OAuth clients" isEmpty={(d) => d.clients.length === 0}
-        empty={<Tutorial of="connect.oauthApps" icon="key" title="No apps registered yet">A connection that signs in at a provider (Google, Microsoft, Salesforce…) needs an app your organisation makes there. Each connection's page shows how, step by step, and registers it for you; you can also register one here.</Tutorial>}>
+        empty={<Tutorial of="connect.oauthApps" icon="key" title="No apps registered yet">Signing in to Google, Microsoft or similar needs your own app there. Each connection shows how, or add one here.</Tutorial>}>
         {(d) => (
           <DataTable label="OAuth clients" rows={d.clients} rowKey={(c) => c.id} columns={[
             { id: 'connector', header: 'Used for', primary: true, sortValue: (c) => usedFor(c), cell: (c) => (c.connectorId === null
@@ -196,7 +196,7 @@ export function OAuthApps() {
           if (r.ok) say('App revoked: its secret is destroyed');
           return r;
         }}>
-        <p>No new sign-in uses it, and its secret is destroyed. Connections already signed in keep working until their sign-in expires; after that they need another app registered for the provider.</p>
+        <p>New sign-ins stop using it. Existing ones work until they expire.</p>
       </ConfirmDialog>
     </Page>
   );

@@ -37,7 +37,7 @@ export function PlanRoomNotice({ need }: { need: PlanNeed }) {
     return (
       <Banner tone="info" title="Building connectors is included in Enterprise"
         action={<LinkButton size="sm" href="/connect/connections/?new=1">Pick a prebuilt connector</LinkButton>}>
-        Your plan connects certified prebuilt connectors. Upgrade to Enterprise to build connectors for other systems, with Silo&apos;s AI or by hand.
+        Your plan connects ready-made connectors. Upgrade to Enterprise to connect other systems.
       </Banner>
     );
   }

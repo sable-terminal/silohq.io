@@ -158,7 +158,7 @@ function UseCaseDetail({ useCaseId, onProposals }: { useCaseId: string; onPropos
             actions={<>
               {u.status === 'ready' || u.status === 'blocked' ? <Button variant="primary" icon="play" pending={build.pending} blocked={build.blocked} onClick={async () => {
                 const r = await build.run({ params: { useCaseId } });
-                if (r.ok) say('Building: independent checks are written first, then each piece is drafted, tried, tested and checked with you');
+                if (r.ok) say('Building. Each piece is tested and checked with you');
               }}>{u.status === 'blocked' ? 'Build it again' : 'Build it'}</Button> : null}
               {u.status !== 'presented' && u.status !== 'abandoned' ? <Button variant="ghost" pending={abandon.pending} blocked={abandon.blocked} onClick={async () => {
                 const r = await abandon.run({ params: { useCaseId } });
@@ -226,7 +226,7 @@ export function UseCases({ engagementId, onProposals }: { engagementId: string; 
   const selected = params.get('useCase');
   return (
     <div className={styles.stack} data-grow-host="">
-      <Section title="Use cases" description="Say what you need in your own words. The AI engineer breaks it into building blocks, asks the people who know what it cannot work out, builds, checks figures with you and proposes each piece."
+      <Section title="Use cases" description="Say what you need in your own words. The AI engineer asks what it needs, builds it and proposes each piece."
         actions={<Button variant="primary" icon="plus" blocked={describe.blocked} onClick={() => setDescribing(true)}>Describe a use case</Button>}>
         <QueryView query={list} what="Use cases" isEmpty={(d) => d.useCases.length === 0}
           empty={<EmptyState icon="sparkle" title="No use case yet">For example: which deployed systems run a component version an advisory names, and who should patch first.</EmptyState>}>
@@ -249,7 +249,7 @@ export function UseCases({ engagementId, onProposals }: { engagementId: string; 
           if (r.ok) { setDescribing(false); setWords(''); set({ useCase: r.data.id }); say('The AI engineer is reading it; its questions come here'); }
         }}>
           <TextArea label="What do you need?" rows={6} required value={words} onChange={(e) => setWords(e.target.value)}
-            hint="In your own words: what you want to see or decide, and for whom. It asks about anything it cannot work out." />
+            hint="In your own words: what you want to see or decide, and for whom." />
           {describe.error !== undefined ? <ErrorMessage error={describe.error} /> : null}
           <FormActions><Button onClick={() => setDescribing(false)}>Cancel</Button><Button type="submit" variant="primary" disabled={words.trim().length < 10} pending={describe.pending}>Describe it</Button></FormActions>
         </form>

@@ -115,7 +115,7 @@ export function RecordingDialog({ open, onClose, document: doc, onDone }: {
 
   return (
     <Dialog open={open} onClose={onClose} title="Start from a recording" size="lg"
-      description="Record the session in Chrome (DevTools, Recorder), export it as JSON and choose it here. It is read in your browser and not sent anywhere; what you typed into the login's fields is dropped.">
+      description="Record the session with Chrome's Recorder, export it as JSON and choose it here. Passwords typed in it are dropped.">
       <form onSubmit={submit} className={styles.form}>
         <FileField label="Recording (JSON)" accept=".json,application/json" onFiles={(files) => void read(files)} />
         {failed !== undefined ? <Banner tone="warn">{failed}</Banner> : null}
@@ -124,7 +124,7 @@ export function RecordingDialog({ open, onClose, document: doc, onDone }: {
             {recording.notes.length > 0 ? <Banner tone="info" title="Left out">{recording.notes.join(' ')}</Banner> : null}
             {existingBase === '' ? (
               <TextField label="The system's address" required value={base} onChange={(e) => setBase(e.target.value)} placeholder="https://"
-                hint="Its pages are reached through your Silo Agent, which must be allowed to reach this host." />
+                hint="Reached through your Silo Agent, which must be allowed to reach this host." />
             ) : null}
             <ol className={styles.recordedSteps}>
               {recording.steps.map((s, i) => (

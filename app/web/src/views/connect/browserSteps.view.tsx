@@ -83,11 +83,11 @@ function List({ steps }: { steps: readonly Step[] }) {
 export function BrowserStepsTab({ steps, connectorId, ownConnector }: { steps: Steps; connectorId: string; ownConnector: boolean }) {
   return (
     <>
-      <Section title="Signing in" description="Run by your Silo Agent in its host's browser before every read and write. The login is typed from where it is kept sealed; it is never in these steps.">
+      <Section title="Signing in" description="Run by your Silo Agent before every read and write. The login is never in these steps.">
         <List steps={steps.signIn} />
       </Section>
       {steps.objects.map((o) => (
-        <Section key={o.name} title={o.name} description="Reads send nothing back to the system after signing in; writes run only once approved, and each checks the system's confirmation.">
+        <Section key={o.name} title={o.name} description="Writes run only once approved.">
           <h3 className={styles.subheading}>Reading its records</h3>
           <List steps={o.steps} />
           {o.record !== null ? (<><h3 className={styles.subheading}>Reading one record</h3><List steps={o.record} /></>) : null}

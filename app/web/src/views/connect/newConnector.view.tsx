@@ -68,12 +68,11 @@ function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (
       {d?.status === 'failed' && d.error !== null ? (
         MODEL_UNREACHABLE.has(d.error.code) ? (
           <Banner tone="danger" title="Silo's AI model could not be reached">
-            Nothing is wrong with the documentation you gave. The model that writes connectors could not be reached just now, so nothing was
-            written. Try again in a few minutes; if it keeps happening, contact Silo support.
+            Silo couldn&apos;t write the connector just now. Try again in a few minutes.
           </Banner>
         ) : (
           <Banner tone="danger" title="It could not write the connector">
-            {d.error.message} Try the address of its API reference (the pages listing what you can read), or go back and paste the documentation instead.
+            {d.error.message} Try the address of its API reference, or paste the documentation instead.
           </Banner>
         )
       ) : null}
@@ -185,12 +184,12 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, in
   }
   return (
     <Dialog open={open} onClose={onClose} title={codeOnly ? 'New connector, in code' : byHand === undefined ? 'Connect a system from its documentation' : 'New connector'} size="lg" busy={pending}
-      description={route === 'ai' ? 'Silo reads the system\'s API documentation and writes its connector, finding the documentation itself if you only know the name. Then it walks you through signing in, a test read and going live.' : undefined}>
+      description={route === 'ai' ? 'Silo finds the system\'s documentation and writes its connector. Then it takes you through signing in and a test read.' : undefined}>
       <form onSubmit={submit} className={styles.form}>
         <PlanRoomNotice need={route} />
         {byHand !== undefined && !codeOnly ? (
           <RadioGroup name="route" label="How" value={route} onChange={setRoute} options={[
-            { value: 'ai', label: 'From its documentation', hint: 'Silo reads the system\'s documentation and writes the connector; its connection\'s page takes you through the rest.' },
+            { value: 'ai', label: 'From its documentation', hint: 'Silo writes the connector from the system\'s documentation.' },
             { value: 'visual', label: 'By hand', hint: 'Write it yourself in the editor.' },
           ]} />
         ) : null}

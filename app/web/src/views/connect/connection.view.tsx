@@ -86,10 +86,10 @@ function HaltDialog({ connection, open, onClose }: { connection: Connection; ope
   };
   return (
     <Dialog open={open} onClose={onClose} title={`Halt ${connection.name}?`} size="sm" busy={move.pending}
-      description="Every read and write through it stops until someone resumes it. People who query it are told it is halted, and why.">
+      description="Every read and write stops until someone resumes it.">
       <form onSubmit={submit} className={styles.form}>
         <TextArea label="Why it is halted" required rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} data-autofocus
-          hint="Shown to people who query it. Say what is wrong, not any value from the system." error={fieldError(move.error, 'reason')} />
+          hint="Shown to people who use it. Don't include values from the system." error={fieldError(move.error, 'reason')} />
         {move.error !== undefined && fieldError(move.error, 'reason') === undefined ? <ErrorMessage error={move.error} /> : null}
         <FormActions>
           <Button onClick={onClose} disabled={move.pending}>Cancel</Button>
@@ -105,7 +105,7 @@ function RevokeDialog({ connection, open, onClose }: { connection: Connection; o
   return (
     <ConfirmDialog open={open} onClose={onClose} title={`Revoke ${connection.name}?`} confirmLabel="Revoke for good" tone="danger"
       typeToConfirm={connection.name} onConfirm={() => move.run('revoke')}>
-      <p>Its credentials are destroyed and it serves nothing again: queries, Crons and apps that read it are told it is revoked. This cannot be undone; connect the system again to use it.</p>
+      <p>Its credentials are deleted and it stops working. This can&apos;t be undone.</p>
     </ConfirmDialog>
   );
 }
@@ -179,8 +179,7 @@ function ReadAgain({ connection, provider }: { connection: Connection; provider:
         <div>
           <h2 className={styles.subheading}>Read {provider} again</h2>
           <p className={styles.muted}>
-            Silo builds what it reads from {provider} again, from the same documentation, with every fix since. {connection.name} stays live while the
-            new version is read and tested, and switches over only if it passes.
+            Silo rebuilds its connection to {provider} from the same documentation. {connection.name} keeps working until the new version passes its tests.
           </p>
           {b.running ? <p>Reading {provider} again: {last?.stage === 'conform' ? 'testing the new version' : 'reading each object'}…</p> : null}
           {!b.running && dropped.length > 0 && !rebuilt ? (
@@ -252,14 +251,13 @@ function Overview({ connection, setup }: { connection: Connection; setup: Setup 
         </Banner>
       ) : null}
       {connection.status === 'revoked' ? (
-        <Banner tone="danger" title="Revoked">Its credentials were destroyed and it serves nothing. Its history stays.</Banner>
+        <Banner tone="danger" title="Revoked">It no longer works. Its history stays.</Banner>
       ) : null}
       {connection.status === 'active' && connection.notAnswering != null ? (
         // ENG-818: found within minutes by Silo's light checks; what is built on it may show figures from before.
         <Banner tone="danger" title="Not answering" urgent
           action={<LinkButton size="sm" href={`/governance/lineage/?kind=connection&ref=${connection.id}&tab=downstream` as never}>What is built on it</LinkButton>}>
-          {connection.name} has not answered Silo since <Time value={connection.notAnswering.since} exact /> ({connection.notAnswering.reason}). Answers,
-          apps and checks that read it may show figures from before then. Silo checks it again every few minutes and says here when it answers.
+          {connection.name} has not answered Silo since <Time value={connection.notAnswering.since} exact /> ({connection.notAnswering.reason}). Figures from it may be out of date.
         </Banner>
       ) : null}
       {!settingUp(connection) && (connection.status === 'active' || connection.status === 'verified') && connection.trustTier === 'private' && setup !== undefined && /-draft\.\d+$/.test(setup.version)
@@ -344,7 +342,7 @@ function ConnectorShare({ connection }: { connection: Connection }) {
     <Section title="In the catalogue">
       {share.shared ? (
         <div className={styles.row}>
-          <span className={styles.muted}>Other organisations in Silo can connect {connection.provider} with this connector{share.sharedAt === null ? '' : <>, shared <Time value={share.sharedAt} /></>}. Only how to talk to it is shared: never your sign-in, your records or your name.</span>
+          <span className={styles.muted}>Other organisations in Silo can connect {connection.provider} with this connector{share.sharedAt === null ? '' : <>, shared <Time value={share.sharedAt} /></>}. Your sign-in, records and name are never shared.</span>
           <Button size="sm" variant="ghost" pending={stop.pending} blocked={stop.blocked} onClick={() => void stop.run({ params: { connectorId: connection.connectorId } })}>Stop sharing</Button>
         </div>
       ) : <span className={styles.muted}>Not shared. {NOT_SHARED[share.reason!] ?? ''}</span>}
@@ -372,9 +370,9 @@ function TextFindings({ connection }: { connection: Connection }) {
   const list = findings.data?.findings ?? [];
   const busy = looking !== undefined && isActive(looking);
   return (
-    <Section title="What its text holds" description="Receipts, invoices, bookings and the like in its text, found by Silo's AI from a sample. Kept as a table, every record is read once, each counted once, and kept current, so questions about them are answered at once.">
+    <Section title="What its text holds" description="Receipts, invoices and the like found in its text, kept as a table so questions are answered at once.">
       {busy ? (
-        <p className={styles.row} role="status"><Spinner size={14} /><span>Silo is reading a sample of its text. You can leave this page: it carries on, and tells you when it is done.</span></p>
+        <p className={styles.row} role="status"><Spinner size={14} /><span>Reading a sample of its text. You can leave this page; you'll be told when it's done.</span></p>
       ) : looking?.status === 'failed' || looking?.status === 'interrupted' ? (
         <p className={styles.muted} role="status">It could not look just now: {looking.failureMessage ?? 'something went wrong'}.</p>
       ) : null}
@@ -483,7 +481,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
   if (connection.credentialCustody === 'agent') {
     return (
       <Section title="Credentials">
-        <p className={styles.muted}>Its login is kept on the Silo Agent's host; Silo holds none. Set it where the agent runs.</p>
+        <p className={styles.muted}>Its login is set where the Silo Agent runs.</p>
       </Section>
     );
   }
@@ -534,7 +532,7 @@ function WayCredentials({ connection, setup, onSaved }: { connection: Connection
             <div className={styles.next}>
               <div>
                 <h3 className={styles.subheading}>{own ? `You are signed in to ${connection.provider} with your own account` : `Signed in to ${connection.provider}`}</h3>
-                <p className={styles.muted}>Silo keeps the sign-in sealed and renews it itself: there is nothing to do. Sign in again only to use a different {connection.provider} account.</p>
+                <p className={styles.muted}>Nothing to do. Sign in again only to use a different {connection.provider} account.</p>
               </div>
               <div className={styles.row}>
                 {carryOn ? <Button variant="primary" icon="play" pending={connect.pending} blocked={connect.blocked} onClick={() => void testAndConnect()}>Test and connect it</Button> : null}
