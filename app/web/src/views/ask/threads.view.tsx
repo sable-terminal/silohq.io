@@ -115,7 +115,7 @@ export function Threads() {
           <div className={styles.hello}>
             <span className={styles.helloMark} aria-hidden="true"><Icon name="sparkle" size={26} /></span>
             <h2 className={styles.helloTitle}>What would you like to know?</h2>
-            <p className={styles.helloLead}>Ask in plain words. Silo answers from the systems you are connected to, says where every figure came from, and reads only what you may see.</p>
+            <p className={styles.helloLead}>Ask in plain words. Every figure says where it came from.</p>
             <Composer large onAsk={async (body) => start({}, body.question, body.effort)} pending={create.pending} blocked={create.blocked} error={create.error} />
             {suggestions.length > 0 ? (
               <div className={styles.starters}>
@@ -213,9 +213,9 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
       </div>
       <Menu label="Thread actions" items={[
         { label: 'Rename', icon: 'edit', onSelect: () => setRenaming(true), blocked: rename.blocked },
-        { label: 'Ask about everything', icon: 'globe', description: 'Remove the scope; widening is recorded on the thread', disabled: scope === null,
+        { label: 'Ask about everything', icon: 'globe', description: 'Remove the scope', disabled: scope === null,
           blocked: rescope.blocked, onSelect: () => void rescope.run({ params: { threadId }, body: { scope: null } }) },
-        { label: 'Compose a board from it', icon: 'studio', description: 'Silo lays out what you asked here as a live board: its figures, records, links and Actions', disabled: questions.length === 0, blocked: compose.blocked,
+        { label: 'Compose a board from it', icon: 'studio', description: 'Turn this into a live board', disabled: questions.length === 0, blocked: compose.blocked,
           onSelect: () => void compose.run({ body: { description: composeFromAsk(title ?? 'Thread', questions), effort: 'medium' } }).then((r) => {
             // WS2, closed 8 Dec 2026: the board opens beside the thread (the split screen), not in place of it.
             if (r.ok) {
@@ -223,9 +223,9 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
               say('Silo is laying out the board beside this thread');
             }
           }) },
-        { label: 'Share', icon: 'share', description: 'Named colleagues see your questions and each answer worked out again for them', onSelect: () => setSharing(true) },
-        { label: 'Keep it live', icon: 'eye', description: 'Silo runs its answers again on a schedule and tells you on Home when one changes', disabled: answers.length === 0, onSelect: () => setLive(true) },
-        { label: 'Keep as a skill', icon: 'sparkle', description: 'Silo writes a skill from what you asked here, to do it the same way each time', disabled: questions.length === 0,
+        { label: 'Share', icon: 'share', description: 'Share with colleagues', onSelect: () => setSharing(true) },
+        { label: 'Keep it live', icon: 'eye', description: 'Get told when an answer changes', disabled: answers.length === 0, onSelect: () => setLive(true) },
+        { label: 'Keep as a skill', icon: 'sparkle', description: 'Do it the same way next time', disabled: questions.length === 0,
           onSelect: () => {
             handedOver.description = describedFromAsk(title ?? 'Thread', questions);
             router.push('/work/skills/?new=1' as never);
@@ -260,7 +260,7 @@ function ThreadHeader({ threadId, title, scope, archived, onArchived }: { thread
           if (outcome.ok) onArchived();
           return outcome;
         }}>
-        <p>It moves to your archived threads and takes no new question. Its turns are kept.</p>
+        <p>It moves to your archived threads.</p>
       </ConfirmDialog>
     </header>
   );

@@ -99,7 +99,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
     });
     const out = await describe.run({ params: { engagementId: engagement.id }, body: { description } });
     if (out.ok) {
-      say('The AI engineer is reading it: its questions, then the app it proposes, come to the use case');
+      say('The AI engineer is on it');
       router.push(hrefWith('/studio/engineer/', { engagement: engagement.id, tab: 'usecases', useCase: out.data.id }) as never);
     }
   };
@@ -112,7 +112,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   /** A version moved elsewhere (another tab, or Ask) is shown as it is now, nothing lost; any other failure shows under the head. */
   const failed = (error: unknown) => {
     if (isApiError(error) && error.code === 'ask.artifact_moved') {
-      say('It changed in another tab or by asking: here it is as it is now. Nothing was lost.', { tone: 'danger' });
+      say('It changed elsewhere. Showing the latest. Nothing was lost.', { tone: 'danger' });
       refetch();
     }
   };
@@ -188,11 +188,11 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
               : { label: 'Keep as a notebook', icon: 'document' as const, description: 'Its answers as tables, to work on in steps', blocked: mayKeep.notebook, disabled: keep.pending, onSelect: () => void keepIt('notebook', false) },
             ...(a.keptNotebookId !== null ? [{ label: 'Open the notebook', icon: 'document' as const, href: notebookHref(a.keptNotebookId) }] : []),
             { separator: true as const },
-            { label: 'Keep an eye on it', icon: 'eye' as const, description: 'Each morning Silo runs it again and tells you on Home when it changes',
+            { label: 'Keep an eye on it', icon: 'eye' as const, description: 'Silo checks it each morning and tells you if it changes',
               blocked: blockedOf('createCron') ?? blockedOf('saveWorkspaceView'), disabled: saveView.pending || cron.pending || answersHere.length === 0, onSelect: () => void keepAnEye() },
-            { label: 'Build an app from it', icon: 'sparkle' as const, description: 'The AI engineer proposes an app that keeps track of it, for you to accept',
-              blocked: describe.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined || blockedOf('listEngagements') !== undefined ? 'Only people who can see the AI engineer can ask it to build an app' : 'Reading the AI engineer')
-                : engagement === undefined ? 'The AI engineer builds it: start it under Apps and tools, AI engineer' : undefined),
+            { label: 'Build an app from it', icon: 'sparkle' as const, description: 'The AI engineer proposes an app for it',
+              blocked: describe.blocked ?? (engagements.data === undefined ? (engagements.error !== undefined || blockedOf('listEngagements') !== undefined ? 'You don\'t have access to the AI engineer' : 'Reading the AI engineer')
+                : engagement === undefined ? 'Start the AI engineer first, in Apps and tools' : undefined),
               disabled: describe.pending || answersHere.length === 0, onSelect: () => void buildApp() },
           ]} renderTrigger={(props) => <IconButton {...props} label="More ways to keep it" icon="more" size="sm" />} />
           <IconButton label="Close" icon="close" size="sm" onClick={onClose} />
@@ -318,7 +318,7 @@ function ChangeRecord({ object }: { object: { objectTypeId: string; id: string }
     <>
       <Button size="sm" variant="ghost" icon="edit" onClick={() => setOpen(true)}>Change</Button>
       <Dialog open={open} onClose={() => setOpen(false)} title={`Change this ${name}`} size="lg">
-        <p className={styles.muted}>A change goes through one of its Actions: proposed, approved where your organisation asks, and written to its system. Every change can be reverted from Governance, Changes.</p>
+        <p className={styles.muted}>Changes go through Actions and can be undone from Governance.</p>
         <ObjectPanel address={{ objectTypeId: object.objectTypeId, objectId: object.id }} />
       </Dialog>
     </>

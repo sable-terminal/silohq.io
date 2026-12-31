@@ -54,16 +54,16 @@ type AskBody = Input<'startAskTurn'>['body'];
 type Waiting = NonNullable<Output<'readAskThread'>['pending']>;
 
 const REFUSALS: Record<string, string> = {
-  no_plan: 'Silo could not turn that into a question over your data.',
+  no_plan: 'Silo couldn\'t understand that question.',
   bound_exceeded: 'Answering it would read more than a question may.',
-  capability_missing: 'A system it needs cannot answer that kind of question.',
+  capability_missing: 'A system it needs can\'t answer that.',
   unsupported: 'That kind of question is not supported yet.',
-  daily_limit: 'Your organisation has reached its daily limit for questions.',
+  daily_limit: 'Your organisation\'s daily question limit is reached.',
   model_unavailable: 'Silo\'s AI model could not be reached, so nothing was asked of it.',
-  source_unavailable: 'A system it reads could not be read just now, so there is no answer yet: ask again in a moment. Its connection\'s Health tab says more.',
-  computation_failed: 'Silo could not work that out, so it shows no answer.',
+  source_unavailable: 'A system couldn\'t be read. Ask again in a moment.',
+  computation_failed: 'Silo couldn\'t work that out.',
   // ENG-783: a value the question gave that no record holds.
-  no_match: 'No record holds a value in the question as it was written, so Silo gave no answer rather than a wrong one.',
+  no_match: 'No records match what you asked.',
 };
 
 /** Every tool Ask knows, worded: a new one cannot be left out. */
@@ -287,7 +287,7 @@ function AnswerNext({ threadId, turn }: { threadId: string; turn: Turn }) {
     <div className={styles.next} role="group" aria-label="Next with this answer">
       {pane !== undefined ? (
         <Button size="sm" variant="ghost" aria-pressed={open} icon="panelRight" pending={make.pending} blocked={make.blocked} disabled={open} onClick={() => void workOn()}
-          title="Open it beside: show it another way, add words, keep versions, keep it as a report">
+          title="Open it beside the chat">
           {open ? 'Open beside' : 'Work on it'}
         </Button>
       ) : null}
@@ -322,7 +322,7 @@ function Behind({ threadId, sequence, groupKey }: { threadId: string; sequence: 
   return (
     <section className={styles.behind} aria-label="The records behind it">
       <p className={styles.behindHead}>
-        {r.total === 0 ? 'No records are behind it now: they have changed since it was answered.'
+        {r.total === 0 ? 'No records now. They\'ve changed since.'
           : r.total === 1 ? 'The record behind it' : `The ${formatNumber(r.total)} records behind it`}
         {r.total > shown ? `; the first ${formatNumber(shown)}, the largest first` : ''}
       </p>
@@ -351,7 +351,7 @@ function KeepAsTable({ threadId, turn, planId }: { threadId: string; turn: Turn;
   };
   return (
     <div className={styles.expired}>
-      <span className={styles.muted}>Silo&apos;s AI read these values from the records&apos; text for this answer. Kept as a table, they are read once and kept current, to ask about any time.</span>
+      <span className={styles.muted}>Silo&apos;s AI read these from the records&apos; text.</span>
       <Button size="sm" icon="table" pending={draft.pending || create.pending} blocked={create.blocked} onClick={() => void keep()}>Keep as a table</Button>
       {draft.error !== undefined ? <ErrorMessage error={draft.error} /> : create.error !== undefined ? <ErrorMessage error={create.error} /> : null}
     </div>
@@ -367,7 +367,7 @@ function AnsweredInSteps({ turn, manifestId, chain }: { turn: Turn; manifestId: 
   return (
     <div className={styles.expired}>
       <span>Answered in {plural(chain.operations.length, 'step')}: {chain.operations.map((o) => OPERATION_LABEL[o].toLowerCase()).join(', then ')}.</span>
-      {last === 'compare' ? <span className={styles.muted}>The last step compares two sets: this is the first; Analysis shows both side by side.</span> : null}
+      {last === 'compare' ? <span className={styles.muted}>This is the first of two sets. Analysis shows both.</span> : null}
       <LinkButton size="sm" icon="chart" href={hrefWith('/explorer/analyses/', { manifest: manifestId, analysis: turn.id })}>Open in Analysis</LinkButton>
     </div>
   );
@@ -424,7 +424,7 @@ function MadeDocument({ turn, latest }: { turn: Turn; latest: boolean }) {
           ? <Button size="sm" icon="panelRight" onClick={() => pane.show(turn.made!.artifactId)}>Open</Button>
           : <LinkButton size="sm" variant="ghost" icon="panelRight" href={hrefWith('/ask/threads/', { thread: made?.threadId ?? '', artifact: turn.made.artifactId })}>Work on it in Ask</LinkButton>}
       </div>
-      <p className={styles.muted}>Each part is its own question below, answered from your records; open it to read it whole, change it or keep it as a report.</p>
+      <p className={styles.muted}>Each part is answered below.</p>
     </div>
   );
 }
@@ -436,7 +436,7 @@ function RunPipeline({ pipelineId, name }: { pipelineId: string; name: string })
   return (
     <div className={styles.draft}>
       <p><strong>Run the pipeline {name}</strong>, as you asked.</p>
-      <p className={styles.muted}>It runs as you, reading what you may read, and writes where it always writes. Nothing runs until you press Run it.</p>
+      <p className={styles.muted}>Nothing runs until you press Run it.</p>
       <p>
         <Button variant="primary" size="sm" icon="play" pending={run.pending} blocked={run.blocked} disabled={ran !== undefined} onClick={() => void run.run({ params: { pipelineId } })}>Run it</Button>{' '}
         <Link href={hrefWith('/studio/pipelines/', ran === undefined ? { pipeline: pipelineId } : { pipeline: pipelineId, run: ran.id }) as never}>Open the pipeline</Link>
@@ -545,7 +545,7 @@ function TurnView({ threadId, turn, onChoose, busy, latest, earlierResult = null
       ) : null}
       {turn.documentContext !== null ? (
         <aside className={styles.documents} aria-label="From your documents">
-          <p className={styles.meta}>From your documents: files you may open whose text speaks to the question. Not part of any figure.</p>
+          <p className={styles.meta}>From your documents. Not part of any figure.</p>
           {turn.documentContext.status === 'unavailable' ? <p className={styles.muted}>Your documents could not be searched just now.</p> : (
             <ul>
               {turn.documentContext.results.map((r) => (
@@ -582,7 +582,7 @@ function Preview({ question, effort, onClose }: { question: string; effort: Effo
   if (!asked) {
     return (
       <div className={styles.preview}>
-        <p className={styles.muted}>Checking compiles the question as Ask would (it is charged), and shows how it would be answered, without reading your systems.</p>
+        <p className={styles.muted}>Shows how it would be answered, without reading your data. Costs a question.</p>
         <div className={styles.composerFoot}>
           <Button size="sm" onClick={onClose}>Cancel</Button>
           <Button size="sm" variant="primary" blocked={compile.blocked} onClick={() => {
@@ -601,7 +601,7 @@ function Preview({ question, effort, onClose }: { question: string; effort: Effo
         compile.data.outcome === 'plan' || compile.data.outcome === 'answer' ? <PlanWords plan={compile.data.plan} />
           : compile.data.outcome === 'analysis' ? <p>In {plural(compile.data.steps.length, 'step')}: {compile.data.steps.map((x) => OPERATION_LABEL[x.operation].toLowerCase()).join(', then ')}.</p>
           : compile.data.outcome === 'clarification' ? <p className={styles.muted}>Silo would ask what you meant: ask it, and choose.</p>
-          : <p className={styles.muted}>It could not be turned into a question over your data as written.</p>
+          : <p className={styles.muted}>Silo couldn&apos;t understand that question.</p>
       ) : null}
       <Button size="sm" onClick={onClose}>Close</Button>
     </div>
@@ -731,7 +731,7 @@ function Pending({ threadId, waiting }: { threadId: string; waiting: Waiting }) 
                 })}
               </ol>
               {plan.data !== undefined ? <div className={styles.workPlan}><p className={styles.muted}>How it is being answered</p><PlanWords plan={plan.data.plan} /></div> : null}
-              <p className={styles.workLeave}>You can leave this page or start another thread: Silo carries on, and tells you when it is answered.</p>
+              <p className={styles.workLeave}>You can leave this page. You&apos;ll be told when it&apos;s answered.</p>
             </div>
           ) : (
             <div className={styles.work} role="status">
@@ -843,7 +843,7 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
       {(t) => (
         <div className={compact ? styles.compactThread : styles.thread}>
           {agentId !== null && agent.status === 'error' ? (
-            <Banner tone="warn">This thread&rsquo;s AI agent is no longer available to you: its turns are kept, and it takes no new question.</Banner>
+            <Banner tone="warn">This thread&rsquo;s AI agent is no longer available.</Banner>
           ) : null}
           {agent.data !== undefined ? (
             <aside className={styles.agent} aria-label="AI agent">
@@ -882,11 +882,11 @@ export function ThreadView({ threadId, compact = false, artifactId, onOpenArtifa
             ) : null}
             {t.thread.archivedAt === null && !(agentId !== null && agent.status === 'error') ? (
               <Composer key={unasked ?? ''} initial={unasked} onAsk={send} pending={ask.pending} tool={tool} preview={!compact} error={ask.error}
-                blocked={ask.blocked ?? (answering ? 'Silo is still answering your last question here: you can start another thread meanwhile' : undefined)}
+                blocked={ask.blocked ?? (answering ? 'Still answering. Start a new thread meanwhile.' : undefined)}
                 placeholder={t.turns.length > 0 ? 'Continue your investigation…' : undefined}
                 context={<AskContext turns={t.turns.length} about={pane.beside && aboutOpen ? openTitle : undefined} />} />
             ) : t.thread.archivedAt !== null ? <p className={styles.muted}>This thread is archived: it takes no new question.</p> : null}
-            {!compact ? <p className={styles.dockNote}>Silo reads only what you may see, and says where every figure came from.</p> : null}
+            {!compact ? <p className={styles.dockNote}>Every figure says where it came from.</p> : null}
           </div>
         </div>
       )}
@@ -952,7 +952,7 @@ function ProposeHere({ candidates, resultRef, threadId, sequence }: { candidates
   const onRead = useCallback((id: string, ref: { connectionId: string; reference: string } | null) => {
     setRead((was) => (was.has(id) ? was : new Map(was).set(id, ref)));
   }, []);
-  if (resultRef === null) return <p className={styles.muted}>Ask for the records first: the change is proposed for the records an answer finds.</p>;
+  if (resultRef === null) return <p className={styles.muted}>Ask for the records first.</p>;
   const objects = result.data?.page.objects ?? [];
   // Each record by its system's reference: carried by the answer where it was run with them, else read from the record's
   // own page (Ask's answers carry object ids). 8 Dec 2026, walked live: without this no answer's records could be changed.
@@ -973,7 +973,7 @@ function ProposeHere({ candidates, resultRef, threadId, sequence }: { candidates
           options={candidates.map((c) => ({ value: c.actionTypeId, label: c.displayName }))} />
       ) : null}
       {result.data === undefined ? null : whole && unread.length > 0 ? <p className={styles.muted}>Reading where each record is kept…</p> : !whole ? <p className={styles.muted}>The answer has {result.data.total} records, more than one page: open them in Explore to propose the change for all of them.</p>
-        : targets.length === 0 ? <p className={styles.muted}>None of the records the answer found is in a system that can be written to.</p>
+        : targets.length === 0 ? <p className={styles.muted}>These records can&apos;t be changed from here.</p>
           : current != null && type.data !== undefined ? (
             <>
               <p>For the {targets.length === 1 ? 'record' : `${targets.length} records`} the answer found.</p>

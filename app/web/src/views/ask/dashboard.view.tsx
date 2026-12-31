@@ -84,7 +84,7 @@ export function Dashboard() {
   return (
     <AskFrame place="dashboard">
       <section className={askStyles.main} aria-label="Your dashboard">
-        <Page title="Dashboard" description="Your favourite saved answers, run again each time you open them. A dashboard is yours; one for a team is an app." width="full"
+        <Page title="Dashboard" description="Your favourite saved answers, always up to date." width="full"
           actions={<Button icon="download" blocked={exportIt.blocked} disabled={(dashboard.data?.tiles.length ?? 0) === 0} onClick={() => setExporting(true)}>Export</Button>}>
           {exporting ? <DocumentExportDialog what="your dashboard" pending={exportIt.pending} blocked={exportIt.blocked} error={exportIt.error} onClose={() => setExporting(false)}
             onExport={async (format) => { const r = await exportIt.run({ body: { format } }); if (r.ok) say(`Saved to Files as ${r.data.file.name}`); return r.ok; }} /> : null}

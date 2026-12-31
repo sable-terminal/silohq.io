@@ -74,7 +74,7 @@ export function AskInspector({ threadId, sequence, onClose }: { threadId: string
         <div className={styles.inspectorBody}>
           {turn.resultRef !== null ? (
             <Section title="Where it came from">
-              {result.data === undefined ? (result.status === 'error' ? <p className={styles.muted}>Its result has expired: run it again to see where it was read.</p> : <Loading label="Reading" block={false} />) : (
+              {result.data === undefined ? (result.status === 'error' ? <p className={styles.muted}>Expired. Run it again to see this.</p> : <Loading label="Reading" block={false} />) : (
                 sources.size === 0 ? <p className={styles.muted}>No system was read for it.</p> : (
                   <ul className={styles.inspectorList}>
                     {[...sources.entries()].map(([id, at]) => (
@@ -121,7 +121,7 @@ export function AskInspector({ threadId, sequence, onClose }: { threadId: string
                 <Layer title="Your access">
                   <p>Read as you: only the systems, records and fields you may see.{r.reduced ? '' : ' Nothing in it was masked or redacted for you.'}</p>
                   {r.reduced ? <p className={styles.inspectorWarn}>Your access changed it: {masked > 0 ? plural(masked, 'value') + ' masked' : ''}{masked > 0 && redacted > 0 ? ' and ' : ''}{redacted > 0 ? plural(redacted, 'value') + ' redacted' : ''}{masked + redacted === 0 ? 'some values were masked or redacted' : ''} by a field policy.</p> : null}
-                  <p className={styles.muted}>What you may not see at all is left out and never named, so someone with other access may see more.</p>
+                  <p className={styles.muted}>What you can\'t see is left out.</p>
                 </Layer>
                 <Layer title="When it was worked out">
                   <dl className={styles.inspectorFacts}>

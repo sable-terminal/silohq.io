@@ -67,7 +67,7 @@ async function ask(item) {
       const at = text.lastIndexOf(item.prompt.slice(0, 40));
       const said = at < 0 ? text : text.slice(at + item.prompt.length, at + item.prompt.length + 900);
       out.outcome = !answered ? 'timed out'
-        : /could not turn that into a question|Not answered|could not be reached|Silo could not|No record holds a value in the question/i.test(said) ? 'not answered'
+        : /could not turn that into a question|couldn't understand that question|Not answered|could not be reached|couldn't be read|Silo could not|Silo couldn't|No record holds a value in the question|No records match what you asked/i.test(said) ? 'not answered'
           : /^\s*Which did you mean\?/.test(said) ? 'clarification'
             : /Turning your question into a plan/.test(said) ? 'timed out' : 'answered';
       // ENG-827: a document written from its parts: written where Ask said so; how many parts it answered is counted below.

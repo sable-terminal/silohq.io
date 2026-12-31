@@ -44,7 +44,7 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
   // Run as the scenario's page runs it: walked after it is asked for (background work, 4 Dec 2026), and drawn here from the
   // run as stored once it has ended; read again until it has.
   const runIt = () => void run.run({ params: { scenarioId } }).then((r) => {
-    if (r.ok) say('Running it: what it reaches shows here when it is done');
+    if (r.ok) say('Running');
   });
   const runJob = useJobFor('simulation_run', 'scenarioId', scenarioId);
   const { cache } = useData();
@@ -53,7 +53,7 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
   const s = read.data;
   if (s === undefined) {
     return read.status === 'error'
-      ? <p className={styles.muted}>A failure scenario was started, and you can no longer open it.</p>
+      ? <p className={styles.muted}>You can no longer open this scenario.</p>
       : <Loading label="Reading the scenario" block={false} />;
   }
   const r = latest.data?.run ?? null;
@@ -134,7 +134,7 @@ export function ScenarioInThread({ scenarioId }: { scenarioId: string }) {
         {r !== null && r.status === 'completed' && canRun && latest.data?.graphChanged === true ? (
           <Button size="sm" variant="ghost" icon="play" pending={run.pending} blocked={run.blocked} onClick={runIt}>Run it again</Button>
         ) : null}
-        <Link className={styles.simBranch} href={scenarioHref(scenarioId) as never} title="In a branch, Actions are staged as a possible response and simulated over the graph. Nothing is written until they are promoted, as proposals, through approval.">
+        <Link className={styles.simBranch} href={scenarioHref(scenarioId) as never} title="Try Actions here first. Nothing changes until approved.">
           Try a response in a branch
         </Link>
       </div>
@@ -183,7 +183,7 @@ export function WhatIf({ queryId, ask }: { queryId: string; ask: (body: Input<'s
           options={choices.map((c) => ({ value: c.id, label: c.label }))} />
       ) : null}
       <TextField label="How it fails" value={how} onChange={(e) => setHow(e.target.value)} placeholder="unavailable for two weeks"
-        hint="Unavailable, delayed, out for a period, or at reduced capacity. Silo saves it as a scenario on that record, private to you, and walks what depends on it when you run it. Charged as a question." />
+        hint="See what depends on it. Costs a question." />
       <span className={styles.whatIfBar}>
         <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
         <Button size="sm" variant="primary" type="submit" icon="branch" disabled={how.trim() === '' || pick === undefined}>Set up the scenario</Button>

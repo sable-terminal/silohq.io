@@ -59,7 +59,7 @@ function ResultOf({ result, units, sequence }: { result: Result; units: Computed
   const rows = result.rows.map((row, i) => ({ row, i }));
   return (
     <DataTable label={`Worked out for turn ${sequence}`} dense rows={rows} rowKey={(r) => String(r.i)}
-      caption={result.total > result.rows.length ? `The first ${result.rows.length} of ${formatNumber(result.total)} rows: keep it as a table for them all` : undefined}
+      caption={result.total > result.rows.length ? `First ${result.rows.length} of ${formatNumber(result.total)} rows` : undefined}
       columns={result.columns.map((c, n) => ({
         id: String(n), header: c.replaceAll('_', ' '), align: result.rows.some((r) => typeof r[n] === 'number') ? 'end' as const : 'start' as const,
         sortValue: (r: { row: Result['rows'][number] }) => (r.row[n] as string | number | null),
@@ -171,7 +171,7 @@ function KeepComputed({ c }: { c: Computed }) {
   return (
     <>
       <div className={styles.expired}>
-        <span className={styles.muted}>Worked out now and not kept. Kept as a table, it is worked out again on a schedule, to ask about any time.</span>
+        <span className={styles.muted}>Not saved. Keep it as a table to update it on a schedule.</span>
         <Button size="sm" icon="table" blocked={create.blocked ?? table.blocked} onClick={() => setOpen(true)}>Keep it as a table</Button>
       </div>
       {open ? (
@@ -189,7 +189,7 @@ function KeepComputed({ c }: { c: Computed }) {
             <TextField label="Its name" required value={name} maxLength={63} onChange={(e) => setName(e.target.value)}
               error={valid ? undefined : 'Letters, digits, spaces, _ and -, starting with a letter'} />
             <SelectField label="Work it out again" value={schedule} options={SCHEDULES} onChange={(e) => setSchedule(e.target.value)} />
-            <p className={styles.muted}>Each time, it reads as you may then, and its checks run again before it is kept.</p>
+            <p className={styles.muted}>It\'s checked again each time it updates.</p>
             {create.error !== undefined ? <ErrorMessage error={create.error} /> : table.error !== undefined ? <ErrorMessage error={table.error} /> : null}
             <FormActions>
               <Button onClick={() => setOpen(false)}>Cancel</Button>
@@ -215,7 +215,7 @@ export function ComputedAnswer({ threadId, turn }: { threadId: string; turn: Tur
       {c.result !== null ? <ResultOf result={c.result} units={c.computation.units} sequence={turn.sequence} /> : (
         <div className={styles.expired}>
           {failed ? <Banner tone="warn" title="Worked out again, it did not pass">{c.attempts.at(-1)!.failure!.message}</Banner>
-            : <span className={styles.muted}>Its result is not kept: work it out again, as you may see your data now.</span>}
+            : <span className={styles.muted}>Not saved. Work it out again to see it.</span>}
           <Button size="sm" icon="refresh" pending={again.pending} blocked={again.blocked} onClick={async () => {
             const r = await again.run({ params: { threadId, sequence: turn.sequence } });
             if (!r.ok) return;
@@ -237,14 +237,14 @@ export function ComputationFailed({ turn }: { turn: Turn }) {
   const c = turn.computation!;
   const last = c.attempts.at(-1)?.failure;
   return (
-    <Banner tone="info" title="Silo could not work that out, so it shows no answer.">
+    <Banner tone="info" title="Silo couldn't work that out.">
       <p>{c.purpose}</p>
       <p>{last === null || last === undefined ? 'It did not pass its checks.' : `It stopped because ${FAILURE_WORDS[last.class]}: ${last.message}`}</p>
       {c.attempts.length > 1 ? <p className={styles.muted}>It was written {plural(c.attempts.length, 'time')}; each attempt failed its checks or its run.</p> : null}
-      <p className={styles.muted}>{last?.class === 'permission' ? 'Ask an administrator for access to what it needs, or ask about what you can see.'
-        : last?.class === 'infrastructure' ? 'An administrator can add what it needs to this Silo; meanwhile, ask it another way.'
-          : last?.class === 'data' ? 'There may be nothing recorded yet: check the systems it reads.'
-            : 'Ask it again in other words, or say more about how it should be worked out.'}</p>
+      <p className={styles.muted}>{last?.class === 'permission' ? 'Ask an admin for access, or ask about what you can see.'
+        : last?.class === 'infrastructure' ? 'Try asking another way.'
+          : last?.class === 'data' ? 'There may be no data yet.'
+            : 'Try other words, or say how to work it out.'}</p>
       <HowWorkedOut c={c} />
     </Banner>
   );

@@ -41,7 +41,7 @@ export function KeepAsCheck({ threadId, sequence }: { threadId: string; sequence
   return (
     <span>
       <Button size="sm" variant="ghost" icon="check" pending={keep.pending} blocked={keep.blocked} disabled={keep.data !== undefined}
-        onClick={() => void keep.run({ body: { threadId, sequence } }).then((r) => r.ok && say('Kept as a check: run your checks in Ask after the AI model or the organisation model changes'))}>
+        onClick={() => void keep.run({ body: { threadId, sequence } }).then((r) => r.ok && say('Kept as a check'))}>
         {keep.data !== undefined ? 'Kept as a check' : 'Keep as a check'}
       </Button>
       {keep.error !== undefined ? <ErrorMessage error={keep.error} /> : null}
@@ -81,7 +81,7 @@ export function ChecksDialog({ onClose }: { onClose: () => void }) {
   useRefreshWhile(running, list.refetch, 4000);
   return (
     <Dialog open onClose={onClose} title="Your checks" size="lg" busy={run.pending}
-      description="Answers you kept as checks. Running them asks Silo's AI each question again, without reading your data, and says whether it still means the same. Each is charged as a question, and takes a minute or two.">
+      description="Answers you kept to check again later. Each run costs a question.">
       {list.data === undefined ? (list.error !== undefined ? <ErrorMessage error={list.error} /> : <Loading label="Reading your checks" />) : checks.length === 0 ? (
         <EmptyNote>No checks yet. Under an answer you trust, choose Keep as a check.</EmptyNote>
       ) : (

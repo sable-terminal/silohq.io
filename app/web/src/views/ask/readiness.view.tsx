@@ -55,7 +55,7 @@ export function AskReadiness() {
           <><Link href="/connect/connections/?new=1">Connect a system</Link>{anyActive && mayDerive ? <>, or <Link href="/ontology/derive/">turn a connected one into object types</Link></> : ', then turn it into object types'}.</>
         ) : anyActive && mayDerive ? (
           <><Link href="/ontology/derive/">Turn a connected system into object types</Link>, and Ask can answer about it.</>
-        ) : 'An administrator of your organisation connects its systems; once they have, Ask can answer about them.'}
+        ) : 'Ask an admin to connect your systems.'}
       </Banner>
     );
   }
@@ -68,7 +68,7 @@ export function AskReadiness() {
       <ul className={styles.readiness}>
         {unread.map((c) => (
           <li key={c.id}>{c.name} is connected, but nothing reads it yet.{' '}
-            {mayDerive ? <><Link href={`/ontology/derive/?connection=${c.id}`}>Turn it into object types</Link> and Ask can answer about it.</> : 'Once someone who looks after your organisation model turns it into object types, Ask can answer about it.'}</li>
+            {mayDerive ? <><Link href={`/ontology/derive/?connection=${c.id}`}>Turn it into object types</Link> and Ask can answer about it.</> : 'Ask an admin to model it first.'}</li>
         ))}
         {settingUp.map((c) => (
           <li key={c.id}>{c.name} is still being connected. <Link href={connectionHref(c.id)}>Finish connecting it</Link>.</li>

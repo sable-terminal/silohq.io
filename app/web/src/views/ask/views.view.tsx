@@ -150,7 +150,7 @@ function ViewDetail({ viewId, onClose }: { viewId: string; onClose: () => void }
                 }
                 return r;
               }}>
-              <p>It leaves your views and your dashboard, and its shares end. You can still find it under Archived.</p>
+              <p>It moves to Archived and stops being shared.</p>
             </ConfirmDialog>
           </div>
         )}
@@ -166,7 +166,7 @@ function Inherited() {
   const say = useToast();
   if (inherited.data === undefined || inherited.data.inherited.length === 0) return null;
   return (
-    <Section title="Inherited views to decide on" description="These came to you from a colleague who left or was suspended, or a team that was archived. Keep, share or archive each.">
+    <Section title="Inherited views to decide on" description="From someone who left. Keep, share or archive each.">
       <DataTable label="Inherited views" rows={inherited.data.inherited} rowKey={(i) => i.flagId} columns={[
         { id: 'name', header: 'View', primary: true, cell: (i) => i.view.name },
         { id: 'from', header: 'From', cell: (i) => `${people.nameOf(i.transferredFrom)} (${humanise(i.reason).toLowerCase()})` },
@@ -198,7 +198,7 @@ export function SavedViews() {
   return (
     <AskFrame place="views">
       <section className={styles.main} aria-label="Saved answers">
-        <Page title="Saved answers" description="Answers and object sets kept to run again: each runs again when opened, as whoever opens it, and costs nothing."
+        <Page title="Saved answers" description="Answers you saved. Always up to date, and free to open."
           actions={<Link href="/ask/threads/?new=1">Ask a question to save</Link>}>
           <Inherited />
           <Tabs label="Saved answers" tabs={TABS} current={tab} onChange={setTab} />
@@ -206,7 +206,7 @@ export function SavedViews() {
             <Toolbar><SearchInput label="Search saved answers" value={search} onChange={setSearch} /></Toolbar>
             <QueryView query={views} what="Saved answers" isEmpty={(d) => d.views.length === 0}
               empty={tab === 'mine'
-                ? <Tutorial of="ask.views" icon="star" title="No saved answers yet">Save an answer from Ask, or a narrowed type from Explore, to run it again here.</Tutorial>
+                ? <Tutorial of="ask.views" icon="star" title="No saved answers yet">Save an answer from Ask to see it here.</Tutorial>
                 : <EmptyState icon="star" title={tab === 'shared' ? 'Nothing shared with you yet' : tab === 'favourited' ? 'Your dashboard is empty' : 'Nothing archived'} />}>
               {(d) => (
                 <DataTable label="Saved answers" rows={d.views} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ask/views/', { view: v.id, ...(tab === 'mine' ? {} : { set: tab }) })} columns={[

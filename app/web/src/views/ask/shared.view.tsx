@@ -77,7 +77,7 @@ export function ShareThread({ threadId, onClose }: { threadId: string; onClose: 
   return (
     <Dialog open onClose={onClose} title="Share this thread" size="sm" busy={share.pending || revoke.pending}>
       <div className={styles.stack}>
-        <p>A colleague you share it with sees your questions here, and each answer worked out again for them, under their own access: they never see what only you may see.</p>
+        <p>Colleagues see your questions, with answers based on their own access.</p>
         <form className={styles.stack} onSubmit={(e) => {
           e.preventDefault();
           void share.run({ params: { threadId }, body: { membershipId: who } }).then((r) => { if (r.ok) { say(`Shared with ${people.nameOf(who)}`); setWho(''); } });

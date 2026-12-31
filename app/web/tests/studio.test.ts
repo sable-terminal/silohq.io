@@ -749,7 +749,7 @@ describe('Studio in a browser (spec 35)', { skip }, () => {
     await banner.getByText(brief).waitFor();
     await page.getByLabel('Your question').fill('Which suppliers are preferred?');
     await page.getByRole('button', { name: 'Ask', exact: true }).click();
-    await page.getByText('Silo could not turn that into a question over your data.').first().waitFor();
+    await page.getByText('Silo couldn\'t understand that question.').first().waitFor();
     const sent = asked.at(-1)!;
     assert.deepEqual([sent.aiAgent?.name, sent.aiAgent?.brief, sent.aiAgent?.objectTypeIds.length, sent.aiAgent?.tools], ['Supplier scout', brief, 1, ['answer']]);
     await shot(page, 'ai-agent-ask');

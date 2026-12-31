@@ -14,8 +14,8 @@ const LEVELS: readonly Effort[] = ['low', 'medium', 'high'];
 const WORDS: Readonly<Record<Effort, string>> = { low: 'Low', medium: 'Medium', high: 'High' };
 const HINTS: Readonly<Record<Effort, string>> = {
   low: 'Quickest: Silo\'s fast model, thinking least.',
-  medium: 'Balanced: the fast model, and the strongest when a question needs it.',
-  high: 'Most thorough: the strongest model, thinking hardest. It may answer in steps you can follow and change (3 tokens).',
+  medium: 'Balanced. Uses the strongest model when needed.',
+  high: 'Most thorough. Uses the strongest model (3 tokens).',
 };
 
 const KEY = 'silo.askEffort';

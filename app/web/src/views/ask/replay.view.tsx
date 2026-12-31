@@ -205,10 +205,10 @@ export function Replay({ resultRef, title, onClose, onKeep, markings: marked, pr
   const fileName = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Replay'}.webm`;
   return (
     <Dialog open onClose={onClose} title="Play it over time" size="lg"
-      description="Drawn period by period from the answer's own figures, as you may see them. Nothing is made up.">
+      description="Drawn from the answer's own figures.">
       {result.status === 'error' ? <ErrorMessage error={result.error} onRetry={result.refetch} /> : null}
       {result.data !== undefined && points === undefined ? (
-        <p className={styles.muted}>This answer is not one figure over time on one page, so it has no replay. Ask for it by month, week or day to play it.</p>
+        <p className={styles.muted}>No replay for this answer. Ask for it by month, week or day.</p>
       ) : null}
       {points !== undefined ? (
         <div className={styles.replay}>
@@ -229,11 +229,11 @@ export function Replay({ resultRef, title, onClose, onKeep, markings: marked, pr
               <div className={styles.replayControls}>
                 <a className={styles.replayDownload} href={video.url} download={fileName}>Download it ({formatNumber(Math.round(video.blob.size / 1024))} KB)</a>
                 {onKeep !== undefined ? (
-                  <Button icon="files" pending={keeping} blocked={video.blob.size > 5 * 1024 * 1024 ? 'It is larger than Files keeps (5 MB): download it instead' : undefined}
+                  <Button icon="files" pending={keeping} blocked={video.blob.size > 5 * 1024 * 1024 ? 'Over 5 MB: download it instead' : undefined}
                     onClick={async () => { setKeeping(true); await onKeep(video.blob); setKeeping(false); }}>Keep it in Files</Button>
                 ) : null}
               </div>
-              <p className={styles.muted}>The video is silent: reading aloud is the browser&rsquo;s, as it plays here.</p>
+              <p className={styles.muted}>The video is silent.</p>
             </div>
           ) : null}
         </div>

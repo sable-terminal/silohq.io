@@ -17,7 +17,7 @@ function Lead({ resultRef }: { resultRef: string | null | undefined }) {
   const names = useResultNames();
   const result = useQuery('readResult', resultRef === null || resultRef === undefined ? null : { params: { queryId: resultRef } }, { staleMs: 10 * 60_000 });
   if (resultRef === undefined) return <span className={styles.reference}>(an answer no longer here)</span>;
-  if (resultRef === null) return <span className={styles.reference}>(its answer&rsquo;s result has expired: run it again to see it)</span>;
+  if (resultRef === null) return <span className={styles.reference}>(expired: run it again to see it)</span>;
   if (result.data === undefined) return <span className={styles.reference}>{result.status === 'error' ? '(its answer could not be read)' : '…'}</span>;
   const sentence = proseOf(result.data, shapeOf(result.data), names)[0] ?? '';
   return <span className={styles.reference} title="Worked out from the answer, for you">{sentence.replace(/\.$/, '')}</span>;
