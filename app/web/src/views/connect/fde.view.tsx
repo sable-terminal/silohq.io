@@ -731,6 +731,19 @@ function Escalations({ engagement }: { engagement: Engagement }) {
   const list = useQuery('listFdeEscalations', { params: { engagementId: engagement.id } });
   const raise = useMutation('raiseFdeEscalation', { invalidates: ['listFdeEscalations', 'listEngagements'] });
   const resolve = useMutation('resolveFdeEscalation', { invalidates: ['listFdeEscalations', 'listEngagements'] });
+  // ENG-764: an escalation is about a proposal or a task (the server holds it to one): the person says which.
+  const proposals = useQuery('listFdeProposals', { params: { engagementId: engagement.id }, query: {} });
+  const tasks = useQuery('listFdeTasks', { params: { engagementId: engagement.id } });
+  const subjects = [
+    ...(proposals.data?.proposals ?? []).map((p) => ({
+      value: `proposal:${p.id}`, label: `${KIND[p.kind]} (${PROPOSAL_STATE[p.status].toLowerCase()})${STEPS[stepOf(p.stageNumber)] === undefined ? '' : `, ${STEPS[stepOf(p.stageNumber)]!.title}`}`,
+    })),
+    ...(tasks.data?.tasks ?? []).filter((t) => t.status === 'failed' || t.status === 'partial').map((t) => ({
+      value: `task:${t.id}`, label: `A ${t.status === 'failed' ? 'failed' : 'part-done'} task: ${t.kind.replaceAll('_', ' ')}`,
+    })),
+  ];
+  const [about, setAbout] = useState('');
+  const chosen = subjects.find((x) => x.value === about) ?? subjects[0];
   const [raising, setRaising] = useState(false);
   const [cause, setCause] = useState<Escalation['cause']>('contested_ontology_decision');
   const [path, setPath] = useState<Escalation['path']>('ontology_owner');
@@ -758,17 +771,24 @@ function Escalations({ engagement }: { engagement: Engagement }) {
       <Dialog open={raising} onClose={() => setRaising(false)} title="Raise an escalation" size="md" busy={raise.pending}>
         <form className={styles.form} onSubmit={async (event) => {
           event.preventDefault();
-          const r = await raise.run({ params: { engagementId: engagement.id }, body: { cause, path, ...(ticket.trim() !== '' ? { ticketRef: ticket.trim() } : {}) } });
+          if (chosen === undefined) return;
+          const [kind, id] = chosen.value.split(':') as ['proposal' | 'task', string];
+          const r = await raise.run({ params: { engagementId: engagement.id }, body: {
+            cause, path, ...(kind === 'proposal' ? { proposalId: id } : { taskId: id }), ...(ticket.trim() !== '' ? { ticketRef: ticket.trim() } : {}),
+          } });
           if (r.ok) {
             setRaising(false);
             say('Escalated');
           }
         }}>
+          {chosen === undefined
+            ? <EmptyNote>An escalation is raised about one of the AI engineer's proposals or a task that failed; this engagement has neither yet.</EmptyNote>
+            : <SelectField label="About" value={chosen.value} onChange={(e) => setAbout(e.target.value)} options={subjects} />}
           <SelectField label="Cause" value={cause} onChange={(e) => setCause(e.target.value as Escalation['cause'])} options={(Object.keys(CAUSE) as Escalation['cause'][]).filter((c) => c !== 'regulated_requirement').map((c) => ({ value: c, label: CAUSE[c] }))} />
           <SelectField label="To" value={path} onChange={(e) => setPath(e.target.value as Escalation['path'])} options={(Object.keys(PATH) as Escalation['path'][]).map((p) => ({ value: p, label: PATH[p] }))} />
           {path === 'support_ticket' ? <TextField label="Support reference" value={ticket} onChange={(e) => setTicket(e.target.value)} placeholder="SUP-…" /> : null}
           {raise.error !== undefined ? <ErrorMessage error={raise.error} /> : null}
-          <FormActions><Button onClick={() => setRaising(false)}>Cancel</Button><Button type="submit" variant="primary" pending={raise.pending}>Raise</Button></FormActions>
+          <FormActions><Button onClick={() => setRaising(false)}>Cancel</Button><Button type="submit" variant="primary" pending={raise.pending} disabled={chosen === undefined}>Raise</Button></FormActions>
         </form>
       </Dialog>
       <Dialog open={resolving !== undefined} onClose={() => setResolving(undefined)} title="Resolve the escalation" size="sm" busy={resolve.pending}>
