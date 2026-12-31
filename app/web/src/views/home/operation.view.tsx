@@ -242,6 +242,42 @@ const STANDING: Record<string, { words: string; tone: 'ok' | 'warn' | 'danger' |
 };
 const ORDER: Record<string, number> = { halted: 0, probing: 1, verified: 2, draft: 3, active: 4 };
 
+// ENG-855: where nothing is connected yet, a drawing rather than made-up rows (Silo connects to any system, not a list of
+// kinds): Silo in the middle, empty sockets round it on links that flow towards it, still for people who ask for less
+// motion.
+const SOCKETS = [[30, 40], [58, 100], [190, 34], [168, 102], [124, 12]] as const;
+const HUB = [110, 60] as const;
+
+function NothingConnected() {
+  return (
+    <div className={styles.nothing}>
+      <svg className={styles.nothingArt} viewBox="0 0 220 120" aria-hidden="true" focusable="false">
+        {SOCKETS.map(([x, y], i) => {
+          // From the socket's edge to the hub's, so the dashes run in the gap between them.
+          const [dx, dy] = [HUB[0] - x, HUB[1] - y];
+          const length = Math.hypot(dx, dy);
+          const [ux, uy] = [dx / length, dy / length];
+          return (
+            <line key={`l${i}`} className={styles.nothingLink} style={{ animationDelay: `${-i * 0.37}s` }}
+              x1={x + ux * 11} y1={y + uy * 11} x2={HUB[0] - ux * 19} y2={HUB[1] - uy * 19} />
+          );
+        })}
+        <circle className={styles.nothingHalo} cx={HUB[0]} cy={HUB[1]} r={24} />
+        <circle className={styles.nothingHub} cx={HUB[0]} cy={HUB[1]} r={14} />
+        <circle className={styles.nothingHubCore} cx={HUB[0]} cy={HUB[1]} r={4.5} />
+        {SOCKETS.map(([x, y], i) => (
+          <g key={`s${i}`} className={styles.nothingSocket} style={{ animationDelay: `${i * 0.6}s` }}>
+            <circle cx={x} cy={y} r={9} />
+            <path d={`M${x - 3} ${y}h6M${x} ${y - 3}v6`} />
+          </g>
+        ))}
+      </svg>
+      <p className={styles.nothingTitle}>Nothing connected yet</p>
+      <p className={styles.nothingText}>Silo connects to any system: an app with an API, a database, or files. Each one appears here with how it stands.</p>
+    </div>
+  );
+}
+
 export function Systems({ estate }: { estate: Estate }) {
   const read = estate.connections;
   if (read === undefined) return null;
@@ -255,12 +291,7 @@ export function Systems({ estate }: { estate: Estate }) {
       <div className={styles.cardBody}>
         {read.data === undefined ? (
           <p className={styles.quiet}>{read.status === 'error' ? 'Your systems could not be read.' : 'Reading your systems…'}</p>
-        ) : held.length === 0 ? (
-          <div className={styles.ghost}>
-            {['ERP', 'CRM', 'Spreadsheets'].map((g) => <span key={g} className={styles.ghostRow}><span className={styles.dot} data-tone="neutral" />{g}</span>)}
-            <p className={styles.quiet}>The systems Silo reads are listed here, each with how it stands.</p>
-          </div>
-        ) : (
+        ) : held.length === 0 ? <NothingConnected /> : (
           <ul className={styles.systemList} aria-label="Systems">
             {held.map((c) => {
               const standing = c.status === 'active' && c.notAnswering !== null ? { words: 'Not answering', tone: 'danger' as const }

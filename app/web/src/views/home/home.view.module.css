@@ -820,19 +820,103 @@
   color: var(--warn);
 }
 
-.ghost {
-  padding: 8px 0;
+/* ENG-855: the Systems card before anything is connected: Silo, and empty sockets on links flowing towards it. */
+.nothing {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 18px 20px 20px;
+  text-align: center;
 }
 
-.ghostRow {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  height: 34px;
-  padding: 0 16px;
+.nothingArt {
+  width: min(220px, 100%);
+  height: auto;
+  margin-bottom: 8px;
+  overflow: visible;
+}
+
+.nothingLink {
+  stroke: color-mix(in srgb, var(--accent) 45%, var(--border));
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 2 6;
+  animation: nothing-flow 1.6s linear infinite;
+}
+
+.nothingHalo {
+  fill: color-mix(in srgb, var(--accent) 12%, transparent);
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: nothing-breathe 3.2s ease-in-out infinite;
+}
+
+.nothingHub {
+  fill: var(--accent);
+}
+
+.nothingHubCore {
+  fill: var(--surface-raised);
+}
+
+.nothingSocket circle {
+  fill: var(--surface-raised);
+  stroke: var(--border-strong);
+  stroke-width: 1.2;
+  stroke-dasharray: 2.4 2.4;
+}
+
+.nothingSocket path {
+  stroke: var(--text-muted);
+  stroke-width: 1.2;
+  stroke-linecap: round;
+}
+
+.nothingSocket {
+  animation: nothing-wait 3s ease-in-out infinite;
+}
+
+.nothingTitle {
+  margin: 0;
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: var(--weight-medium);
+}
+
+.nothingText {
+  max-width: 34ch;
+  margin: 0;
   color: var(--text-muted);
-  font-size: 13px;
-  opacity: 0.6;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+@keyframes nothing-flow {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
+@keyframes nothing-breathe {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.7;
+  }
+}
+
+@keyframes nothing-wait {
+  50% {
+    opacity: 0.55;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nothingLink,
+  .nothingHalo,
+  .nothingSocket {
+    animation: none;
+  }
 }
 
 /* ------------------------------------------------------------------ setting up */
