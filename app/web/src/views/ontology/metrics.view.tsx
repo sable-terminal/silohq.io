@@ -54,7 +54,7 @@ export function Metrics() {
   };
   const make = useMutation('putOntologyMetric', { refresh: false });
   return (
-    <Page title="Metrics" description="How your organisation is doing, each defined once and used the same way by Ask, apps, Home's scan and Crons."
+    <Page title="Metrics" description="How your organisation is doing, each figure defined once."
       actions={(
         <>
           <Button icon="plus" onClick={() => setOwn('new')}>Make one of your own</Button>
@@ -65,8 +65,7 @@ export function Metrics() {
         empty={(
           <EmptyState icon="chart" title="No metrics yet"
             action={<Button variant="primary" icon="plus" blocked={make.blocked} onClick={() => setMaking(true)}>Define the first</Button>}>
-            A metric is a figure everyone agrees on: an on-time rate, a failure rate, what is spent. Defined once, Ask answers it the same
-            way every time, and it can be watched against its target.
+            A figure everyone agrees on, such as an on-time rate. Define it once and watch it against a target.
           </EmptyState>
         )}>
         {(m) => (
@@ -86,7 +85,7 @@ export function Metrics() {
       {(mine.data?.metrics.length ?? 0) > 0 ? (
         <section aria-label="Your own metrics">
           <h2 className={styles.metricName}>Your own metrics</h2>
-          <p className={styles.muted}>Yours alone: worked out the same way every time, as you may see it. Change or remove them here or in Your model.</p>
+          <p className={styles.muted}>Yours alone. Change them here or in Your model.</p>
           <ul className={styles.metricList}>
             {mine.data!.metrics.map((x) => {
               const metric = { ...x.definition, id: x.id, apiName: x.apiName, displayName: x.name, objectTypeId: x.objectTypeId, status: 'active' } as unknown as Metric;
@@ -247,7 +246,7 @@ function NewMetric({ manifest, onClose }: { manifest: Manifest; onClose: () => v
 
   return (
     <Dialog open onClose={onClose} title="New metric" size="lg" busy={pending}
-      description="A figure everyone agrees on, defined once. Ask answers it the same way every time, and it is watched against its target.">
+      description="A figure everyone agrees on, defined once and watched against its target.">
       <form onSubmit={(e) => void onSubmit(e)}>
         <TextField label="Name" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)} hint="As people say it: On-time delivery rate, Failure rate, Spend." autoFocus />
         <TextArea label="What it is for (optional)" rows={2} maxLength={2000} value={description} onChange={(e) => setDescription(e.target.value)} />

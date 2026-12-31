@@ -75,7 +75,7 @@ function DecisionRow({ decision, choice, onChoose, editable }: { decision: Decis
         {decision.kind === 'object_type' && decision.status === 'undecided' && (decision.replaces?.length ?? 0) > 0 ? (
           // ENG-665: what accepting this join retires, so each record appears once, and what is built on it.
           <Banner tone="warn" title={`Accepting this retires ${decision.replaces!.map((r) => r.displayName).join(' and ')}`}>
-            {decision.replaces!.length === 1 ? 'It was' : 'They were'} made for these records while this join waited. Accepting joins the records
+            {decision.replaces!.length === 1 ? 'It was' : 'They were'} made for these records. Accepting joins the records
             to {decision.definition.displayName} and retires {decision.replaces!.length === 1 ? 'it' : 'them'} in the same change, so each record appears once.
             {decision.replaces!.some((r) => r.dependants > 0)
               ? ` ${plural(decision.replaces!.reduce((n, r) => n + r.dependants, 0), 'thing')} built on ${decision.replaces!.length === 1 ? 'it' : 'them'} (saved views, sets, pipelines and the like) will need ${decision.definition.displayName} instead.`
@@ -189,7 +189,7 @@ function Review({ proposalId }: { proposalId: string }) {
                   return;
                 }
                 const applied = await merge.run({ params: { proposalId } });
-                if (applied.ok) say(`Approved and applied: the model is now version ${applied.data.version.sequence}, and people can find, query and ask about it`);
+                if (applied.ok) say(`Approved: the model is now version ${applied.data.version.sequence}, and people can find, query and ask about it`);
               }}>{merge.blocked === undefined ? 'Approve and apply' : 'Approve'}</Button>}
           {mine ? <Button variant="ghost" blocked={withdraw.blocked} onClick={() => setWithdrawing(true)}>Withdraw</Button>
             : <Button variant="ghost" blocked={reject.blocked} onClick={() => setRejecting(true)}>Reject</Button>}
@@ -202,7 +202,7 @@ function Review({ proposalId }: { proposalId: string }) {
           {' '}Finish that one and withdraw this one: accepting the same type twice is refused.
         </Banner>
       ) : null}
-      {p.status === 'merged' && p.mergedAt !== null ? <Banner tone="ok" title="Applied">By {people.nameOf(p.mergedBy)}, <Time value={p.mergedAt} />. People can now find, query and ask about what it added.</Banner> : null}
+      {p.status === 'merged' && p.mergedAt !== null ? <Banner tone="ok" title="Applied">By {people.nameOf(p.mergedBy)}, <Time value={p.mergedAt} />.</Banner> : null}
       {mine && p.status === 'in_review' && p.secondReviewer.required ? (
         <Banner tone="info" title="Waiting for someone else">
           Object types drafted from {p.secondReviewer.system ?? 'this system'} need a second person: a super admin asked for it on its connection. So another person, {NEEDS[p.requires.manage && !p.requires.confirm ? 'ontology.manage' : 'ontology.confirm']}, {p.origin === 'derivation' ? 'decides each drafted type and approves it' : 'approves it'}. Send them this page: <CopyButton value={typeof window === 'undefined' ? '' : window.location.href} label="Copy the link to this page" />
@@ -261,7 +261,7 @@ function Review({ proposalId }: { proposalId: string }) {
           if (r.ok) say('Rejected');
           return r;
         }}>
-        <p>It is closed without merging. Its branch stays for its author to change and propose again.</p>
+        <p>It is closed. Its branch stays, to change and propose again.</p>
       </ConfirmDialog>
       <ConfirmDialog open={withdrawing} onClose={() => setWithdrawing(false)} title="Withdraw your proposal?" confirmLabel="Withdraw" tone="danger"
         onConfirm={async () => {
@@ -269,7 +269,7 @@ function Review({ proposalId }: { proposalId: string }) {
           if (r.ok) say('Withdrawn');
           return r;
         }}>
-        <p>Reviewers are no longer asked. The branch stays; propose it again when it is ready.</p>
+        <p>Reviewers are no longer asked. Propose it again when it is ready.</p>
       </ConfirmDialog>
     </Page>
   );
@@ -284,11 +284,11 @@ export function Proposals() {
   const id = params.get('proposal');
   if (id !== null) return <Review key={id} proposalId={id} />;
   return (
-    <Page title="Proposals" description="Changes to the model waiting for review: each says how big a change it is and what built on the model it affects."
+    <Page title="Proposals" description="Changes to the model waiting for review, and what each affects."
       crumbs={[{ label: 'Organisation model' }]} actions={<LinkButton href="/ontology/branches/?new=1" icon="branch">Open a branch</LinkButton>}>
       <Toolbar><Checkbox label="Show closed proposals" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Proposals" isEmpty={(d) => d.proposals.length === 0}
-        empty={<EmptyState icon="check" title="Nothing to review">Proposals appear here when someone changes the model on a branch, drafts object types from a system, or the AI engineer suggests them.</EmptyState>}>
+        empty={<EmptyState icon="check" title="Nothing to review">Nothing waiting for review.</EmptyState>}>
         {(d) => (
           <DataTable label="Proposals" rows={d.proposals} rowKey={(p) => p.id} rowHref={(p) => hrefWith('/ontology/proposals/', { proposal: p.id })} columns={[
             { id: 'title', header: 'Proposal', primary: true, sortValue: (p) => p.title, cell: (p) => p.title },

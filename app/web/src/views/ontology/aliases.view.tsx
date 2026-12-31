@@ -48,10 +48,10 @@ export function Aliases() {
     return out.filter((r) => q === '' || r.fieldPath.toLowerCase().includes(q) || r.sourceObject.toLowerCase().includes(q) || (r.alias?.alias.toLowerCase().includes(q) ?? false));
   }, [profiles.data, aliases.data, q]);
   return (
-    <Page title="Field aliases" description="Plain names for a system's cryptic fields, used when types are derived and wherever the field is named." crumbs={[{ label: 'Organisation model' }]}>
+    <Page title="Field aliases" description="Plain names for a system's cryptic fields." crumbs={[{ label: 'Organisation model' }]}>
       {connections.data !== undefined && live.length === 0 ? (
         <Tutorial of="ontology.aliases" icon="plug" title="No connection yet" action={<LinkButton href="/connect/connections/?new=1" variant="primary" icon="plus">Add a connection</LinkButton>}>
-          A field alias gives a plain name to a connected system's field. Connect a system, look at its fields under From a system, and they are listed here.
+          No aliases yet. Give a field a plain name under From a system.
         </Tutorial>
       ) : null}
       {connections.status === 'error' ? <ErrorMessage error={connections.error} onRetry={connections.refetch} /> : null}

@@ -45,7 +45,7 @@ export function Derive() {
   const open = useQuery('listOntologyProposals', { query: { status: 'open', limit: 50 } });
   const waiting = connectionId === undefined ? undefined : (open.data?.proposals ?? []).find((p) => p.origin === 'derivation' && p.sourceConnectionId === connectionId);
   return (
-    <Page title="Turn a system into object types" description="Silo drafts object types (suppliers, orders, messages…) and how they link from what a connected system holds. Once someone has reviewed and applied them, people can find, query and ask about them."
+    <Page title="Turn a system into object types" description="Silo drafts types, such as suppliers or orders, from a connected system. Review them to apply."
       crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={connections} what="Connections" isEmpty={() => usable.length === 0}
         empty={<Tutorial of="ontology.derive" icon="plug" title="No connected system yet">Connect a system first: Silo drafts object types from what it reads.</Tutorial>}>
@@ -58,7 +58,7 @@ export function Derive() {
                 {' '}Finish that one ({waiting.status === 'approved' ? 'apply it' : 'decide, approve and apply it'}), or withdraw it first: drafting again proposes the same types a second time.
               </Banner>
             ) : null}
-            <Section title="Its fields (optional)" description="Look at each field's shape first, counts only: how many values, how many different, how many empty. Silo uses this to name and type the drafts better."
+            <Section title="Its fields (optional)" description="Look at each field first, as counts only. This gives better drafts."
               actions={connectionId !== undefined ? <Button icon="refresh" pending={profile.pending} blocked={profile.blocked} onClick={async () => {
                 const r = await profile.run({ params: { connectionId }, body: {} }, { timeoutMs: 120_000 });
                 if (r.ok) say(`Looked at the fields of ${plural(r.data.profiled.length, 'object')}${r.data.failed.length > 0 ? `; ${r.data.failed.length} could not be read` : ''}`);
@@ -85,8 +85,8 @@ export function Derive() {
               <div className={styles.stack} data-grow-host="">
                 <Checkbox label="Use what its fields look like" checked={useProfiles} onChange={() => setUseProfiles(!useProfiles)} hint="Better names, types and identifiers, from the shapes above." />
                 <Checkbox label="Check whether it holds more of a type you have" checked={overlap} onChange={() => setOverlap(!overlap)}
-                  hint="For example the same customers as another system: Silo compares a sample of identifiers in memory and stores none of them." />
-                <p className={styles.muted}>Drafting makes a proposal: you, or anyone else who may confirm model changes, then review each draft and apply them. A super admin can ask for a second person to review what is drafted from a system, on its connection's Access tab.</p>
+                  hint="For example, the same customers as another system." />
+                <p className={styles.muted}>Drafting makes a proposal to review and apply.</p>
                 {derive.error !== undefined ? <ErrorMessage error={derive.error} /> : null}
                 <FormActions>
                   <Button variant="primary" icon="sparkle" pending={derive.pending} blocked={derive.blocked} disabled={connectionId === undefined} onClick={async () => {

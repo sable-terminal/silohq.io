@@ -71,7 +71,7 @@ export function AskFirst({ connectionId }: { connectionId?: string } = {}) {
   };
   return (
     <Section title={connectionId === undefined ? 'Silo asks first' : 'Check what Silo understood'}
-      description="A few questions whose answers teach Silo the most: it learns the pattern from each and applies it to the rest, which you can still check and undo below.">
+      description="A few questions that teach Silo the most. It applies each answer to the rest, which you can undo below.">
       {answer.error !== undefined ? <ErrorMessage error={answer.error} /> : null}
       {all.map(({ q, n, key }) => {
         const kind = kindOf(q.target.object);
@@ -123,7 +123,7 @@ function Lessons() {
     : `Fields named ${l.name} holding ${l.target!.object}.${l.target!.field} ${l.answer === 'yes' ? `are ${article(kindOf(l.target!.object))} ${kindOf(l.target!.object)}${l.meaning === null ? '' : ` (${l.meaning})`}` : `are not ${article(kindOf(l.target!.object))} ${kindOf(l.target!.object)}`}`);
   return (
     <Section title="What Silo learned from your answers"
-      description="Silo applies each to other links, in systems connected now and later, as its own reading: listed above, checked against the records, and one press to undo. Forget one and those links are read afresh.">
+      description="Silo applies each answer to other links, now and later. Forget one to undo it.">
       {forget.error !== undefined ? <ErrorMessage error={forget.error} /> : null}
       <DataTable label="What Silo learned" rows={lessons} rowKey={(l) => l.id} columns={[
         { id: 'what', header: 'Learned', primary: true, cell: (l) => said(l) },
@@ -192,7 +192,7 @@ export function LinkQuestions() {
               { id: 'name', header: 'Named', primary: true, cell: (x) => (
                 <span>
                   <span className={styles.mono}>{x.name}</span>
-                  {x.wantedAt !== null ? <> <Badge tone="warn" title="A question or task needed one of these links and could not use it until this is answered">Needed by a task</Badge></>
+                  {x.wantedAt !== null ? <> <Badge tone="warn" title="A question needs one of these links">Needed by a task</Badge></>
                     : x.needed ? <> <Badge tone="info" title="Saved work or a proven route depends on one of these links">In use</Badge></> : null}
                   {/* ENG-788: where Silo's AI read the name as something else, it says why; the answer is still a person's. */}
                   {x.behaviour?.verdict === 'contradicts' ? <span className={styles.muted}><br />Its records suggest not: {x.behaviour.words}.</span>
@@ -294,7 +294,7 @@ function StandingAnswers() {
   if (answers.length === 0) return null;
   return (
     <Section title="Answers that stand for systems connected later"
-      description="Silo answers these questions the same way when a system connected later has a field with the same name holding the same key, in the name of whoever let the answer stand. Withdraw one and later systems are asked again; what it already decided stays, and each can be undone on its link.">
+      description="Answers Silo reuses for systems connected later. Withdraw one and later systems are asked again.">
       {withdraw.error !== undefined ? <ErrorMessage error={withdraw.error} /> : null}
       <DataTable label="Standing answers" rows={answers} rowKey={(a) => a.id} columns={[
         { id: 'name', header: 'Named', primary: true, cell: (a) => <span className={styles.mono}>{a.name}</span> },

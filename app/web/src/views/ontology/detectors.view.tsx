@@ -118,7 +118,7 @@ function ScreeningDialog({ type, detector, configuration, onClose }: { type: Obj
         {self !== undefined ? <SideFields legend={`${type.pluralName}: what to screen`} type={self} side={subject} onChange={setSubject} /> : null}
         {listType !== undefined ? <SideFields legend={`${listType.pluralName}: what it holds`} type={listType} side={list} onChange={setList} /> : null}
         <TextField label="Raise a match at this probability or more (%)" type="number" min={1} max={99} value={floor} onChange={(e) => setFloor(e.target.value)}
-          hint="Lower catches more and asks more review. Decisions on matches (confirmed or dismissed) teach it; a dismissed match is not raised again while nothing about it changes." />
+          hint="Lower catches more, with more to review. A dismissed match isn't raised again." />
         {configure.error !== undefined ? <ErrorMessage error={configure.error} /> : null}
         <FormActions><Button onClick={onClose}>Cancel</Button><Button type="submit" variant="primary" pending={configure.pending} blocked={configure.blocked}
           disabled={listId === '' || !named(subject) || !named(list)}>Save and switch on</Button></FormActions>
@@ -144,14 +144,14 @@ function ScanDetectorDialog({ type, detector, configuration, onClose }: { type: 
           ? `Silo set this up from what it understands of ${type.pluralName}, and it is ${configuration.enabled ? 'on' : 'off'}.`
           : `Silo sets this up itself, from what it understands of ${type.pluralName}: which fields are a supplier or an item, a date due or done, a status still open. It is not set up here yet: Silo has not found those fields on ${type.pluralName}, or has not looked.`}
       </p>
-      <p className={styles.muted}>Looking for problems sets up every detector like this one across your systems, then runs them. It takes a few minutes; what it finds is on Home and in Findings.</p>
+      <p className={styles.muted}>This sets up checks like this one across your systems and runs them. Results appear on Home and in Findings.</p>
       {scan.error !== undefined ? <ErrorMessage error={scan.error} /> : null}
       <FormActions>
         <Button onClick={onClose}>Close</Button>
         <Button variant="primary" pending={scan.pending} blocked={scan.blocked} onClick={async () => {
           const r = await scan.run({});
           if (r.ok) {
-            say('Silo is looking across your systems: what it finds is on Home and in Findings, and it tells you when it is done');
+            say('Looking for problems. You\'ll be told when it\'s done');
             onClose();
           }
         }}>Look for problems</Button>
@@ -222,7 +222,7 @@ function TypeDetectors({ type }: { type: ObjectType }) {
     <div className={styles.stack} data-grow-host="">
       <Panel>
         <div className={styles.next}>
-          <p className={styles.muted}>Silo runs these checks on a schedule; run them now to see what they find today. Findings appear in <Link href={hrefWith('/explorer/findings/', { type: type.id })}>Findings</Link>.</p>
+          <p className={styles.muted}>These checks run on a schedule. Run them now to see today's results in <Link href={hrefWith('/explorer/findings/', { type: type.id })}>Findings</Link>.</p>
           <Button variant="primary" icon="play" pending={run.pending} blocked={run.blocked} onClick={async () => {
             const r = await run.run({ body: { objectTypeId: type.id } }, { timeoutMs: 180_000 });
             if (r.ok) say(`${plural(r.data.runs.reduce((n, x) => n + x.findingsCount, 0), 'finding')} from ${plural(r.data.runs.length, 'detector')}`);
@@ -280,7 +280,7 @@ export function Detectors() {
   const types = (manifest.data?.objectTypes ?? []).filter((t) => t.status !== 'retired');
   const type = types.find((t) => t.id === params.get('type')) ?? types[0];
   return (
-    <Page title="Detectors" description="What Silo looks for in each type's objects. Each finding states what was observed, never a judgement." crumbs={[{ label: 'Organisation model' }]}>
+    <Page title="Detectors" description="What Silo looks for in each type's records." crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={manifest} what="The model" isEmpty={() => types.length === 0} empty={<Tutorial of="ontology.detectors" icon="eye" title="No object type yet">Derive or define types first.</Tutorial>}>
         {() => (type === undefined ? null : (
           <>

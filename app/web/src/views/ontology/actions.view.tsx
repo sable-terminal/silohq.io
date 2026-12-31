@@ -113,7 +113,7 @@ function ProposeDialog({ open, onClose }: { open: boolean; onClose: () => void }
   const scope = scopeId || (scopes.data?.scopes.length === 1 ? scopes.data.scopes[0]!.id : '');
   return (
     <Dialog open={open} onClose={onClose} title="Propose an Action type" size="sm" busy={propose.pending}
-      description="Name it first; its first version says what it does, and someone who may confirms it.">
+      description="Name it, then describe what it does.">
       <form className={styles.form} onSubmit={async (event) => {
         event.preventDefault();
         const r = await propose.run({ body: { apiName: apiNameOf(name), displayName: name.trim(), owningScopeId: scope } });
@@ -181,7 +181,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
   };
   return (
     <Dialog open={open} onClose={onClose} title={`A new version of ${action.displayName}`} size="xl" busy={publish.pending}
-      description="What it changes, what a person gives it, where it writes and how it is undone. Publishing confirms it: you need to be allowed to confirm Action types.">
+      description="What it changes, what a person gives it, where it writes and how it is undone.">
       <form className={styles.form} onSubmit={submit}>
         <div className={styles.split}>
           <SelectField label="On objects of" required value={typeId} onChange={(e) => setTypeId(e.target.value)} placeholder="Choose a type"
@@ -250,7 +250,7 @@ function PublishDialog({ action, open, onClose }: { action: ActionType; open: bo
         <fieldset className={styles.choices}>
           <legend>Connections it writes through</legend>
           {type !== undefined && writable.length === 0 ? (
-            <p className={styles.muted}>None of the systems {type.pluralName.toLowerCase()} come from may be written to yet: on the connection's Tests and writes tab, pass the write test and enable writes.</p>
+            <p className={styles.muted}>None of the systems {type.pluralName.toLowerCase()} come from can be written to yet. Pass the write test on the connection first.</p>
           ) : null}
           {(connections.data?.connections ?? []).filter((x) => x.status !== 'revoked' && (type === undefined || type.connections.includes(x.id))).map((x) => (
             <Checkbox key={x.id} label={x.name} hint={x.writesEnabled ? 'Writes enabled' : 'Read only: enable writes on the connection first'} checked={through.has(x.id)} onChange={() => {
@@ -332,7 +332,7 @@ function ActionDetail({ actionId, onClose }: { actionId: string; onClose: () => 
           const r = await retire.run({ params: { actionTypeId: a.id }, body: { version: a.version } });
           if (r.ok) say('Retired: it can no longer be proposed');
           return r;
-        }}><p>It can no longer be proposed. Changes already made keep their receipts and can still be reverted as they could before.</p></ConfirmDialog>
+        }}><p>It can no longer be used. Changes already made can still be undone.</p></ConfirmDialog>
     </Dialog>
   );
 }
@@ -361,7 +361,7 @@ function Settings() {
                 <Button type="submit" pending={canary.pending} blocked={canary.blocked}>Save</Button>
               </form>
               <Switch label="Generic edits" checked={s.genericEdit.enabled} blocked={generic.blocked?.message}
-                hint="Lets people with write access change a property directly, as a governed Action with its own receipt."
+                hint="Lets people with write access change a property directly, with a receipt."
                 onChange={async (enabled) => {
                   const r = await generic.run({ body: { enabled } });
                   if (r.ok) say(enabled ? 'Generic edits on' : 'Generic edits off');
@@ -392,7 +392,7 @@ export function ActionTypes() {
   const actionId = params.get('action');
   const rows = useMemo(() => list.data?.actionTypes ?? [], [list.data]);
   return (
-    <Page title="Action types" description="The changes people may propose on objects: each governed, with its parameters, rules, risk and how it is undone."
+    <Page title="Action types" description="The changes people may make to records, and how each is undone."
       crumbs={[{ label: 'Organisation model' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Propose an Action type</Button>}>
       <Toolbar>
         <SelectField label="State" hideLabel value={status} onChange={(e) => set({ status: e.target.value })} placeholder="Every state"

@@ -78,7 +78,7 @@ export function Versions() {
   const versions = (list.data?.versions ?? []).filter((v) => v.branchKind === 'main');
   const open = versions.find((v) => v.id === params.get('version'));
   return (
-    <Page title="Versions" description="Every version of the live model, newest first. Questions, receipts and saved answers name the version they used." crumbs={[{ label: 'Organisation model' }]}>
+    <Page title="Versions" description="Every version of the live model, newest first." crumbs={[{ label: 'Organisation model' }]}>
       <QueryView query={list} what="Versions" isEmpty={() => versions.length === 0} empty={<Tutorial of="ontology.versions" icon="clock" title="No version yet">The first comes with the first merged change.</Tutorial>}>
         {() => (
           <DataTable label="Versions" rows={versions} rowKey={(v) => v.id} rowHref={(v) => hrefWith('/ontology/versions/', { version: v.id })} columns={[

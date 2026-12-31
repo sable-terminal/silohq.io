@@ -137,7 +137,7 @@ function AuthorityEvidence({ proposal: b }: { proposal: Extract<ResolutionPropos
         { id: 'written', header: 'As the rest', align: 'end', cell: (x) => (b.evidence.compared === 0 ? '—' : pct(x.writtenAsTheRest, x.holds)) },
         { id: 'agrees', header: 'With a third', align: 'end', cell: (x) => formatNumber(x.agreesWithOthers) },
       ]} />
-      <p className={styles.muted}>Approving it says this system decides the value wherever they disagree; each object still shows what every system holds. It can be revoked under Which system wins.</p>
+      <p className={styles.muted}>This system decides the value wherever they disagree. Revoke it under Which system wins.</p>
     </Section>
   );
 }
@@ -178,11 +178,11 @@ function Run({ type }: { type: ObjectType }) {
   useRefreshWhile(run.data?.status === 'running', run.refetch, 3000);
   const r = run.data;
   return (
-    <Section title="Run resolution" description="Reads the identifying values each system holds (never other values) and records which records are the same thing, as one object.">
+    <Section title="Run resolution" description="Finds records in different systems that are the same thing.">
       <Panel>
         <div className={styles.next}>
           <Checkbox label="Propose rules for what does not resolve" checked={analyse} onChange={() => setAnalyse(!analyse)}
-            hint="Silo first tidies keys by rules (spaces, case, punctuation); for what is still left, the AI sees only their shapes and counts, never a key itself." />
+            hint="Silo tidies spaces, case and punctuation first. The AI never sees the keys themselves." />
           <Button variant="primary" icon="play" pending={start.pending} blocked={start.blocked} disabled={r?.status === 'running'} onClick={async () => {
             const out = await start.run({ body: { objectTypeId: type.id, analyse } });
             if (out.ok) {
@@ -224,7 +224,7 @@ function PairProposal({ type }: { type: ObjectType }) {
   const [to, setTo] = useState<PickedObject | undefined>(undefined);
   const [pairs, setPairs] = useState<{ from: PickedObject; to: PickedObject }[]>([]);
   return (
-    <Section title="These are one" description="Say that two objects are the same thing; the first becomes the second, and references to it follow. Someone else confirms.">
+    <Section title="These are one" description="Say two objects are the same thing. Someone else confirms.">
       <div className={styles.split}>
         <ObjectPicker label="This object" value={from} onChange={setFrom} objectTypeIds={[type.id]} />
         <ObjectPicker label="is the same as" value={to} onChange={setTo} objectTypeIds={[type.id]} />
@@ -273,9 +273,9 @@ function Authorities({ type }: { type: ObjectType }) {
   const name = (id: string) => connections.data?.connections.find((c) => c.id === id)?.name ?? 'a system';
   const propName = (id: string) => type.properties.find((p) => p.identityId === id)?.displayName ?? 'a property';
   return (
-    <Section title="Which system wins" description="Where systems hold a property differently, a declared authority decides it instead of showing the disagreement."
+    <Section title="Which system wins" description="Which system decides each property when systems disagree."
       actions={<>
-        <Button variant="primary" pending={suggest.pending} blocked={suggest.blocked} title="Silo compares the records held in more than one system and proposes which system decides each property they disagree on; someone else approves it"
+        <Button variant="primary" pending={suggest.pending} blocked={suggest.blocked} title="Silo proposes which system decides each property; someone else approves it"
           onClick={async () => {
             const r = await suggest.run({ body: { objectTypeId: type.id } });
             if (!r.ok) return;

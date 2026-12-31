@@ -51,7 +51,7 @@ function ProposeDialog({ branch, open, onClose }: { branch: Branch; open: boolea
   };
   return (
     <Dialog open={open} onClose={onClose} title="Propose these changes" size="md" busy={submit.pending}
-      description="Reviewers see each change, its class and its impact on everything that depends on it. Anyone who may confirm model changes approves it, you included, unless your organisation asks for a second person.">
+      description="Reviewers see each change and what it affects.">
       <form className={styles.form} onSubmit={send}>
         <TextField label="Title" required value={title} onChange={(e) => setTitle(e.target.value)} data-autofocus />
         <TextArea label="Why" rows={4} value={description} onChange={(e) => setDescription(e.target.value)} hint="What it is for, for the reviewers." />
@@ -80,7 +80,7 @@ function RebaseDialog({ branch, open, onClose }: { branch: Branch; open: boolean
   };
   return (
     <Dialog open={open} onClose={onClose} title="Bring the branch up to date" size="md" busy={rebase.pending}
-      description="Takes in what changed in the model since the branch was opened. Where both changed the same thing, choose which to keep.">
+      description="Brings in changes made since the branch was opened.">
       <div className={styles.stack} data-grow-host="">
         {conflicts.length > 0 ? (
           <>
@@ -153,7 +153,7 @@ function BranchDetail({ branchId, onClose }: { branchId: string; onClose: () => 
           }
           return r;
         }}>
-        <p>Its changes are dropped and nothing more can be saved on it. Main is untouched.</p>
+        <p>Its changes are dropped. The live model is untouched.</p>
       </ConfirmDialog>
     </Dialog>
   );
@@ -171,7 +171,7 @@ export function Branches() {
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Ontology branches' });
   const branchId = params.get('branch');
   return (
-    <Page title="Branches" description="Change the model safely: on a branch, a copy of the live model, proposed for review and merged when approved."
+    <Page title="Branches" description="Change the model safely on a copy, then propose it for review."
       crumbs={[{ label: 'Organisation model' }]} actions={<Button variant="primary" icon="plus" blocked={blocked} onClick={() => set({ new: '1' })}>Open a branch</Button>}>
       <Toolbar><Checkbox label="Show closed branches" checked={all} onChange={() => set({ all: all ? undefined : '1' })} /></Toolbar>
       <QueryView query={list} what="Branches" isEmpty={(d) => d.branches.filter((b) => b.kind !== 'main').length === 0}

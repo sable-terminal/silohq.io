@@ -87,7 +87,7 @@ describe('Ontology in a browser (spec 33.3)', { skip }, () => {
     await page.getByRole('heading', { level: 2, name: 'Impact' }).waitFor();
     // Approving applies it in the same step, as the admin may change the model.
     await page.getByRole('button', { name: 'Approve and apply', exact: true }).click();
-    await page.getByText(/^Approved and applied: the model is now version \d+/).waitFor();
+    await page.getByText(/^Approved: the model is now version \d+/).waitFor();
     // The new version is the live one, in the history, filtered to versions.
     await page.getByRole('navigation', { name: 'Organisation model sections' }).getByRole('link', { name: 'History', exact: true }).click();
     await page.getByLabel('Show').selectOption('version');

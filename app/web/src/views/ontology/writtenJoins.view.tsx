@@ -35,7 +35,7 @@ export function WrittenJoinsDialog({ open, onClose }: { open: boolean; onClose: 
   const parsed = table ? rowsOfJoins(text) : undefined;
   return (
     <Dialog open={open} onClose={onClose} size="md" title="Add joins already written down"
-      description="Silo reads which tables your reports, views, queries, mappings or dictionary join, never their values, and checks each join against the data before any answer uses it.">
+      description="Silo reads which tables your reports and queries join, and checks each join before using it.">
       <form onSubmit={async (event) => {
         event.preventDefault();
         const body = table

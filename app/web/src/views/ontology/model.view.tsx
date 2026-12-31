@@ -186,7 +186,7 @@ function ElementView({ element, manifest, elements, branchId }: { element: Eleme
     <div className={styles.stack} data-grow-host="">
       {element.status === 'deprecated' ? (
         <Banner tone="warn" title="Deprecated">
-          {replacement !== undefined ? `Use ${replacement.name} instead. ` : ''}It may be retired from {element.retireAfter === undefined ? 'a date not yet set' : <Time value={element.retireAfter} />}; everything that uses it is told before then.
+          {replacement !== undefined ? `Use ${replacement.name} instead. ` : ''}It may be retired from {element.retireAfter === undefined ? 'a date not yet set' : <Time value={element.retireAfter} />}.
         </Banner>
       ) : null}
       {element.kind === 'object_type' ? <ObjectTypeView type={manifest.objectTypes.find((t) => t.id === element.id)!} manifest={manifest} /> : null}
@@ -229,7 +229,7 @@ function DeprecateDialog({ element, elements, open, onClose }: { element: Elemen
   };
   return (
     <Dialog open={open} onClose={onClose} title={`Deprecate ${element.name}`} size="md" busy={deprecate.pending}
-      description="It stays usable, every question that uses it says it is deprecated, and owners of what depends on it are told now and seven days before it may be retired.">
+      description="It still works. Owners of what uses it are told now and a week before it is retired.">
       <form onSubmit={submit} className={styles.form}>
         <SelectField label="Replaced by" value={replacement} onChange={(e) => setReplacement(e.target.value)} placeholder="Nothing replaces it"
           options={elements.filter((e) => e.kind === element.kind && e.id !== element.id && e.status === 'active').map((e) => ({ value: e.id, label: e.name }))} />
@@ -336,7 +336,7 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
   };
   return (
     <Dialog open={open} onClose={onClose} title={type === undefined ? 'New object type' : `Edit ${type.displayName}`} size="xl" busy={put.pending}
-      description="Saved on the branch only. Main changes when a proposal from the branch is approved and merged.">
+      description="Saved on the branch only, until it is approved.">
       <form onSubmit={submit} className={styles.form}>
         <div className={styles.split}>
           <TextField label="Name" required value={body.displayName} onChange={(e) => setBody({ ...body, displayName: e.target.value })} data-autofocus error={fieldError(put.error, 'displayName')} />
@@ -345,7 +345,7 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
             hint={type !== undefined ? 'Fixed once made.' : 'Lower case and underscores; how code and questions name it.'} />
         </div>
         <TextArea label="Description" rows={2} value={body.description ?? ''} onChange={(e) => setBody({ ...body, description: e.target.value })} />
-        <Section title="Where its records are" description="Each system and object that holds records of this type, and the field that identifies a record there.">
+        <Section title="Where its records are" description="Where records of this type are held, and the field that identifies each one.">
           {sources.map((c, i) => (
             <div key={i} className={styles.split}>
               <SelectField label="System" value={c.connectionId} onChange={(e) => setBody({ ...body, contributingObjects: sources.map((x, j) => (j === i ? { ...x, connectionId: e.target.value } : x)) })}
@@ -394,7 +394,7 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                     <SelectField label="Its values" value={typeof r.typeParams['values'] === 'string' ? r.typeParams['values'] : 'string'}
                       onChange={(e) => change(r.key, { typeParams: { ...r.typeParams, values: e.target.value } })}
                       options={(['string', 'integer', 'decimal', 'boolean', 'date', 'timestamp'] as const).map((d) => ({ value: d, label: DATA_TYPE[d] }))}
-                      hint="Each key is text; each value this type. A value of another type is left out." />
+                      hint="Text keys, each with a value of this type." />
                   ) : null}
                   {r.dataType === 'timeseries' ? (() => {
                     // D311: where its points are; the value mapped below is each object's series name (a tag).
@@ -427,7 +427,7 @@ function ObjectTypeEditor({ branchId, headVersionId, manifest, type, open, onClo
                       { value: '', label: 'Read from its systems' },
                       ...computers.map((f) => ({ value: f.version.id, label: `Computed by ${f.apiName.replaceAll('_', ' ')}${f.kind === 'ai' ? " (read by Silo's AI)" : f.kind === 'code' ? ` (${LANGUAGE_NAMES[f.version.language ?? 'typescript']})` : ''}` })),
                       ...(r.computed !== undefined && !computers.some((f) => f.version.id === r.computed) ? [{ value: r.computed, label: 'Computed by a function' }] : []),
-                    ]} hint="A function made under Functions gives a value for each object: an expression, code, or text read by Silo's AI." />
+                    ]} hint="A function gives a value for each object." />
                   ) : null}
                   {r.computed !== undefined ? null : sources.map((c) => {
                     const at = r.mappings.findIndex((m) => m.connectionId === c.connectionId && m.sourceObject === c.sourceObject);
@@ -535,7 +535,7 @@ function LinkTypeEditor({ branchId, headVersionId, manifest, link, open, onClose
             options={(Object.keys(CARDINALITY) as LinkBody['cardinality'][]).map((c) => ({ value: c, label: CARDINALITY[c] }))} />
           <TextField label="API name" required value={apiName || apiNameOf(body.forwardName)} disabled={link !== undefined} onChange={(e) => setApiName(e.target.value)} spellCheck={false} />
         </div>
-        <Section title="Routes" description="Where each system says one record refers to another: a key field and the field it refers to.">
+        <Section title="Routes" description="The key field, and the field it refers to.">
           {routes.map((r, i) => (
             <Panel key={i}>
               <div className={styles.split}>
@@ -559,7 +559,7 @@ function LinkTypeEditor({ branchId, headVersionId, manifest, link, open, onClose
           ))}
           <Button size="sm" icon="plus" onClick={() => setBody({ ...body, routes: [...routes, { connectionId: connections.all[0]?.id ?? '', sourceObject: '', foreignKeyField: '', referencedField: '', origin: 'person_declared' }] })}>Add a route</Button>
         </Section>
-        <Section title="Its own properties" description="Values the record joining the two holds beside the key: a quantity, a share, a role, a date. Each is read on each route from a field of that record (the table between them, or the record holding the key).">
+        <Section title="Its own properties" description="Values held with the link, such as a quantity, a role or a date.">
           {ownProperties.map((p, i) => (
             <Panel key={i}>
               <div className={styles.split}>
@@ -625,7 +625,7 @@ function InterfaceEditor({ branchId, headVersionId, manifest, existing, open, on
   const [links, setLinks] = useState((existing?.requiredLinkTypeNames ?? []).join(', '));
   return (
     <Dialog open={open} onClose={onClose} title={existing === undefined ? 'New interface' : `Edit ${existing.displayName}`} size="md" busy={put.pending}
-      description="What a kind of object must have, so apps and Actions work on every type that implements it.">
+      description="What a kind of object must have, so apps and Actions work on every type like it.">
       <form className={styles.form} onSubmit={async (event) => {
         event.preventDefault();
         const r = await put.run({ params: { branchId, apiName: existing?.apiName ?? apiNameOf(name) }, body: {
@@ -765,12 +765,12 @@ function FunctionEditor({ branchId, headVersionId, manifest, existing, open, onC
               ))}
             </fieldset>
             <TextField label="What an Action gives it" value={parameters} onChange={(e) => setParameters(e.target.value)} placeholder="by: integer"
-              hint="Only for a value an Action writes: each parameter's name and type, separated by commas. Given as params." />
+              hint="Only for a value an Action writes: each parameter's name and type, separated by commas." />
           </>
         ) : ai ? (
           <>
             <TextArea label="What to find" required rows={3} maxLength={500} value={expression} onChange={(e) => setExpression(e.target.value)}
-              placeholder="The notice period the contract states, in days" hint="Say what to find, never a value. If the text does not state it, the value is left unknown." />
+              placeholder="The notice period the contract states, in days" hint="Say what to find. If the text doesn't say, the value is left empty." />
             <SelectField label="Type it reads" value={aiType} onChange={(e) => { setAiType(e.target.value); setFields(new Set()); }}
               options={live.map((t) => ({ value: t.apiName, label: t.displayName }))} />
             <fieldset className={styles.choices}>
@@ -823,7 +823,7 @@ function ChooseBranchDialog({ open, onClose }: { open: boolean; onClose: () => v
   const working = (branches.data?.branches ?? []).filter((b) => b.kind === 'working' && b.status === 'open');
   return (
     <Dialog open={open} onClose={onClose} title="Changes are made on a branch" size="md" busy={openBranch.pending}
-      description="Main is never edited in place. Make the change on a branch, then propose it for review.">
+      description="Make changes on a branch, then propose them for review.">
       <div className={styles.stack} data-grow-host="">
         {working.length > 0 ? (
           <ul className={styles.plainList}>{working.map((b) => <li key={b.id}><Button variant="link" onClick={() => set({ branch: b.id })}>{b.name}</Button>{b.behindMain ? <span className={styles.muted}> (behind main)</span> : null}</li>)}</ul>
@@ -912,7 +912,7 @@ export function Model() {
       ) : null}
       {elements.length === 0 && branchId === undefined && !filter ? (
         <Tutorial of="ontology.model" icon="ontology" title="The model is empty">
-          Types and links hold every object type, link type, shared property, interface and function your organisation works with. There are none yet.
+          No types yet. Connect a system, or define one yourself.
         </Tutorial>
       ) : (
       <div className={styles.layout} data-grow="">
@@ -944,7 +944,7 @@ export function Model() {
           ) : null}
         </nav>
         <div className={styles.main} data-grow-host="">
-          {chosen === undefined ? <EmptyState icon="ontology" ghost="none" title="Choose a type or link">Choose one on the left to see it: every object type, link type, shared property, interface and function in {branchId === undefined ? 'the live model' : 'the branch'}.</EmptyState> : (
+          {chosen === undefined ? <EmptyState icon="ontology" ghost="none" title="Choose a type or link">Choose one on the left to see it.</EmptyState> : (
             <Section title={<span className={styles.row}>{chosen.name}<Badge tone={ELEMENT_STATUS[chosen.status].tone}>{ELEMENT_STATUS[chosen.status].label}</Badge></span>}
               description={<>{KIND[chosen.kind].one}, <span className={styles.mono}>{chosen.apiName}</span></>}
               actions={onBranch ? <Button icon="edit" onClick={() => set({ edit: '1' })}>Edit</Button> : branchId === undefined && chosen.status !== 'retired' ? (
@@ -984,7 +984,7 @@ export function Model() {
             if (r.ok) say(`${chosen.name} retired from the new version`);
             return r;
           }}>
-          <p>It leaves the next version of the live model. Earlier versions keep it, so a receipt or a saved answer that used it still reads.</p>
+          <p>It is removed from the next version. Saved answers that used it still work.</p>
         </ConfirmDialog>
       ) : null}
     </Page>

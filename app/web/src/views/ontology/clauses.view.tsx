@@ -63,7 +63,7 @@ function LibraryDialog({ library, onClose }: { library: Library | undefined; onC
   const ready = name.trim() !== '' && kind.trim() !== '' && clauses.length > 0 && clauses.every((c) => c.title.trim() !== '' && c.text.trim() !== '');
   return (
     <Dialog open onClose={onClose} title={library === undefined ? 'New clause library' : `Edit ${library.name}`} size="lg" busy={busy}
-      description="The standard clauses of one kind of document, in your own wording. Contracts are compared with them clause by clause, word by word.">
+      description="Your standard clauses for one kind of document. Contracts are compared with them.">
       <form className={styles.form} onSubmit={async (e) => {
         e.preventDefault();
         const body: Input<'createClauseLibrary'>['body'] = { name: name.trim(), documentKind: kind.trim(), description: description.trim(), clauses };
@@ -122,14 +122,14 @@ export function ClauseLibraries() {
   usePageContext({ scope: { kind: 'page', page: 'ontology' }, scopeLabel: 'Clause libraries' });
   return (
     <Page title="Clause libraries" crumbs={[{ label: 'Organisation model' }]}
-      description="The standard clauses of each kind of document. The clause comparison detector raises a contract that leaves one out, changes one or adds one."
+      description="Your standard clauses. A contract that leaves one out, changes one or adds one is raised."
       actions={<Button variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>
       <div className={styles.stack} data-grow-host="">
         <Switch label="Archived ones" checked={archived} onChange={setArchived} />
         <QueryView query={list} what="Clause libraries" isEmpty={(d) => d.libraries.length === 0}
           empty={archived
             ? <EmptyState icon="document" title="None archived">Archived libraries are kept here.</EmptyState>
-            : <Tutorial of="ontology.clauses" icon="document" title="No clause library yet" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>Make one for each kind of contract you check, then switch clause comparison on for the type the contracts are linked to.</Tutorial>}>
+            : <Tutorial of="ontology.clauses" icon="document" title="No clause library yet" action={<Button size="sm" variant="primary" icon="plus" onClick={() => setEditing('new')}>New clause library</Button>}>Make one for each kind of contract you check, then turn on clause comparison.</Tutorial>}>
           {(d) => (
             <DataTable label="Clause libraries" rows={d.libraries} rowKey={(l) => l.id} columns={[
               { id: 'name', header: 'Library', primary: true, cell: (l) => <span className={styles.stackTight}>{l.name}<span className={styles.muted}>{l.documentKind}</span></span> },
@@ -150,7 +150,7 @@ export function ClauseLibraries() {
       {editing !== undefined && editing !== 'new' ? <EditLibrary libraryId={editing.id} onClose={() => setEditing(undefined)} /> : null}
       <ConfirmDialog done={`${archiving?.name ?? 'The library'} archived`} open={archiving !== undefined} onClose={() => setArchiving(undefined)} title={`Archive ${archiving?.name ?? ''}?`} confirmLabel="Archive"
         onConfirm={() => archive.run({ params: { libraryId: archiving!.id } })}>
-        <p>Clause comparison stops comparing against it: a type configured with it is not configured until it names another. Its findings stay.</p>
+        <p>Contracts are no longer compared with it. Its findings stay.</p>
       </ConfirmDialog>
     </Page>
   );
@@ -180,12 +180,12 @@ export function ClauseDialog({ typeId, typePlural, detector, configuration, onCl
           onClose();
         }
       }}>
-        <p className={styles.muted}>It reads the documents linked to each of these objects (through a media set), as the person running it may open them.</p>
+        <p className={styles.muted}>It reads the documents linked to each of these objects.</p>
         <SelectField label="Compare with" required value={libraryId} placeholder={libraries.data === undefined ? 'Listing…' : 'Choose a clause library'} onChange={(e) => setLibraryId(e.target.value)}
           options={(libraries.data?.libraries ?? []).map((l) => ({ value: l.id, label: `${l.name} (${plural(l.clauses.length, 'clause')})` }))}
           hint="Libraries are kept under Ontology, Clause libraries." />
         <TextField label="A clause counts as changed below this likeness (%)" type="number" min={50} max={100} value={alike} onChange={(e) => setAlike(e.target.value)}
-          hint="100 raises any word that differs; lower lets small changes pass. Likeness is the share of words the clause and its standard have in common." />
+          hint="100 raises any change; lower lets small changes pass." />
         <Checkbox label="Raise clauses the library has nothing like" checked={raiseAdded} onChange={(e) => setRaiseAdded(e.target.checked)} />
         {libraries.error !== undefined ? <ErrorMessage error={libraries.error} /> : null}
         {configure.error !== undefined ? <ErrorMessage error={configure.error} /> : null}

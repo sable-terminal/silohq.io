@@ -67,7 +67,7 @@ export function ModelHistory() {
   const loading = queries.some((q) => q.data === undefined && q.status !== 'error');
   return (
     <Page title="History" crumbs={[{ label: 'Organisation model' }]}
-      description="Every change to the model in one place: proposals waiting for review or decided, branches where changes are made, and each version of the live model."
+      description="Every change to the model: proposals, branches and versions."
       actions={<LinkButton href="/ontology/branches/?new=1" icon="branch">Open a branch</LinkButton>}>
       <Toolbar>
         <SelectField label="Show" value={kind} onChange={(e) => set({ kind: e.target.value || undefined })} options={KINDS} />

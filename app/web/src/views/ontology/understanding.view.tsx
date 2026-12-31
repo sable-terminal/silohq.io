@@ -51,14 +51,14 @@ export function OrganisationUnderstanding() {
   const map = useMemo(() => (ontology.data === undefined ? undefined : mapOf(ontology.data)), [ontology.data]);
   const page = (body: React.ReactNode) => (
     <Page title="What Silo understands" crumbs={[{ label: 'Organisation model' }]}
-      description="Every connected system: what Silo made of it, how much of it Silo understands and how it knows, and how the systems connect.">
+      description="What Silo understands of each system, and how they connect.">
       {body}
     </Page>
   );
   if (ontology.error !== undefined) return page(<ErrorState error={ontology.error} onRetry={ontology.refetch} />);
   if (map === undefined) return page(<Loading label="Reading the model" />);
   if (map.systems.length === 0) {
-    return page(<EmptyState icon="ontology" title="Nothing understood yet">Connect a system and Silo makes its types, finds how they link and asks you what it cannot work out.</EmptyState>);
+    return page(<EmptyState icon="ontology" title="Nothing understood yet">Connect a system to see what Silo makes of it.</EmptyState>);
   }
   const columns = map.systems.reduce((n, s) => n + s.columns, 0);
   const known = map.systems.reduce((n, s) => n + s.known, 0);
@@ -85,11 +85,11 @@ export function OrganisationUnderstanding() {
       <Panel>
         <p>
           {plural(map.systems.length, 'system')}, {plural(types, 'type')} and {plural(map.links.length, 'link')} ({formatNumber(across)} across systems).
-          {' '}Of {plural(columns, 'column')}, {formatNumber(known)} ({columns === 0 ? 0 : Math.round((known / columns) * 100)}%) are known from the system, its values or a person; the rest are read from their names and types.
+          {' '}Of {plural(columns, 'column')}, {formatNumber(known)} ({columns === 0 ? 0 : Math.round((known / columns) * 100)}%) are confirmed; the rest are read from their names.
           {map.islands.length > 0 ? ` ${plural(map.islands.length, 'type')} ${map.islands.length === 1 ? 'is' : 'are'} linked to nothing yet.` : ''}
         </p>
       </Panel>
-      <Section title="Systems" description="What Silo made of each system, and how much of it it understands. Questions waiting are answered on the system's page.">
+      <Section title="Systems" description="What Silo made of each system. Answer its questions on the system's page.">
         <DataTable label="Systems" rows={map.systems} rowKey={(s) => s.connectionId} columns={[
           { id: 'system', header: 'System', primary: true, sortValue: (s) => nameOf(s.connectionId), cell: (s) => <Link href={connectionHref(s.connectionId) as never}>{nameOf(s.connectionId)}</Link> },
           { id: 'types', header: 'Types', cell: (s) => <span className={styles.muted}>{s.types.map((t) => t.pluralName).join(', ')}</span> },
@@ -99,7 +99,7 @@ export function OrganisationUnderstanding() {
           { id: 'waiting', header: 'Waiting on you', width: 'md', cell: (s) => <Waiting connectionId={s.connectionId} /> },
         ]} />
       </Section>
-      <Section title="How the systems connect" description="Each link Silo follows, by the key one record holds of another, and how Silo knows it."
+      <Section title="How the systems connect" description="Each link Silo follows, and how it knows."
         actions={<span className={styles.row}>
           <Checkbox label="Only across systems" checked={acrossOnly} onChange={(e) => setAcrossOnly(e.target.checked)} />
           <Button onClick={() => setWriting(true)}>Add joins written down</Button>
@@ -120,7 +120,7 @@ export function OrganisationUnderstanding() {
       {/* Stage 12 (ENG-649): links whose values hold, waiting on a person's word about what they mean, asked once per name. */}
       <LinkQuestions />
       {unfollowed.length > 0 ? (
-        <Section title="Found, not yet followed" description="Links Silo found from the values that no question has followed yet. Silo checks each against the data before an answer uses it; you can confirm or reject one now.">
+        <Section title="Found, not yet followed" description="Links Silo found but hasn't used yet. Confirm or reject one now.">
           <DataTable label="Links found" rows={unfollowed} rowKey={(p) => p.id} columns={[
             { id: 'by', header: 'By', primary: true, cell: (p) => <span className={styles.mono}>{keyFieldsOf(p).holder} → {keyFieldsOf(p).target}</span> },
             { id: 'systems', header: 'Systems', cell: (p) => <span className={styles.muted}>{nameOf(p.holder.connectionId)} → {nameOf(p.target.connectionId)}</span> },
@@ -134,7 +134,7 @@ export function OrganisationUnderstanding() {
         </Section>
       ) : null}
       {(chains.data?.chains ?? []).length > 0 ? (
-        <Section title="Routes proven end to end" description="Routes from one kind of record to another that answers have followed, with every link in them checked. Silo reuses them for the same kind of question, and still checks each record as it follows them.">
+        <Section title="Routes proven end to end" description="Checked routes from one kind of record to another.">
           <DataTable label="Routes proven end to end" rows={chains.data!.chains} rowKey={(c) => c.id} columns={[
             { id: 'route', header: 'Route', primary: true, cell: (c) => chainWords(c, typeName).route },
             { id: 'gives', header: 'Each start gives', width: 'md', cell: (c) => <span className={styles.muted}>{chainWords(c, typeName).gives}</span> },
@@ -147,7 +147,7 @@ export function OrganisationUnderstanding() {
       <RelationshipPanel patternId={opened?.id} title={opened?.title ?? ''} onClose={() => setOpened(undefined)} />
       <WrittenJoinsDialog open={writing} onClose={() => setWriting(false)} />
       {map.islands.length > 0 ? (
-        <Section title="Linked to nothing" description="Nothing can be followed from these to anything else yet. A link can be declared on the type, or found when the system that holds its key is connected.">
+        <Section title="Linked to nothing" description="Not linked to anything yet.">
           <ul className={styles.plainList}>
             {map.islands.map((t) => <li key={t.id}><Link href={typeHref(t.id) as never}>{t.pluralName}</Link> <span className={styles.muted}>in {t.contributingObjects.map((c) => nameOf(c.connectionId)).filter((v, i, a) => a.indexOf(v) === i).join(', ')}</span></li>)}
           </ul>

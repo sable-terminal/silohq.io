@@ -97,7 +97,7 @@ export function FunctionEvaluations({ fn, branchId }: { fn: Fn; branchId: string
       <h3>Check it</h3>
       {list.error !== undefined ? <ErrorMessage error={list.error} /> : list.data === undefined ? <Loading label="Reading its checks" /> : first === undefined ? (
         <>
-          <EmptyNote>Check this function against objects whose answer you know, before and after you change it. Each check run is scored and kept, so a change for the worse shows.</EmptyNote>
+          <EmptyNote>Check this function against objects whose answer you know, so a change for the worse shows.</EmptyNote>
           <div><Button variant="primary" pending={create.pending} blocked={create.blocked} onClick={async () => {
             const r = await create.run({ body: { name: `Checks of ${fn.apiName.replaceAll('_', ' ')}`, functionApiName: fn.apiName, ...(branchId !== undefined ? { branchId } : {}) } });
             if (r.ok) say('Ready: add the objects to check it against');
@@ -136,7 +136,7 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
     <div className={styles.stack}>
       {latest?.drift === true ? (
         <Banner tone="warn" title="Its answers changed">
-          The last check got wrong a case the check before it got right, with the same version of the function: the AI model reads it differently now. Look at what it read, and change the instructions if needed.
+          A case it used to get right is now wrong. Look at what it read, and change the instructions if needed.
         </Banner>
       ) : null}
       <div className={styles.row}>
@@ -150,8 +150,8 @@ function Evaluation({ evalId, fn, branchId }: { evalId: string; fn: Fn; branchId
       </div>
       {archive.error !== undefined ? <ErrorMessage error={archive.error} /> : null}
       {run.error !== undefined ? <ErrorMessage error={run.error} /> : null}
-      {checking ? <p className={styles.muted} role="status">Checking it against each object. You can leave this page: Silo carries on, and tells you when it is done.</p> : null}
-      {data.caseList.length === 0 ? <EmptyNote>No objects yet. Add one whose answer you know, or use &quot;Add as a check&quot; beside a value read by Silo&apos;s AI on an object&apos;s page.</EmptyNote> : (
+      {checking ? <p className={styles.muted} role="status">Checking each object. You can leave this page.</p> : null}
+      {data.caseList.length === 0 ? <EmptyNote>No objects yet. Add one whose answer you know.</EmptyNote> : (
         <DataTable label="Objects it is checked against" rows={data.caseList} rowKey={(c) => c.id} columns={[
           { id: 'object', header: 'Object', primary: true, cell: (c) => <Link href={objectHref({ objectTypeId: data.objectTypeId, objectId: c.objectId })}>{c.title ?? 'An object'}</Link> },
           { id: 'expected', header: 'Should give', cell: (c) => said(c.expected) },
@@ -182,7 +182,7 @@ function AddCaseDialog({ evalId, fn, branchId, objectTypeId, onClose }: { evalId
   const [expected, setExpected] = useState<Value>('');
   return (
     <Dialog open onClose={onClose} title="Add an object to check it against" size="md" busy={add.pending}
-      description="Its text is kept, as you see it now, so every check reads the same text. Say what the function should give for it.">
+      description="Say what the function should give for this text.">
       <form className={styles.form} onSubmit={async (event) => {
         event.preventDefault();
         if (object === undefined) return;
@@ -219,7 +219,7 @@ export function AddAsCheck({ objectTypeId, objectId, propertyApiName, value }: {
       <Button variant="ghost" blocked={add.blocked} onClick={() => setOpen(true)}>Add as a check</Button>
       {open ? (
         <Dialog open onClose={() => setOpen(false)} title="Keep this as a check" size="md" busy={pending}
-          description="Each time the function is checked, Silo's AI reads this object's text as it is now and its answer is compared with this one.">
+          description="Each check compares the function's answer with this one.">
           {ontology.data === undefined || (fn !== undefined && evals.data === undefined) ? <Loading label="Reading the function" /> : fn === undefined ? (
             <EmptyNote>This value is not read by an AI function you may see.</EmptyNote>
           ) : (
@@ -234,7 +234,7 @@ export function AddAsCheck({ objectTypeId, objectId, propertyApiName, value }: {
               const r = await add.run({ params: { evalId }, body: { objectId, expected } });
               if (r.ok) { say(`Kept as a check of ${fn.apiName.replaceAll('_', ' ')}`); setOpen(false); }
             }}>
-              <p>Checks the AI function <strong>{fn.apiName.replaceAll('_', ' ')}</strong>. Correct the value if Silo&apos;s AI read it wrong.</p>
+              <p>Checks the AI function <strong>{fn.apiName.replaceAll('_', ' ')}</strong>. Correct it if it is wrong.</p>
               <ExpectedField type={fn.version.outputType.dataType} value={expected} onChange={setExpected} />
               {create.error !== undefined ? <ErrorMessage error={create.error} /> : add.error !== undefined ? <ErrorMessage error={add.error} /> : null}
               <FormActions><Button onClick={() => setOpen(false)}>Cancel</Button><Button type="submit" variant="primary" pending={pending} disabled={expected === ''}>Keep it</Button></FormActions>
