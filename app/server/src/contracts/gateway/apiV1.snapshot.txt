@@ -38658,6 +38658,11 @@ op POST /api/v1/plans runStructuredPlan 200 query:read
                 to object!
                   param string!
             property string:uuid!
+          repeated object
+            across string:uuid
+            atLeast integer!
+            by array!
+              [] string:uuid!
           required boolean
           text object
             param string!
@@ -39545,6 +39550,11 @@ op GET /api/v1/plans/{planId} readCompiledPlan 200 query:read
                 to object!
                   param string!
             property string:uuid!
+          repeated object
+            across string:uuid
+            atLeast integer!
+            by array!
+              [] string:uuid!
           required boolean
           text object
             param string!
@@ -40369,6 +40379,11 @@ op POST /api/v1/questions compileQuestion 200 query:read
                   to object!
                     param string!
               property string:uuid!
+            repeated object
+              across string:uuid
+              atLeast integer!
+              by array!
+                [] string:uuid!
             required boolean
             text object
               param string!
@@ -40955,6 +40970,11 @@ op POST /api/v1/questions compileQuestion 200 query:read
                   to object!
                     param string!
               property string:uuid!
+            repeated object
+              across string:uuid
+              atLeast integer!
+              by array!
+                [] string:uuid!
             required boolean
             text object
               param string!

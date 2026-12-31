@@ -799,8 +799,14 @@ export class Run {
     // ENG-837: only the objects whose systems hold one of these properties differently.
     const disagree = node.disagree ?? [];
     const differing = disagree.length === 0 ? found : found.filter((object) => disagree.some((id) => object.values.get(id)?.state === 'disputed'));
-    if (node.filters.length === 0) return differing;
-    return differing.filter((object) => {
+    // ENG-849: of those its conditions keep, the objects that repeat one another.
+    const kept = node.filters.length === 0 ? differing : this.filtered(node, differing);
+    return node.repeated === undefined ? kept : repeating(kept, node.repeated);
+  }
+
+  /** The objects a node's own filters keep, decided as each system's records merged hold them. */
+  filtered(node: NodeProgram, objects: MergedObject[]): MergedObject[] {
+    return objects.filter((object) => {
       for (const f of node.filters) {
         // A filter on a property computed over links waits for the linked objects (computeLinked); one on a value read from the
         // text, for the AI to read it (D381, extractValues).
@@ -2162,4 +2168,33 @@ export function sameWords(a: string, b: string): boolean {
   const w = (x: string) => x.toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ').trim();
   const x = w(a); const y = w(b);
   return x.length > 0 && (x === y || `${x}s` === y || x === `${y}s` || `${x}es` === y || x === `${y}es`);
+}
+
+/**
+ * ENG-849: the objects repeating one another: those whose values of by (any case and spacing) at least atLeast objects
+ * share, or, with across, objects holding at least atLeast different values of across. One with no value for any of by
+ * repeats nothing.
+ */
+export function repeating(objects: readonly MergedObject[], r: { by: readonly string[]; atLeast: number; across?: string | undefined }): MergedObject[] {
+  const plain = (v: unknown): unknown => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').toLowerCase() : v);
+  const keyOf = (o: MergedObject): string | undefined => {
+    const values = r.by.map((id) => o.values.get(id)?.value ?? null);
+    return values.some((v) => v === null || v === '') ? undefined : JSON.stringify(values.map(plain));
+  };
+  const groups = new Map<string, { size: number; across: Set<string> }>();
+  for (const o of objects) {
+    const key = keyOf(o);
+    if (key === undefined) continue;
+    const g = groups.get(key) ?? { size: 0, across: new Set<string>() };
+    g.size += 1;
+    if (r.across !== undefined) {
+      const v = o.values.get(r.across)?.value ?? null;
+      if (v !== null && v !== '') g.across.add(JSON.stringify(plain(v)));
+    }
+    groups.set(key, g);
+  }
+  return objects.filter((o) => {
+    const g = groups.get(keyOf(o) ?? '');
+    return g !== undefined && (r.across === undefined ? g.size : g.across.size) >= r.atLeast;
+  });
 }

@@ -170,6 +170,13 @@ export const planNode = z.strictObject({
    * kept object shows what each system holds. Absent when there are none, so a plan's hash is as it was.
    */
   disagree: z.array(z.uuid()).min(1).max(10).optional(),
+  /**
+   * ENG-849: the node keeps only the objects that repeat one another: those whose values of by (identity ids, any case
+   * and spacing) are shared by at least atLeast of its objects, or, with across, by objects holding at least atLeast
+   * different values of across ("the same fault at more than one site"). Among the objects its own conditions keep;
+   * decided after the records are merged, never at a source. Absent when not asked, so a plan's hash is as it was.
+   */
+  repeated: z.strictObject({ by: z.array(z.uuid()).min(1).max(5), atLeast: z.int().min(2).max(1_000), across: z.uuid().optional() }).optional(),
 });
 export type PlanNode = z.output<typeof planNode>;
 

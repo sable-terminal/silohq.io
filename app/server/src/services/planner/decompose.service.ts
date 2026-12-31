@@ -107,6 +107,8 @@ export interface NodeProgram {
   anyOf?: number | undefined;
   /** ENG-837: the node keeps the objects whose systems hold one of these properties (identity ids) differently. */
   disagree?: string[] | undefined;
+  /** ENG-849: the node keeps the objects that repeat one another (plan.contract's repeated). */
+  repeated?: { by: string[]; atLeast: number; across?: string | undefined } | undefined;
   /** For each link a computed property of this node reads: the hidden hop that reads it. */
   linkedHops?: Map<string, number> | undefined;
   /**
@@ -379,7 +381,7 @@ function acrossOf(plan: QueryPlan, nodes: readonly NodeProgram[], hops: readonly
     || hop.keyTransform !== undefined || hop.extraKeys !== undefined || hop.asOf !== undefined) return undefined;
   if ((nodeFilters[1] ?? []).length > 0 || plan.aggregate!.groupBy.some((g) => g.node !== 0)) return undefined;
   // A node that narrows by being reached, or by not being reached (ENG-783), is the engine's to apply.
-  if (plan.nodes[1]?.required === true || plan.nodes[1]?.excluded === true || plan.nodes.some((n) => n.anyOf !== undefined)) return undefined;
+  if (plan.nodes[1]?.required === true || plan.nodes[1]?.excluded === true || plan.nodes.some((n) => n.anyOf !== undefined || n.repeated !== undefined)) return undefined;
   return { hop, target: nodes[1]! };
 }
 
@@ -664,6 +666,8 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
     }
     options = { ...options, index: false };
   }
+  // ENG-849: records repeating one another are found among every record a node keeps, read and merged.
+  if (plan.nodes.some((n) => n.repeated !== undefined)) options = { ...options, index: false };
   if (isRefusal(access)) return access;
   const calendar = await calendarOf(deps, call);
   const now = options.now ?? Date.now();
@@ -762,6 +766,12 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       const value = typedValue(p, f.op, raw, calendar);
       if (isRefusal(value)) return value;
       nodeFilters[i]!.push({ property: p, op: f.op, value });
+      reads[i]!.add(p.property.identityId);
+    }
+    // ENG-849: what records must share to repeat one another, read as any property.
+    for (const id of [...(node.repeated?.by ?? []), ...(node.repeated?.across === undefined ? [] : [node.repeated.across])]) {
+      const p = propertyOf(i, id, 'computed');
+      if (isRefusal(p)) return p;
       reads[i]!.add(p.property.identityId);
     }
     // ENG-837: where its systems disagree: a property more than one system holds, the reader sees in full, read and merged.
@@ -1146,7 +1156,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       node: i, access: type, mode, sources, filters, period: periods.find((p) => p.node === i),
       // D424: a hop with conditions on the link's own properties narrows its from side as a filter on this node would.
       restricted: nodeFilters[i]!.length > 0 || plan.nodes[i]?.required === true || plan.nodes[i]?.excluded === true || plan.nodes[i]?.anyOf !== undefined
-        || (plan.nodes[i]?.disagree ?? []).length > 0
+        || (plan.nodes[i]?.disagree ?? []).length > 0 || plan.nodes[i]?.repeated !== undefined
         || hops.some((h) => h.to === i && (h.linkWhere ?? []).length > 0)
         || (i === 0 && words !== undefined), reads: needed,
       ...(i === 0 && words !== undefined ? { text: { words, properties: textProperties } } : {}),
@@ -1154,6 +1164,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
       ...(plan.nodes[i]?.excluded === true ? { excluded: true } : {}),
       ...(plan.nodes[i]?.anyOf === undefined ? {} : { anyOf: plan.nodes[i]!.anyOf }),
       ...((plan.nodes[i]?.disagree ?? []).length === 0 ? {} : { disagree: plan.nodes[i]!.disagree! }),
+      ...(plan.nodes[i]?.repeated === undefined ? {} : { repeated: plan.nodes[i]!.repeated! }),
     });
   }
 
@@ -1165,7 +1176,7 @@ export async function buildProgram(deps: PlannerDeps, call: PlanCall, plan: Quer
   // leads and this path is the executor's other way, taken where the root's way carries more keys than a hop may.
   let leadPaths: number[][] | undefined;
   // ENG-823: with alternatives the root leads: a branch read first would keep only the roots reaching it.
-  if (hops.length > 0 && plan.history === undefined && plan.asOf === undefined && !plan.nodes.some((n) => n.anyOf !== undefined)) {
+  if (hops.length > 0 && plan.history === undefined && plan.asOf === undefined && !plan.nodes.some((n) => n.anyOf !== undefined || n.repeated !== undefined)) {
     const parent = new Map(hops.filter((h) => !h.hidden).map((h) => [h.to, h]));
     const pathTo = (node: number): HopProgram[] | undefined => {
       const path: HopProgram[] = [];

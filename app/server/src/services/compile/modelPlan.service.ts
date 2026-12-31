@@ -76,6 +76,8 @@ export const modelPlanSchema = z.object({
     anyOf: z.int().min(1).max(5).optional(),
     /** ENG-837: keep only the records whose systems hold one of these properties differently ("where do our systems disagree"). */
     disagree: z.array(z.string().max(200)).max(10).optional(),
+    /** ENG-849: keep only the records that repeat one another: sharing by (at least atLeast of them), or across that many values of across. */
+    repeated: z.object({ by: z.array(z.string().max(200)).min(1).max(5), atLeast: z.int().min(2).max(1_000).optional(), across: z.string().max(200).optional() }).optional(),
   })).min(1).max(8),
   hops: z.array(z.object({
     from: z.int().min(0).max(7), to: z.int().min(1).max(7), link: z.string().max(200), route: z.string().max(200).optional(),
@@ -333,6 +335,7 @@ export const INSTRUCTIONS = [
   'arithmetic (add, subtract, multiply, divide or percent) of a with b, another property, or with a number (an amount over budget: subtract the budget from the actual), and compare (gt, gte, lt, lte, eq, ne) of a with b or a number, which is yes or no; two texts compare too (a drawing revision older than another is lt, a code different from another ne), in order as a person reads them.',
   'Late is days late gt 0; overdue is not done (its completion date is_null, or its status not a closed one) and days since the due date gt 0; "no activity for 60 days" is days since the last activity gt 60. Never compute dates or differences yourself.',
   // ENG-837: "where do our systems disagree about customer postcodes" could not be planned.
+  'Where the question asks for records that repeat one another ("invoices that look like duplicates", "the same fault again", "equipment failing with the same fault at more than one site"), set repeated on that node: by, the properties repeating records share (the supplier and the amount; the model and the fault code); atLeast, how many must share them (2 unless the question says more); and, where the question counts different places or things instead ("at more than one site"), across, the property whose different values are counted. It keeps the records themselves, so select what names them. Never answer such a question with groups and counts alone.',
   'Where the question asks where the systems disagree, or hold a record differently ("where do our systems disagree about customer postcodes", "the same customer under different names in different systems"), set disagree on that node to the properties named (those more than one system holds): it keeps the records whose systems hold one of them differently, and each answer shows what each system holds. Select those properties.',
   // ENG-828: "jobs built to an older drawing revision than their product's current one" and "invoices for more than their purchase order" could not be planned.
   'To compare a record\'s property with one of the record a link reaches from it (a job\'s drawing revision with its product\'s current revision, an invoice\'s amount with its purchase order\'s value), hop from its node to that record\'s node and add the comparison (or arithmetic, or days_between) on the record\'s node with b the linked record\'s property and b_node its node (from_node or to_node for a days_between\'s from or to). Only for a link reaching one record from each.',
@@ -1091,8 +1094,22 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       }
       if (!disagree.includes(p.property.identityId)) disagree.push(p.property.identityId);
     }
+    // ENG-849: what repeating records share, by the properties named.
+    let repeated: { by: string[]; atLeast: number; across?: string } | undefined;
+    if (n.repeated !== undefined) {
+      const by: string[] = [];
+      for (const name of n.repeated.by) {
+        const p = prop(i, name);
+        if (isRefusal(p)) return { refusal: p };
+        if (!by.includes(p.property.identityId)) by.push(p.property.identityId);
+      }
+      const across = n.repeated.across === undefined ? undefined : prop(i, n.repeated.across);
+      if (across !== undefined && isRefusal(across)) return { refusal: across };
+      repeated = { by, atLeast: n.repeated.atLeast ?? 2, ...(across === undefined ? {} : { across: across.property.identityId }) };
+    }
     planNodes.push({
       ...(disagree.length === 0 ? {} : { disagree }),
+      ...(repeated === undefined ? {} : { repeated }),
       ...(iface === undefined ? { objectTypeId: nodes[i]!.type.id } : { interfaceId: iface.type.id }), filters: conditions.filters,
       ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}), ...(n.excluded === true && i > 0 ? { excluded: true } : {}),
       // ENG-847: an alternative may be "none of these" (excluded), never required.

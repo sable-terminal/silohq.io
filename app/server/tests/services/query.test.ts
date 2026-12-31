@@ -5,6 +5,7 @@
 // auth, connect-registry, ontology, connect-runtime, pushdown-compiler, model-gateway,
 // metering, resolution, planner, executor and compile.
 
+import { repeating } from '../../src/services/executor/execute.service.ts';
 import { alternativesIn } from '../../src/services/compile/modelPlan.service.ts';
 import { readObjectHistory } from '../../src/contracts/compile/objectHistory.contract.ts';
 import assert from 'node:assert/strict';
@@ -761,6 +762,22 @@ describe('joins (spec 26.11, 27.5)', () => {
     })), { category: 'validation' });
   });
 
+  test('ENG-849: records that repeat one another: invoices sharing a supplier, and a supplier\'s invoices in more than one currency', async () => {
+    const ids = (o: ReturnType<typeof answer>) => o.page.objects.map((x) => String(x.values['invoice_id'])).sort();
+    const shared = answer(await run(root, plan({
+      nodes: [{ objectTypeId: type('invoice').id, repeated: { by: [prop('invoice', 'supplier_ref')], atLeast: 2 } }],
+      select: [{ node: 0, property: prop('invoice', 'invoice_id') }],
+    })));
+    const bySupplier = (sup: string) => INVOICES.filter((i) => i.supplier_id === sup).map((i) => i.id);
+    assert.deepEqual(ids(shared), [...bySupplier('s1'), ...bySupplier('s3')].sort(), 's1 and s3 have two invoices each; s2 and s4 one');
+    // Across: the same fault on an asset model at more than one site, counted by sites, not callouts; any case and spacing.
+    const o = (id: string, model: string, fault: string, site: string) => ({ id, values: new Map([['m', { value: model }], ['f', { value: fault }], ['s', { value: site }]]) }) as never;
+    const callouts = [o('a', 'AC-75', 'PRV', 'Derby'), o('b', 'ac-75 ', 'prv', 'Telford'), o('c', 'HX-2', 'SEAL', 'Derby'), o('d', 'HX-2', 'SEAL', 'Derby'), o('e', 'HX-2', null as never, 'Leeds')];
+    const sites = repeating(callouts, { by: ['m', 'f'], atLeast: 2, across: 's' }).map((x: { id: string }) => x.id);
+    assert.deepEqual(sites, ['a', 'b'], 'AC-75 PRV at two sites; HX-2 SEAL twice, but at one; one with no fault repeats nothing');
+    assert.deepEqual(repeating(callouts, { by: ['m', 'f'], atLeast: 2 }).map((x: { id: string }) => x.id), ['a', 'b', 'c', 'd'], 'counted by records');
+  });
+
   test('an aggregate over a link counts each linked object once per group (spec 26.11, 27.7)', async () => {
     const out = answer(await run(root, plan({
       nodes: [{ objectTypeId: type('supplier').id }, { objectTypeId: type('invoice').id }],
@@ -1130,6 +1147,16 @@ describe('a question through the model (spec 26.2 to 26.5, 26.9, 26.10)', () => 
     const got = out.result.page.objects.map((o) => String(o.values['name'])).sort();
     // Acme and Cobalt have an open invoice, Echo and the ledger's Zulu none; Delta only a paid one (Brill's name is disputed).
     assert.ok(['Acme Ltd', 'Cobalt', 'Echo', 'Zulu'].every((n) => got.includes(n)) && !got.includes('Delta'), JSON.stringify(got));
+    modelReplies.length = 0;
+  });
+
+  test('ENG-849: the model asks for records that repeat one another, and the records themselves answer', async () => {
+    modelReplies.length = 0;
+    modelReplies.push({ outcome: 'plan', plan: { nodes: [{ objectType: 'invoice', repeated: { by: ['supplier_ref'] } }], select: [{ node: 0, property: 'invoice_id' }] } });
+    const out = await gateway.call(compileQuestion, { body: { question: 'Which invoices share their supplier with another invoice?' } }, keyed(root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 800));
+    if (out.outcome !== 'answer') return;
+    assert.deepEqual(out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort(), ['i1', 'i2', 'i4', 'i6']);
     modelReplies.length = 0;
   });
 
