@@ -177,6 +177,35 @@ jobs:
         run: go vet ./... && go test ./...
         working-directory: cli
 
+  image:
+    # GC1 (ENG-752): the server image every cell runs, with the SBOMs of what it carries. Built on every push; pushed to a
+    # registry only once a cell exists (GC8), so here it is built and its SBOMs kept, never published.
+    name: Server image and its SBOMs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t silo-server:ci -f app/server/images/server/server.Dockerfile app
+      - name: It starts, and refuses configuration it lacks by name
+        run: |
+          set +e
+          docker run --rm silo-server:ci > start.log 2>&1
+          code=$?
+          cat start.log
+          test "$code" = 2 && grep -q '"event":"config.refused"' start.log
+      - name: Every service it carries loads
+        run: docker run --rm --entrypoint node silo-server:ci --input-type=module -e "const { SERVICE_MODULES } = await import('./src/app.ts'); for (const load of Object.values(SERVICE_MODULES)) await load(); console.log('loaded', Object.keys(SERVICE_MODULES).length)"
+      - name: Its SBOMs
+        run: |
+          id=$(docker create silo-server:ci)
+          docker cp "$id":/opt/silo/sbom sbom
+          docker rm "$id"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server-image-sbom
+          path: sbom/
+
   long:
     name: Long suites (started by hand)
     if: github.event_name == 'workflow_dispatch' && inputs.long

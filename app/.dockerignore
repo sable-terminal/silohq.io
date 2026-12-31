@@ -1,0 +1,16 @@
+# What the server image's build (app/server/images/server/server.Dockerfile, context app/) never needs: installed
+# dependencies (installed in the image), builds, local data and the test suites' working files.
+**/node_modules
+**/.next
+web/out
+web/staff/out
+web/tests
+server/tests
+**/*.local
+**/*.local.*
+**/tryData.local
+**/.env
+**/.env.*
+server/vault
+server/seaweedfs
+**/*.log
