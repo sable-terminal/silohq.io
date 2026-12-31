@@ -217,7 +217,7 @@ describe('From connecting a system to Silo understanding it, with no step beyond
     const dialog = page.getByRole('dialog', { name: 'Connect a system from its documentation' });
     await dialog.waitFor();
     assert.equal(await dialog.getByRole('textbox', { name: /System/ }).inputValue(), 'Ledgerline', 'the name searched for, not typed again');
-    await dialog.getByText('Leave it empty and Silo finds the documentation itself.', { exact: false }).waitFor();
+    await dialog.getByText('Optional. Silo can find it itself.', { exact: false }).waitFor();
     await dialog.getByLabel('Team', { exact: true }).selectOption({ label: 'engineering' });
     assert.equal(await dialog.getByRole('button', { name: 'Connect Ledgerline' }).isEnabled(), true, 'no documentation address needed');
     await shot(page, 'connect-flow-by-name');

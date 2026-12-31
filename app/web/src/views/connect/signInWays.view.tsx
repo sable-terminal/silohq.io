@@ -141,7 +141,7 @@ export function SignInRefused({ connection }: { connection: Connection }) {
     const r = await report.run({ params: { connectionId: connection.id }, body: { said } });
     if (!r.ok) return;
     if (r.data.outcome === 'repairing') {
-      say(`Silo is correcting how ${connection.name} signs in. It tells you when to sign in again.`);
+      say(`Fixing how ${connection.name} signs in. You'll be told when to sign in again.`);
       setOpen(false);
       setSaid('');
     } else {
@@ -162,8 +162,8 @@ export function SignInRefused({ connection }: { connection: Connection }) {
     <>
       <Button variant="ghost" size="sm" onClick={() => { setAnswer(undefined); setWithheld([]); setOpen(true); }}>{connection.provider} showed an error instead?</Button>
       <Dialog open={open} onClose={() => setOpen(false)} title={`What did ${connection.provider} say?`}
-        description={`Copy the message ${connection.provider} showed when it refused, and Silo works out what to change: its own connector, or something at ${connection.provider}.`}>
-        <TextArea label="What it said" rows={4} value={said} onChange={(e) => setSaid(e.target.value)} hint="Leave out anything private: Silo needs only the message." />
+        description={`Paste the message ${connection.provider} showed, and Silo will work out the fix.`}>
+        <TextArea label="What it said" rows={4} value={said} onChange={(e) => setSaid(e.target.value)} hint="Leave out anything private." />
         {answer !== undefined ? <p className={styles.muted} role="status">{answer}</p> : null}
         {report.error !== undefined ? <ErrorMessage error={report.error} /> : null}
         {leaveOut.error !== undefined ? <ErrorMessage error={leaveOut.error} /> : null}
@@ -219,7 +219,7 @@ export function SetItUp({ connection, setup }: { connection: Connection; setup: 
     const r = await start.run({ params: { connectionId: connection.id }, body: { values } });
     if (r.ok) {
       setValues({});
-      say(`Silo is setting it up at ${connection.provider}${without.length > 0 ? ` without ${without.join(', ')}` : ''}. You can leave this page: you are told when it is done.`);
+      say(`Setting it up at ${connection.provider}${without.length > 0 ? ` without ${without.join(', ')}` : ''}. You can leave this page.`);
     }
   };
   const ready = offer.signIn.every((f) => (values[f.name] ?? '').trim() !== '');
@@ -290,7 +290,7 @@ export function ScopesLeftOut({ connection }: { connection: Connection }) {
   const them = scopes.length === 1 ? 'it' : 'them';
   const again = async () => {
     const r = await change.run({ params: { connectionId: connection.id }, body: { scopes: [], version: connection.version } });
-    if (r.ok) say(`Silo asks ${connection.provider} for ${scopes.join(', ')} again from the next time it signs in or is set up.`);
+    if (r.ok) say(`Silo will ask ${connection.provider} for ${scopes.join(', ')} again next time.`);
   };
   return (
     <Panel>

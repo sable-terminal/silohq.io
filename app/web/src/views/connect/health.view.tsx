@@ -102,7 +102,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
   useRefreshWhile(p?.sandbox.status === 'running', read.refetch);
   const accept = async () => {
     const r = await decide.run({ params: { proposalId }, body: { decision: 'accept' } });
-    if (r.ok) say('Repair applied: the connection reads the system as it is now');
+    if (r.ok) say('Repair applied');
   };
   return (
     <Dialog open onClose={onClose} drawer title={p === undefined ? 'Repair' : CHANGE_KIND[p.changeKind]} busy={decide.pending}
@@ -120,7 +120,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
           <Section title="What changed in the system"><DriftList drift={p.drift} /></Section>
           {p.disposition === 'awaiting_review' ? (
             <>
-              {p.sandbox.status === 'failed' ? <Banner tone="warn">It failed its tests on the test copy: applying it may leave the connection unable to read.</Banner> : null}
+              {p.sandbox.status === 'failed' ? <Banner tone="warn">It failed its tests. Applying it may break the connection.</Banner> : null}
               {decide.error !== undefined ? <ErrorMessage error={decide.error} /> : null}
               <div className={styles.row}>
                 <Button variant="primary" pending={decide.pending} blocked={decide.blocked} onClick={() => void accept()}>Apply the repair</Button>
@@ -134,7 +134,7 @@ function ProposalDetail({ proposalId, onClose }: { proposalId: string; onClose: 
               if (r.ok) say('Repair rejected');
               return r;
             }}>
-            <p>The connection keeps reading the system as it did. Where the system has changed, the affected fields may stay empty until the connector is updated.</p>
+            <p>The connection carries on as before. Some fields may stay empty.</p>
           </ConfirmDialog>
         </div>
       )}
@@ -160,7 +160,7 @@ function FailingChecks({ connection, latest }: { connection: Connection; latest:
       action={written ? (
         <Button variant="primary" icon="refresh" pending={rebuild.pending} blocked={rebuild.blocked} onClick={async () => {
           const r = await rebuild.run({ params: { connectionId: connection.id } });
-          if (r.ok) say(`Silo is investigating ${connection.name}: it stays live, and switches only to a version that passes its tests`);
+          if (r.ok) say(`Looking into ${connection.name}. It stays live meanwhile.`);
         }}>Let Silo investigate and fix it</Button>
       ) : <LinkButton href="/support/?new=1" icon="ticket">Raise a ticket</LinkButton>}>
       {failed.length > 0 ? `${failed.join(', ')} could not be read. ` : 'Its tests did not all pass. '}
@@ -193,7 +193,7 @@ export function Health({ connection }: { connection: Connection }) {
         <div className={styles.next}>
           <div>
             <h2 className={styles.subheading}>{connection.lastHealthyAt === null ? 'Not yet seen healthy' : <>Last healthy <Time value={connection.lastHealthyAt} /></>}</h2>
-            <p className={styles.muted}>Silo re-checks every connection weekly, and at once when a source refuses a request. Check it now after changing something in the system.</p>
+            <p className={styles.muted}>Checked weekly. Check now if you changed something.</p>
           </div>
           {connection.status !== 'revoked' ? (
             <Button icon="refresh" pending={request.pending} blocked={request.blocked} onClick={async () => {
@@ -207,10 +207,10 @@ export function Health({ connection }: { connection: Connection }) {
         </div>
         {request.error !== undefined ? <ErrorMessage error={request.error} /> : null}
       </Panel>
-      <Section title="Repairs" description="When the system changes how it sends its records, Silo proposes how the connector should read them now, and tries the repair on a test copy first.">
+      <Section title="Repairs" description="Fixes Silo suggests when a system changes.">
         {reviewBlocked !== undefined ? <p className={styles.muted}>{reviewBlocked.message}</p> : (
           <QueryView query={proposals} what="Repairs" isEmpty={(d) => d.proposals.length === 0}
-            empty={<EmptyState icon="success" title="No repairs proposed">The system's shape has matched its connector at every re-check.</EmptyState>}>
+            empty={<EmptyState icon="success" title="No repairs proposed">Nothing has needed fixing.</EmptyState>}>
             {(d) => (
               <>
                 {waiting.length > 0 ? <Banner tone="warn" title={`${plural(waiting.length, 'repair')} waiting for review`}>Until one is decided, the fields it touches may read empty.</Banner> : null}
@@ -227,7 +227,7 @@ export function Health({ connection }: { connection: Connection }) {
       </Section>
       <Section title="Re-checks">
         <QueryView query={rechecks} what="Re-checks" isEmpty={(d) => d.rechecks.length === 0}
-          empty={<EmptyState icon="clock" title="No re-check yet">The first runs within a week of the connection becoming active.</EmptyState>}>
+          empty={<EmptyState icon="clock" title="No re-check yet">The first runs within a week.</EmptyState>}>
           {(d) => (
             <DataTable label="Re-checks" rows={d.rechecks} rowKey={(r) => r.id} rowHref={(r) => href({ recheck: r.id })} columns={[
               { id: 'started', header: 'Started', primary: true, sortValue: (r) => r.startedAt, cell: (r) => <Time value={r.startedAt} exact /> },

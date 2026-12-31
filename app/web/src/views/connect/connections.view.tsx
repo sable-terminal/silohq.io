@@ -43,7 +43,7 @@ function PrivateLinks() {
   const live = (links.data?.privateLinks ?? []).filter((l) => l.status === 'active');
   if (links.data === undefined || live.length === 0) return null;
   return (
-    <Section title="Private network links" description="Connections reach systems in your cloud over these links, never the public internet. Silo's operations team adds and removes them on request.">
+    <Section title="Private network links" description="Private links to systems in your cloud. Ask Silo to add one.">
       <DataTable label="Private network links" rows={live} rowKey={(l) => l.id} dense columns={[
         { id: 'name', header: 'Link', primary: true, cell: (l) => l.name },
         { id: 'kind', header: 'Kind', width: 'md', cell: (l) => (l.linkKind === 'private_service_connect' ? 'Private Service Connect' : 'VPC peering') },
@@ -86,7 +86,7 @@ function ConnectionList() {
   const silent = (list.data?.connections ?? []).filter((c) => c.notAnswering !== null).length;
 
   return (
-    <Page title="Connections" description="Every system Silo reads and writes: where each stands, its health, and how its changes reach Silo."
+    <Page title="Connections" description="Every system Silo connects to, and how each is doing."
       crumbs={[{ label: 'Connections' }]}
       actions={create === undefined
         ? <>

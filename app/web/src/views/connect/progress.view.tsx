@@ -70,18 +70,18 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
       detail: <>Its tables are object types people can find and ask about: {types.slice(0, 4).map((t, i) => <span key={t.id}>{i > 0 ? ', ' : ''}<Link href={typeHref(t.id) as never}>{t.name}</Link></span>)}{types.length > 4 ? ` and ${types.length - 4} more` : ''}.</>,
     });
   } else if (modelling) {
-    steps.push({ id: 'modelled', title: 'Modelling it', state: 'running', detail: 'Silo is reading its tables and making them object types, with the fields, keys and dates it finds. This takes a minute or so.' });
+    steps.push({ id: 'modelled', title: 'Modelling it', state: 'running', detail: 'Silo is reading its tables. This takes a minute or so.' });
   } else if (make.waiting !== undefined) {
     steps.push({
       id: 'modelled', title: 'Modelled', state: 'waiting',
-      detail: <>Silo drafted its object types, and someone who may change the model approves them: <Link href={hrefWith('/ontology/proposals/', { proposal: make.waiting })}>open the draft</Link>.</>,
+      detail: <>A draft is ready for approval: <Link href={hrefWith('/ontology/proposals/', { proposal: make.waiting })}>open it</Link>.</>,
     });
   } else {
     steps.push({
       id: 'modelled', title: 'Modelled', state: failed ? 'failed' : 'todo',
-      detail: failed ? `Silo could not make its object types: ${make.job?.failureMessage ?? 'something went wrong'}. Try again.`
+      detail: failed ? `Couldn't model it: ${make.job?.failureMessage ?? 'something went wrong'}. Try again.`
         : typed ? `${plural(untyped, 'table')} it reads ${untyped === 1 ? 'is' : 'are'} not object types yet.`
-          : canModel === false ? `Its object types are made by someone who may change the model: an Admin${superAdmins.length > 0 ? ` or ${superAdmins.slice(0, 2).join(' or ')}` : ''}. Ask one of them to open this page and choose Model it now.`
+          : canModel === false ? `Ask an admin${superAdmins.length > 0 ? ` such as ${superAdmins.slice(0, 2).join(' or ')}` : ''} to model it.`
             : 'Silo makes a system\'s object types on its own when it goes live; it has not yet for this one.',
       action: canModel === false ? undefined : <Button variant="primary" pending={make.pending} blocked={make.blocked} onClick={() => void make.run()}>{failed ? 'Try again' : 'Model it now'}</Button>,
       body: make.error !== undefined ? <ErrorMessage error={make.error} /> : undefined,
@@ -90,7 +90,7 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
 
   // Linked (C.H.A.O.S): found from the values, tested against the data before anything is used as fact.
   if (!typed) {
-    steps.push({ id: 'linked', title: 'Linked to your other systems', state: 'waiting', detail: 'Once it is modelled, Silo finds how its records link to your other systems, from the values, and tests each link against the data.' });
+    steps.push({ id: 'linked', title: 'Linked to your other systems', state: 'waiting', detail: 'Next, Silo finds how it links to your other systems.' });
   } else if (map.data === undefined) {
     steps.push({ id: 'linked', title: 'Linked to your other systems', state: map.status === 'error' ? 'failed' : 'running', detail: map.status === 'error' ? 'The links could not be read just now.' : 'Reading what Silo has found…' });
   } else if (counts.found === 0) {
@@ -115,13 +115,13 @@ export function ConnectionProgress({ connection, typed, untyped, types }: {
   steps.push({
     id: 'ready', title: 'Ready to ask about', state: typed && untyped === 0 ? 'done' : 'waiting',
     detail: typed && untyped === 0
-      ? (who?.state === 'todo' ? `You may ask about ${connection.name} now; others may once you say who uses it, above.` : `Ask about ${connection.name} on its own or with your other systems.`)
+      ? (who?.state === 'todo' ? `You can ask about ${connection.name} now.` : `Ask about ${connection.name} on its own or with your other systems.`)
       : 'People can ask about it once it is modelled.',
     action: typed && untyped === 0 ? <LinkButton variant="primary" href="/ask/">Ask about it</LinkButton> : undefined,
   });
 
   return (
-    <Section title="From connected to understood" description="What Silo has done with it on its own since it went live, and the one thing, if any, that waits on someone.">
+    <Section title="From connected to understood" description="What Silo has done since it went live.">
       <Checklist label={`How far Silo has got with ${connection.name}`} steps={steps} />
     </Section>
   );

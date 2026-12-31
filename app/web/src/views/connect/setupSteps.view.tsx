@@ -64,7 +64,7 @@ export function useTestAndConnect(connection: Connection) {
       if (!moved.ok) return false;
     }
     const r = await start.run({ body: { connectionId: connection.id, classes: [...ALL_CLASSES], trigger: 'manual', thenConnect: true } });
-    if (r.ok) say(`Testing ${connection.name}: once the tests pass, Silo connects it and starts working out what it holds`);
+    if (r.ok) say(`Testing ${connection.name}`);
     return r.ok;
   };
   return { run, pending: change.pending || start.pending, blocked: start.blocked, error: change.error ?? start.error };
@@ -112,7 +112,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     const r = await start.run({ body: { connectionId: connection.id, classes: [...ALL_CLASSES], trigger: 'manual', ...(thenConnect ? { thenConnect: true } : {}) } });
     if (r.ok) {
       if (thenConnect) {
-        say(`Testing ${connection.name}: once the tests pass, Silo connects it and starts working out what it holds`);
+        say(`Testing ${connection.name}`);
         void runs.refetch();
       } else {
         say('Tests started: results appear as each one finishes');
@@ -130,10 +130,10 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   mark({
     id: 'connector', title: 'Connector', state: 'done',
     detail: draftConnector
-      ? `Written by Silo from ${provider}'s documentation: a draft, version ${setup!.version}, until its object types are confirmed.`
-      : setup === undefined ? undefined : setup.sourceRoute === 'database' ? `Made from your ${provider} database's own tables, read through your Silo Agent: version ${setup.version}.`
+      ? `Written by Silo from ${provider}'s documentation. Draft version ${setup!.version}.`
+      : setup === undefined ? undefined : setup.sourceRoute === 'database' ? `Made from your ${provider} database. Version ${setup.version}.`
       : `${connection.trustTier === 'certified' ? 'Certified by Silo' : connection.trustTier === 'shared'
-        ? 'Built by another organisation and shared; not checked by Silo' : 'Your organisation\'s'}, version ${setup.version}, over ${setup.protocol.toUpperCase()}.`,
+        ? 'Shared by another organisation, not checked by Silo' : 'Your organisation\'s'}, version ${setup.version}, over ${setup.protocol.toUpperCase()}.`,
   });
 
   if (setup !== undefined && setup.params.length > 0) {
@@ -155,7 +155,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   if (r?.signsIn === true) {
     mark(r.client === 'none' ? {
       id: 'app', title: `Sign-in app at ${provider}`, state: before() ? 'todo' : 'waiting',
-      detail: <>Silo signs in to {provider} through an app your organisation makes there. <em>Before you connect</em>, in Settings and credentials, says how, and what to paste where.</>,
+      detail: <>Make an app at {provider} first. <em>Before you connect</em>, in Settings and credentials, shows how.</>,
       action: <Button onClick={() => toTab('setup')}>Set it up</Button>,
     } : {
       id: 'app', title: `Sign-in app at ${provider}`, state: 'done',
@@ -173,7 +173,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     } else if (r.credentials.fields === 0) {
       mark({
         id: 'credentials', title: oauth ? `Signed in to ${provider}` : 'Credentials', state: before() ? 'todo' : 'waiting',
-        detail: oauth ? `Sign in to ${provider} and allow access: Silo keeps the token it is given, sealed.` : 'Give the credentials its connector asks for: Silo seals them and never shows them again.',
+        detail: oauth ? `Sign in to ${provider} and allow access.` : 'Enter its credentials. They\'re stored securely.',
         action: <Button onClick={() => toTab('setup')}>{oauth ? 'Sign in' : 'Give them'}</Button>,
       });
     } else if (r.credentials.refreshFailures > 0) {
@@ -195,7 +195,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
       const r = await tables.run({ params: { connectionId: connection.id }, body: {} });
       if (!r.ok) return;
       setReadOut(r.data);
-      say(`Read ${plural(r.data.tables, 'table')}${r.data.leftOut.length > 0 ? `; ${r.data.leftOut.length} left out` : ''}: test and connect it next`);
+      say(`Read ${plural(r.data.tables, 'table')}${r.data.leftOut.length > 0 ? `; ${r.data.leftOut.length} left out` : ''}. Test it next.`);
     };
     const leftOut = readOut === undefined || readOut.leftOut.length === 0 ? null : (
       <> Left out: {readOut.leftOut.slice(0, 8).map((t) => `${t.table} (${t.why === 'no_key' ? 'no primary key' : t.why === 'no_columns' ? 'no columns' : 'over the 500 one connector holds'})`).join(', ')}
@@ -203,7 +203,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     );
     mark(awaiting ? {
       id: 'tables', title: 'Its tables', state: before() ? 'todo' : 'waiting',
-      detail: 'Silo reads the tables, columns and keys the database declares, through your Silo Agent and as the login you gave, and makes its connector from them: a table with a primary key becomes something people can find and ask about. Nothing in the database changes.',
+      detail: 'Silo reads the database\'s tables. Nothing in it changes.',
       action: before() ? <Button variant="primary" icon="table" pending={tables.pending} blocked={tables.blocked} onClick={() => void readTables()}>Read its tables</Button> : undefined,
     } : {
       id: 'tables', title: 'Its tables', state: 'done',
@@ -219,14 +219,14 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
     mark({
       id: 'tests', title: 'Probe and tests', state,
       detail: state === 'failed'
-        ? `Its last tests did not pass (${latest!.gate.failedClasses.map((c) => TEST_CLASS[c]).join(', ')}). The build probes it again, corrects what fails, and tests it again.`
-        : 'The build reads a little of each object, corrects what fails, works out their fields and runs its tests. Nothing in the system changes.',
+        ? `Its last tests failed (${latest!.gate.failedClasses.map((c) => TEST_CLASS[c]).join(', ')}). Build it again to fix them.`
+        : 'Reads a little of each object and tests it. Nothing in the system changes.',
       action: ready ? toBuild : undefined,
     });
   } else if (latest?.status === 'running') {
     mark({
       id: 'tests', title: 'Tests', state: 'running',
-      detail: `Running: ${latest.passedCount + latest.failedCount} done so far. Each object is read a little, then whole: up to a minute an object.${latest.thenConnect ? ' Once they pass, Silo connects it.' : ''}`,
+      detail: `Running: ${latest.passedCount + latest.failedCount} done so far.`,
       action: <Button onClick={() => toTab('tests', latest.id)}>Watch them</Button>,
     });
   } else if (passed) {
@@ -234,8 +234,8 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   } else if (latest !== undefined) {
     mark({
       id: 'tests', title: 'Tests', state: 'failed',
-      detail: latest.status === 'abandoned' ? 'The last run stopped before it finished. Run them again.'
-        : `The last run did not pass: ${latest.gate.failedClasses.map((c) => TEST_CLASS[c].toLowerCase()).join(', ')}. Its page says what to do.`,
+      detail: latest.status === 'abandoned' ? 'The last run stopped early. Run it again.'
+        : `The last run failed: ${latest.gate.failedClasses.map((c) => TEST_CLASS[c].toLowerCase()).join(', ')}.`,
       action: <>
         <Button onClick={() => toTab('tests', latest.id)}>See what to do</Button>
         <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(true)}>Test and connect again</Button>
@@ -248,7 +248,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   } else {
     mark({
       id: 'tests', title: 'Test and connect', state: ready ? 'todo' : 'waiting',
-      detail: 'Silo reads a little from each object, pages through it, and checks the system\'s errors are understood; once that passes, it confirms the connection, makes it live, models what it holds and finds how it links to your other systems. Nothing in the system changes.',
+      detail: 'Silo reads a little of each object to check it works. Nothing in the system changes.',
       action: ready ? <>
         <Button variant="primary" icon="play" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(true)}>Test and connect it</Button>
         <Button variant="ghost" pending={start.pending || change.pending} blocked={start.blocked} onClick={() => void runTests(false)}>Only run the tests</Button>
@@ -257,12 +257,12 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   }
 
   const confirmed = connection.status === 'verified';
-  mark(connecting ? { id: 'confirm', title: 'Confirming and making it live', state: 'running', detail: 'Its tests passed: Silo is confirming it and making it live, as you asked.' }
+  mark(connecting ? { id: 'confirm', title: 'Confirming and making it live', state: 'running', detail: 'Tests passed. Making it live.' }
     : confirmed ? { id: 'confirm', title: 'Confirmed', state: 'done', detail: 'Someone who may verify connectors confirmed it.' } : {
     id: 'confirm', title: building ? 'Object types confirmed' : 'Confirmed', state: passed && connection.status === 'probing' ? 'todo' : 'waiting',
     detail: building
-      ? 'In the build: check what each object read, and confirm the object types Silo proposes for them. That confirms the connection.'
-      : 'Once its tests pass, someone who may verify connectors confirms it.',
+      ? 'Check what was read in the build, then confirm.'
+      : 'Once tests pass, an admin confirms it.',
     action: passed && connection.status === 'probing'
       ? (building ? toBuild : <Button variant="primary" pending={change.pending} blocked={change.blocked} onClick={() => void moveTo('confirm')}>Confirm it</Button>)
       : undefined,
@@ -270,7 +270,7 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
 
   mark({
     id: 'active', title: 'Active', state: connecting ? 'running' : confirmed ? 'todo' : 'waiting',
-    detail: 'Activating it lets people query it, and Ask answer from it.',
+    detail: 'Lets people use it and ask about it.',
     action: confirmed && !connecting ? <Button variant="primary" pending={change.pending} blocked={change.blocked} onClick={() => void moveTo('activate')}>Activate</Button> : undefined,
   });
 
@@ -278,13 +278,13 @@ export function SetupSteps({ connection, setup }: { connection: Connection; setu
   if (!building) {
     mark({
       id: 'understood', title: 'Modelled and linked', state: 'waiting',
-      detail: 'Once it is live, Silo makes its object types and finds how its records link to your other systems, testing each link against the data. Its page follows how far it has got.',
+      detail: 'Once live, Silo reads it and links it to your other systems.',
     });
   }
 
   const error = change.error ?? start.error ?? tables.error;
   return (
-    <Section title="Setting it up" description="What is done, what is next, and what is waiting on an earlier step.">
+    <Section title="Setting it up" description="What's done and what's next.">
       <Checklist label={`Setting up ${connection.name}`} steps={steps} />
       {error !== undefined ? <ErrorMessage error={error} /> : null}
     </Section>

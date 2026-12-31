@@ -113,7 +113,7 @@ function RunDetail({ runId, onClose, own = true }: { runId: string; onClose: () 
     if (r === undefined) return;
     const started = await again.run({ body: { connectionId: r.connectionId, classes: STARTABLE.filter((c) => r.classesRun.includes(c)), trigger: 'manual' } });
     if (started.ok) {
-      say('Tests started again: results appear as each one finishes');
+      say('Tests started');
       setRun(started.data.id);
     }
   };
@@ -175,7 +175,7 @@ function StartRunDialog({ connection, open, onClose }: { connection: Connection;
   };
   return (
     <Dialog open={open} onClose={onClose} title="Run the tests" size="sm" busy={start.pending}
-      description="Silo reads a little from each object it declares, through the same path as a query. Nothing in the system is changed.">
+      description="Reads a little from each object. Nothing changes.">
       <form onSubmit={submit} className={styles.form}>
         {STARTABLE.map((c) => (
           <Checkbox key={c} label={TEST_CLASS[c]} checked={classes.has(c)} onChange={() => {
@@ -203,7 +203,7 @@ function Conformance({ connection }: { connection: Connection }) {
   useRefreshWhile(running, runs.refetch);
   useWhenRunsEnd(running);
   return (
-    <Section title="Tests" description="Each run checks Silo reads the system correctly: a sample, every page, filters, and the system's errors. Nothing in the system changes. A connection can be confirmed once a run passes."
+    <Section title="Tests" description="Checks Silo reads the system correctly. Nothing changes."
       actions={connection.status === 'revoked' ? undefined : <Button icon="play" onClick={() => setStarting(true)}>Run the tests</Button>}>
       <QueryView query={runs} what="Its tests" isEmpty={(d) => d.runs.length === 0}
         empty={<EmptyState icon="success" title="Not tested yet">Run the tests once its settings and credentials are in.</EmptyState>}>
@@ -230,7 +230,7 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
   const [object, setObject] = useState(writable[0]?.name ?? '');
   const chosen = setup.objects.find((o) => o.name === object);
   const modes = [
-    ...(chosen?.writes.includes('update') ? [{ value: 'update' as const, label: 'Change a record, then restore it', hint: 'Silo changes one field of a record you name, checks it, then puts it back. Name one that is safe to touch.' }] : []),
+    ...(chosen?.writes.includes('update') ? [{ value: 'update' as const, label: 'Change a record, then restore it', hint: 'Changes one field, then puts it back. Pick a safe record.' }] : []),
     ...(chosen?.writes.includes('create') && chosen.writes.includes('delete')
       ? [{ value: 'create' as const, label: 'Create a test record, then remove it', hint: `Silo creates the record you describe, checks it, then removes it.${chosen.bulk !== null
         ? ' Then it does the same through its bulk interface, so bulk loads can use it.' : ''}` }] : []),
@@ -264,11 +264,11 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
       write.reset();
       onClose();
     }} title="Run the write test" size="lg" busy={write.pending}
-      description="Silo writes a test record through the connector, checks what it wrote, then undoes it. The values are yours: give ones the system will accept for a test record.">
+      description="Writes a test record, checks it, then removes it.">
       {result !== undefined ? (
         <div className={styles.stack} data-grow-host="">
           <Banner tone={result.passed ? 'ok' : 'warn'} title={result.passed ? 'Passed' : 'Did not pass'}>
-            {result.passed ? 'Writes can now be enabled on this connection.' : 'Look at the tests that failed, correct the values or the connector, and run it again.'}
+            {result.passed ? 'You can now turn on writes.' : 'Fix the failed tests and run it again.'}
           </Banner>
           <TestTable tests={result.tests} label="Write tests" />
           <FormActions><Button variant="primary" onClick={() => {
@@ -294,7 +294,7 @@ function WriteTestDialog({ connection, setup, open, onClose }: { connection: Con
             ? <JsonObjectField label="The test record" required state={create}
               hint={`As { "field": "value" }, with the fields ${chosen?.fields.map((f) => f.name).join(', ') ?? ''}.`} />
             : <TextField label="The record to change" required value={identifier} onChange={(e) => setIdentifier(e.target.value)}
-              hint={`Its ${identifierField ?? 'identifier'} in the system, such as one you see in Explore.`} />}
+              hint={`Its ${identifierField ?? 'identifier'}, as shown in Explore.`} />}
           <SelectField label={mode === 'create' ? 'Then change (optional)' : 'Field to change'} required={mode === 'update'} value={field}
             onChange={(e) => setField(e.target.value)} placeholder="Choose a field"
             options={(chosen?.fields ?? []).filter((f) => f.name !== identifierField).map((f) => ({ value: f.name, label: f.name }))} />
@@ -325,11 +325,11 @@ function WriteAccess({ connection, writeScopes, tested }: { connection: Connecti
     <div className={styles.stack} data-grow-host="">
       <Switch label={`Allowed to write to ${connection.provider}`} checked={connection.writeAccess} blocked={allow.blocked}
         hint={connection.writeAccess
-          ? `It asks ${connection.provider} for ${named} as well as what reading needs.`
-          : `It asks only for what reading needs. To write, ${connection.provider} must also allow ${named}.`}
+          ? `It asks ${connection.provider} for ${named} too.`
+          : `It can only read. To write, ${connection.provider} must allow ${named}.`}
         onChange={async (allowed) => {
           const r = await allow.run({ params: { connectionId: connection.id }, body: { allowed, version: connection.version } });
-          if (r.ok) say(allowed ? `Allowed: sign in again so ${connection.provider} grants ${named}` : 'Read only: it asks for what reading needs alone, and writes are disabled');
+          if (r.ok) say(allowed ? `Sign in again to allow ${named}` : 'Read only');
         }} />
       {connection.writeAccess && !tested ? (
         <Banner tone="info" title={`Sign in again so ${connection.provider} allows ${named}`}>
@@ -354,7 +354,7 @@ function Writes({ connection, setup }: { connection: Connection; setup: Setup | 
   const writeScopes = setup === undefined ? [] : wayOf(setup, { ...connection, writeAccess: false }).writeScopes;
   const mustAllow = writeScopes.length > 0 && !connection.writeAccess ? `Allow it to write to ${connection.provider} first, then sign in again.` : undefined;
   return (
-    <Section title="Writes" description="Governed Actions change records in the system only once its connector has passed the write test on this connection, and someone who may has enabled writes."
+    <Section title="Writes" description="Actions can change records once writes are tested and turned on."
       actions={setup !== undefined && setup.objects.length > 0 && connection.status !== 'revoked'
         ? <Button icon="play" blocked={writeBlocked ?? mustAllow} onClick={() => setTesting(true)}>Run the write test</Button> : undefined}>
       <QueryView query={status} what="Its write test">
@@ -370,7 +370,7 @@ function Writes({ connection, setup }: { connection: Connection; setup: Setup | 
               ]} columns={1} />
               <Switch label="Writes enabled" checked={d.writesEnabled}
                 hint={d.writesEnabled ? 'Governed Actions may change records here.' : 'Read only: nothing in Silo changes records here.'}
-                blocked={toggle.blocked?.message ?? (!d.writesEnabled && !canEnable ? 'Pass the write test on this connector version first.' : undefined)}
+                blocked={toggle.blocked?.message ?? (!d.writesEnabled && !canEnable ? 'Pass the write test first.' : undefined)}
                 onChange={async (enabled) => {
                   const r = await toggle.run({ params: { connectionId: connection.id }, body: { enabled } });
                   if (r.ok) say(enabled ? 'Writes enabled' : 'Writes disabled: the connection is read only');

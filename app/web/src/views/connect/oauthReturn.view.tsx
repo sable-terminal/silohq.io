@@ -58,7 +58,7 @@ function Refused({ refusal }: { refusal: NonNullable<ReturnType<typeof refusalOf
       secondary={offer && connection.data !== undefined ? <LinkButton href={back}>Back to the connection</LinkButton> : undefined}>
       {refusal.said !== undefined ? <>It said: &ldquo;{refusal.said}&rdquo;. </> : null}
       {refusal.repairing
-        ? 'That is the connector\u2019s to put right, not yours: Silo is correcting it from the system\u2019s documentation, and tells you when to sign in again.'
+        ? 'Silo is fixing this and will tell you when to sign in again.'
         : refusal.fix}
       {leaveOut.error !== undefined ? <ErrorMessage error={leaveOut.error} /> : start.error !== undefined ? <ErrorMessage error={start.error} /> : null}
     </EmptyState>
@@ -94,7 +94,7 @@ export function OAuthReturn() {
           setOutcome({ ok: true, data });
           return;
         }
-        say(data.grantedScopes.length > 0 ? `Signed in. It allowed: ${data.grantedScopes.join(', ')}` : 'Signed in: the system allowed access');
+        say(data.grantedScopes.length > 0 ? `Signed in. It allowed: ${data.grantedScopes.join(', ')}` : 'Signed in');
         router.replace(back as never);
       },
       (e: unknown) => setOutcome({ ok: false, error: e }),

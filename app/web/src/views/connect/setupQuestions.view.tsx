@@ -153,18 +153,18 @@ function LookForProblems({ name, answered }: { name: string; answered: number })
         <div>
           <h2 className={styles.subheading}>{answered > 0 ? `Silo has no more questions about ${name}` : `Silo understands ${name}`}</h2>
           <p className={styles.muted}>
-            {answered > 0 ? 'Thank you: your answers are in the model, and can be undone from Model history. ' : ''}
+            {answered > 0 ? 'Thanks, your answers are saved. ' : ''}
             Next, Silo can look across every system it understands for what is going wrong: suppliers getting later, prices creeping up, failures, orders overdue.
           </p>
         </div>
         {can === false ? null : (
           <Button variant="primary" pending={scan.pending || looking} blocked={scan.blocked} onClick={async () => {
             const out = await scan.run({});
-            if (out.ok) say('Silo is looking across your systems: what it finds is on Home and in Findings, and it tells you when it is done');
+            if (out.ok) say('Silo is looking across your systems. You\'ll be told when it\'s done.');
           }}>Look for problems</Button>
         )}
       </div>
-      {looking ? <p className={styles.muted} role="status">Silo is looking across your systems. You can leave this page: it carries on, and tells you when it is done.</p> : null}
+      {looking ? <p className={styles.muted} role="status">Silo is looking across your systems. You can leave this page.</p> : null}
       {job?.status === 'succeeded' ? <p className={styles.muted} role="status">Looked <Time value={job.finishedAt} />: what it found is on Home and in <NextLink href="/explorer/findings/">Findings</NextLink>.</p> : null}
       {job?.status === 'failed' || job?.status === 'interrupted' ? <p className={styles.muted} role="status">It could not look: {job.failureMessage ?? 'something went wrong'}.</p> : null}
       {scan.error !== undefined ? <ErrorMessage error={scan.error} /> : null}
@@ -180,7 +180,7 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
   const [skipped, setSkipped] = useState<string[]>([]);
   const [answered, setAnswered] = useState(0);
   if (read.status === 'error') return <Panel><ErrorMessage error={read.error} onRetry={read.refetch} /></Panel>;
-  if (read.data === undefined) return <Panel><Loading label={`Silo is reading ${name} to see what it should ask you`} block={false} /></Panel>;
+  if (read.data === undefined) return <Panel><Loading label={`Reading ${name}`} block={false} /></Panel>;
   const open = read.data.questions.filter((q) => !skipped.includes(q.id));
   if (open.length === 0) return <LookForProblems name={name} answered={answered} />;
   const question = open[0]!;
@@ -194,7 +194,7 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
         : question.kind === 'link' ? ('link' in body && body.link ? `${question.holder.typeName} and ${question.target.typeName} are linked now` : 'Left unlinked, as you said')
           : question.kind === 'same' ? ('same' in body && body.same ? `${question.existing.typeName} are read from both systems now` : 'Kept apart, as you said')
           : `${question.record?.suggested.plural ?? question.typeName} have their names now`
-      : 'Sent for review: a second person checks changes to this system, as its super admin asked');
+      : 'Sent for review');
   };
   return (
     <Panel>
@@ -202,9 +202,9 @@ export function SetupQuestions({ connectionId, name }: { connectionId: string; n
         <div>
           <h2 className={styles.subheading}>Silo has a question about {name}</h2>
           <p className={styles.muted}>
-            Question {answered + 1} of {total}. {read.data.suggestions === 'suggested' ? 'Silo’s AI has suggested an answer from the names and codes: check it, correct it, and confirm.'
-              : read.data.suggestions === 'codes_off' ? 'Silo’s AI may not read this system’s records, so the codes have no suggestions: say what each means.'
-                : 'Silo’s AI could not be reached, so there are no suggestions this time.'} Nothing changes until you confirm.
+            Question {answered + 1} of {total}. {read.data.suggestions === 'suggested' ? 'Silo suggested an answer. Check it and confirm.'
+              : read.data.suggestions === 'codes_off' ? 'Say what each code means.'
+                : 'No suggestions this time.'} Nothing changes until you confirm.
           </p>
         </div>
         {question.kind === 'codes'

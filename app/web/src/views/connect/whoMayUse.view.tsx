@@ -48,7 +48,7 @@ export function useWhoMayUseStep(connection: Connection): ChecklistStep | undefi
   }
   return {
     id: 'who', title: 'Who may use it', state: 'todo',
-    detail: 'Only you can use it so far. Say who else should query it; reading is still limited per object and field by your organisation\'s policies.',
+    detail: 'Only you can use it so far. Choose who else can.',
     body: <WhoMayUseForm connection={connection} />,
   };
 }
@@ -91,7 +91,7 @@ function WhoMayUseForm({ connection }: { connection: Connection }) {
         }
         const admins = asked.data.superAdmins;
         say(asked.data.request.decidedAt !== null ? `${connection.name} is given to everyone in the organisation`
-          : `Asked ${admins.length > 0 ? either(admins) : 'a super admin'} to give ${connection.name} to everyone. You will be told when they decide.`);
+          : `Asked ${admins.length > 0 ? either(admins) : 'a super admin'} to give ${connection.name} to everyone.`);
         return;
       }
       const targets = choice === 'team' ? (home === null ? [] : [home]) : [...chosen];
@@ -100,7 +100,7 @@ function WhoMayUseForm({ connection }: { connection: Connection }) {
       const asked = outcomes.filter((o) => o.outcome === 'asked').map((o) => people.scopeName(o.id));
       const said = [
         given.length > 0 ? `Given to ${either(given)}.` : null,
-        asked.length > 0 ? `Asked a super admin to give it to ${either(asked)}; you will be told when they decide.` : null,
+        asked.length > 0 ? `Asked a super admin to give it to ${either(asked)}.` : null,
       ].filter((x): x is string => x !== null);
       if (said.length > 0) say(said.join(' '));
     } finally {
@@ -161,8 +161,8 @@ export function GiveYourselfAccess() {
           if (done.ok) given += 1;
         }
         setBusy(false);
-        say(given === live.length ? `You may read all ${live.length} connected systems. Ask again.`
-          : `You may read ${given} of ${live.length} connected systems; the rest failed: ${explain(grant.error).detail}`, given === live.length ? undefined : { tone: 'danger' });
+        say(given === live.length ? `You can now use all ${live.length} systems. Ask again.`
+          : `You can use ${given} of ${live.length} systems. ${explain(grant.error).detail}`, given === live.length ? undefined : { tone: 'danger' });
       }}>Give myself access to every connected system</Button>
     </p>
   );

@@ -49,15 +49,15 @@ export function useOwningScope(options: { label?: string; error?: string | undef
   } else if (data.default === null) {
     field = (
       <Banner tone="warn" title="You cannot add connections">
-        {data.rule === 'super_admins' ? 'In your organisation only super admins add connections. Ask one of them to add it.'
-          : data.rule === 'team_admins' ? 'In your organisation team admins and super admins add connections. Ask your team\'s admin to add it.'
+        {data.rule === 'super_admins' ? 'Only super admins can add connections. Ask one to add it.'
+          : data.rule === 'team_admins' ? 'Only admins can add connections. Ask your team\'s admin.'
             : <>You are not in a team that may add connections. Ask an admin to add you to one in {SETTINGS}.</>}
       </Banner>
     );
   } else if (data.superAdmin || data.choices.length > 1) {
     field = (
       <SelectField label={label} required value={scopeId} onChange={(e) => setChosen(e.target.value)} error={options.error}
-        hint={data.superAdmin ? 'Its admins manage it. Keep it organisation-wide, where super admins manage it, or give it to a team.'
+        hint={data.superAdmin ? 'Give it to a team, or keep it for the whole organisation.'
           : 'Its admins manage it.'}
         options={data.choices.map((t) => ({ value: t.scopeId, label: named(t) }))} />
     );

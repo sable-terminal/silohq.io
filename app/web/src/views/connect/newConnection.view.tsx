@@ -74,7 +74,7 @@ function Catalogue({ onChoose }: { onChoose: (connectorId: string) => void }) {
             { id: 'protocol', header: 'Protocol', width: 'sm', cell: (e) => e.current!.protocol.toUpperCase() },
             // D406: a connector another organisation built says so, and where a connection of it sends your sign-in.
             { id: 'about', header: 'About', cell: (e) => <span className={styles.muted}>{e.trustTier === 'shared'
-              ? `Built and used by another organisation; not checked by Silo. It sends your sign-in to ${e.hosts.join(', ') || 'the system'}.` : e.description ?? ''}</span> },
+              ? `Built by another organisation, not checked by Silo. Sends your sign-in to ${e.hosts.join(', ') || 'the system'}.` : e.description ?? ''}</span> },
             { id: 'choose', header: <span className="visually-hidden">Choose</span>, width: 'sm', align: 'end', cell: (e) => <Button size="sm" onClick={() => onChoose(e.id)}>Choose</Button> },
           ]} />
         )}
@@ -144,11 +144,11 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
           {viaAgent ? ' It runs through the Silo Agent inside your network.' : ''}
         </p>
       </Panel>
-      <TextField label="Name" required value={nameValue} maxLength={200} onChange={(e) => setName(e.target.value)} hint="How people will know it: “Finance Salesforce”, “Plant 2 historian”."
+      <TextField label="Name" required value={nameValue} maxLength={200} onChange={(e) => setName(e.target.value)} hint="Such as “Finance Salesforce”."
         error={fieldError(create.error, 'name')} data-autofocus />
       {owning.field}
       {s.params.length > 0 ? (
-        <Section title="Settings" description="As its connector declares them. You can change them later.">
+        <Section title="Settings" description="You can change these later.">
           {s.params.map((p) => (
             <TextField key={p.name} label={p.label} required={p.required} value={values[p.name] ?? ''} pattern={p.pattern ?? undefined}
               onChange={(e) => setValues({ ...values, [p.name]: e.target.value })} error={fieldError(create.error, `parameters.${p.name}`)} />
@@ -156,7 +156,7 @@ function CreateForm({ connectorId, defaultName }: { connectorId: string; default
         </Section>
       ) : null}
       {viaAgent ? (
-        <Section title="Silo Agent" description="The agent reaches the system from inside your network; Silo never opens a way in.">
+        <Section title="Silo Agent" description="Reaches the system from inside your network.">
           <SelectField label="Agent pool" required value={poolId} onChange={(e) => setPoolId(e.target.value)} error={fieldError(create.error, 'agentPoolId')}
             placeholder={pools.data === undefined ? 'Reading pools…' : livePools.length === 0 ? 'No pool yet' : 'Choose a pool'}
             options={livePools.map((p) => ({ value: p.id, label: `${p.name} (${plural(p.agents.filter((a) => a.status === 'healthy').length, 'healthy agent')})` }))}
@@ -184,7 +184,7 @@ export function NewConnection() {
   usePageContext({ scope: { kind: 'page', page: 'connect' }, scopeLabel: 'New connection' });
   return (
     <Page title={connectorId === undefined ? 'New connection' : `Connect ${entry.data?.name ?? 'a system'}`} width={connectorId === undefined ? 'wide' : 'narrow'}
-      description={connectorId === undefined ? 'Pick the system to connect. Silo reads it where it is, as the person asking, without copying it.' : undefined}
+      description={connectorId === undefined ? 'Pick the system to connect.' : undefined}
       crumbs={[{ label: 'Connections' }, { label: 'Connections', href: '/connect/connections/' }]}>
       <PlanRoomNotice need="connection" />
       {entry.data?.trustTier === 'shared' ? (

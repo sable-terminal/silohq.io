@@ -226,7 +226,7 @@ describe('Bulk loads in a browser (D438)', { skip }, () => {
     const allowed = page.getByRole('switch', { name: 'Allowed to write to Example' });
     await allowed.waitFor();
     assert.equal(await allowed.getAttribute('aria-checked'), 'false');
-    await page.getByText('It asks only for what reading needs. To write, Example must also allow customers.write.').waitFor();
+    await page.getByText('It can only read. To write, Example must allow customers.write.').waitFor();
     assert.equal(await page.getByRole('button', { name: 'Run the write test' }).getAttribute('aria-disabled'), 'true', 'its write test waits for it');
     await allowed.click();
     await page.getByText('Sign in again so Example allows customers.write').first().waitFor();

@@ -61,7 +61,7 @@ function RegisterApplication({ tokenOrigin }: { tokenOrigin: string }) {
       <TextField label="Client ID" required maxLength={500} value={clientId} onChange={(e) => setClientId(e.target.value)} spellCheck={false}
         error={fieldError(register.error, 'clientId')} />
       <TextField label="Client secret" type="password" autoComplete="new-password" value={secret} onChange={(e) => setSecret(e.target.value)}
-        hint="Sealed when saved; never shown again. Leave it empty for a public client, which signs in with PKCE." error={fieldError(register.error, 'clientSecret')} />
+        hint="Stored securely. Leave empty for a public client." error={fieldError(register.error, 'clientSecret')} />
       {register.error !== undefined && ['clientId', 'clientSecret'].every((f) => fieldError(register.error, f) === undefined) ? <ErrorMessage error={register.error} /> : null}
       <FormActions>
         <Button type="submit" variant="primary" pending={register.pending} blocked={register.blocked} disabled={clientId.trim() === ''}>Register the application</Button>
@@ -90,7 +90,7 @@ export function ApplicationSetup({ setup, readiness }: { setup: Setup; readiness
             </li>
           ))}
         </ol>
-      ) : <p>Register an application with the provider, entering the return address below, then give its client ID and secret here.</p>}
+      ) : <p>Register an app with the provider using the return address below, then enter its client ID and secret.</p>}
       <Value label="Return address" value={readiness.redirectUri} />
       {scopes !== '' ? <Value label="Scopes" value={scopes} /> : null}
       {readiness.tokenOrigin !== null ? <RegisterApplication tokenOrigin={readiness.tokenOrigin} /> : null}
@@ -116,7 +116,7 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
   const fill = (text: string) => text.replaceAll('{silo.redirectUri}', ready?.redirectUri ?? 'the return address below').replaceAll('{silo.scopes}', scopes || 'the scopes it needs');
   return (
     <Section title="Before you connect" description={needsApplication
-      ? 'Register an application with the provider for your organisation, then give its client ID and secret here. Silo uses its own applications only for connectors in its catalogue.'
+      ? 'Register an app with the provider, then enter its client ID and secret.'
       : 'Do this outside Silo first, as the system\'s documentation describes.'}>
       <div className={styles.stack} data-grow-host="">
         {setup.guide !== null ? (
@@ -129,7 +129,7 @@ export function BeforeYouConnect({ connectionId, setup }: { connectionId: string
               </li>
             ))}
           </ol>
-        ) : <Banner tone="info" title="No guide was written for this system">Register an application with the provider, entering the return address below, then give its client ID and secret here.</Banner>}
+        ) : <Banner tone="info" title="No guide for this system">Register an app with the provider using the return address below, then enter its client ID and secret.</Banner>}
         {setup.guide?.source != null ? <p className={styles.muted}>From <a href={setup.guide.source} target="_blank" rel="noreferrer noopener">the system's documentation</a>.</p> : null}
         {!needsApplication && scopes !== '' ? <Value label="Scopes to allow" value={scopes} /> : null}
         {writing !== '' ? <Value label="For Silo to write as well, also allow" value={writing} /> : null}

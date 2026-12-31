@@ -57,7 +57,7 @@ function DraftProgress({ draftId, onDone, onBack }: { draftId: string; onDone: (
         <div className={styles.stack} data-grow-host="" aria-live="polite">
           <span className={styles.row}>
             <Badge tone={d?.status === 'failed' ? 'danger' : d?.status === 'done' ? 'ok' : 'info'}>{d?.status === 'failed' ? 'Stopped' : d?.status === 'done' ? 'Written' : 'Writing'}</Badge>
-            <span className={styles.muted}>Silo reads the documentation, writes the connector and checks it. This takes a minute or two. You can leave this page: it carries on, and tells you when it is written.</span>
+            <span className={styles.muted}>This takes a minute or two. You can leave this page.</span>
           </span>
           <ol className={styles.plainList} aria-label="What it is doing">
             {(d?.lines ?? []).map((l, i) => <li key={i}><span className={styles.muted}><Time value={l.at} /></span> {l.text}</li>)}
@@ -148,7 +148,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, in
         // pass; the batch's page says each step and what it needs from the person.
         const r = await find.run({ body: { names: [name.trim()], owningScopeId: scope, finish: true } });
         if (r.ok) {
-          say(`Silo is finding ${name.trim()}'s documentation and writing its connector: this page says when it needs you`);
+          say(`Writing a connector for ${name.trim()}`);
           onClose();
           router.push(batchHref(r.data.id) as never);
         }
@@ -191,7 +191,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, in
         {byHand !== undefined && !codeOnly ? (
           <RadioGroup name="route" label="How" value={route} onChange={setRoute} options={[
             { value: 'ai', label: 'From its documentation', hint: 'Silo reads the system\'s documentation and writes the connector; its connection\'s page takes you through the rest.' },
-            { value: 'visual', label: 'By hand', hint: 'Write the connector yourself in the editor, trying it as you go.' },
+            { value: 'visual', label: 'By hand', hint: 'Write it yourself in the editor.' },
           ]} />
         ) : null}
         <div className={styles.split}>
@@ -203,7 +203,7 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, in
           ) : null}
           {route === 'visual' || slugClash ? (
             <TextField label="Short name" required value={slugValue} onChange={(e) => setSlug(e.target.value)} spellCheck={false}
-              hint={slugClash ? 'Another connector has this one: change it.' : 'How Silo names it in addresses: lower-case letters, digits and hyphens.'} error={fieldError(error, 'slug')} />
+              hint={slugClash ? 'Another connector has this one: change it.' : 'Lower-case letters, digits and hyphens.'} error={fieldError(error, 'slug')} />
           ) : null}
         </div>
         {route === 'ai' ? (
@@ -211,12 +211,12 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, in
             {kind === 'url' ? (
               <TextField label="Its API documentation (optional)" type="url" value={url} onChange={(e) => setUrl(e.target.value)} error={fieldError(error, 'documentation.url')}
                 placeholder="https://developers.google.com/workspace/gmail/api/reference/rest"
-                hint="Leave it empty and Silo finds the documentation itself. If you know the address of its API documentation or reference, Silo reads every page in that part of the site." />
+                hint="Optional. Silo can find it itself." />
             ) : null}
             {needsText ? (
               <TextArea label={kind === 'email' ? 'Sample emails, whole, separated by a line of ---' : kind === 'text' ? 'Its documentation, pasted' : 'Paste it here'} required rows={10}
                 value={text} onChange={(e) => setText(e.target.value)} spellCheck={false}
-                hint={kind === 'email' ? 'Read in your cell, never by a model; only counts are kept, never a sample.' : kind === 'text' ? 'Documentation written for people, never records.' : undefined}
+                hint={kind === 'email' ? 'Only counts are kept, never content.' : kind === 'text' ? 'Documentation, never records.' : undefined}
                 error={fieldError(error, 'documentation.text')} />
             ) : null}
             {kind === 'base_url' || kind === 'graphql' || kind === 'odata' ? (
@@ -225,11 +225,11 @@ export function NewConnectorDialog({ open, onClose, byHand, codeOnly = false, in
             {pages ? (
               <>
                 <TextField label="The address you open it at" required value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://erp.example.internal"
-                  hint="As people open it in their browser. Silo reads its pages through your Silo Agent, which signs in with the login you give next." error={fieldError(error, 'baseUrl')} />
+                  hint="The address you open in your browser." error={fieldError(error, 'baseUrl')} />
                 <SelectField label="Silo Agent" required value={poolId} onChange={(e) => setPoolId(e.target.value)}
                   placeholder={(pools.data?.pools.length ?? 0) === 0 ? 'No agent yet: set one up in Agents' : 'The agent on its network'}
                   options={(pools.data?.pools ?? []).map((p) => ({ value: p.id, label: p.name }))}
-                  hint="Its host needs a browser (Chrome, Chromium or Edge) named in the agent's settings, and this system's address among its targets." />
+                  hint="It needs Chrome, Chromium or Edge." />
               </>
             ) : null}
             {owning.field}

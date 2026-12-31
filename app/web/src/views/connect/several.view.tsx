@@ -96,7 +96,7 @@ export function SeveralSystems() {
   const router = useRouter();
   const owning = useOwningScope();
   const start = useAction('startConnectorBatch', {
-    said: (d) => `Silo is working through ${plural(d.items.length, 'system')}: it tells you when it needs you`,
+    said: (d) => `Connecting ${plural(d.items.length, 'system')}`,
   });
   const planRefused = usePlanRoom('ai').refused;
   const [text, setText] = useState('');
@@ -114,18 +114,18 @@ export function SeveralSystems() {
 
   return (
     <Page title="Connect several systems" width="narrow"
-      description="Type the systems your organisation uses. Silo finds each one, reads its documentation and writes its connector, then asks you only for what it cannot find itself: which system a name means, and each one's keys or sign-in."
+      description="List your systems. Silo connects each one and asks only for what it can't find."
       crumbs={[{ label: 'Connections' }, { label: 'Connections', href: '/connect/connections/' }]}>
       <PlanRoomNotice need="ai" />
       <form onSubmit={submit} className={styles.form}>
         <TextArea label="The systems, one a line" required rows={10} value={text} onChange={(e) => setText(e.target.value)} spellCheck={false} data-autofocus
           placeholder={'Xero\nHubSpot\nJira\nOur warehouse system'}
-          hint={names.length === 0 ? 'As people call them. A name can be a product or the company that makes it.'
+          hint={names.length === 0 ? 'A product or company name.'
             : names.length > MOST ? `${names.length} systems: at most ${MOST} at once.` : `${plural(names.length, 'system')}.`}
           error={fieldError(start.error, 'names')} />
         {owning.field}
         <Checkbox label="Finish each one that passes its tests" checked={finish} onChange={(e) => setFinish(e.target.checked)}
-          hint="Silo confirms what it read and makes it live, so people can query it. Untick to check each one yourself first." />
+          hint="Untick to check each one yourself first." />
         {start.error !== undefined && fieldError(start.error, 'names') === undefined ? <ErrorMessage error={start.error} /> : null}
         <FormActions>
           <LinkButton href="/connect/connections/">Cancel</LinkButton>
@@ -179,7 +179,7 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
         case 'choose': return `Connecting ${item.options[input.body.option]?.system ?? 'the one you chose'}`;
         case 'documentation': return `Reading the documentation you gave for ${nameOf(item)}`;
         case 'description': return `${nameOf(item)} written from the API description you gave`;
-        case 'test': return `Testing ${nameOf(item)}: it reads a little of each object`;
+        case 'test': return `Testing ${nameOf(item)}`;
         case 'retry': return `Trying ${nameOf(item)} again`;
         case 'ticket': return 'Ticket raised: Silo support will reply in Support';
         case 'remove': return `${item.asked} taken off the list`;
@@ -204,7 +204,7 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
   const giveDocs = (
     <form className={own.inline} onSubmit={(e) => { e.preventDefault(); void act({ change: 'documentation', url: docs.trim() }).then((r) => { if (r.ok) setDocs(''); }); }}>
       <TextField label="Its API documentation" type="url" value={docs} onChange={(e) => setDocs(e.target.value)} placeholder="https://developer.example.com/api"
-        hint="The address of the pages that describe its API, for developers. Silo reads every page in that part of the site." error={fieldError(change.error, 'url')} />
+        hint="Its API documentation address." error={fieldError(change.error, 'url')} />
       <Button type="submit" variant={item.reachable === false ? 'secondary' : 'primary'} pending={change.pending} blocked={change.blocked} disabled={docs.trim() === ''}>Read it</Button>
     </form>
   );
@@ -215,14 +215,14 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
     setFileError(undefined);
     if (file === undefined) return;
     if (file.size > MOST_DESCRIPTION_BYTES) {
-      setFileError('That file is larger than 2 MB, more than an API description is.');
+      setFileError('That file is over 2 MB.');
       return;
     }
     await act({ change: 'description', text: await file.text() });
   };
   const giveDescription = (
     <FileField label="Or its API description file" accept=".json,.yaml,.yml,.wsdl,.xml,application/json,application/yaml,text/yaml,application/xml"
-      hint="An OpenAPI or Swagger file (JSON or YAML), or a WSDL: from its developer portal, or ask its developers. Silo writes the connector from it at once."
+      hint="An OpenAPI, Swagger or WSDL file."
       error={fileError ?? fieldError(change.error, 'text')} onFiles={(files) => void giveFile(files)} />
   );
   const ticket = item.ticketId !== null
@@ -250,7 +250,7 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
     case 'documentation':
       body = item.reachable === false ? (
         <div className={styles.stack}>
-          <p className={styles.muted}>Silo has nothing to go on for this one, and no site for it answered. Raise a ticket and Silo&apos;s team will connect it with you.</p>
+          <p className={styles.muted}>Silo couldn&apos;t find this one. Raise a ticket and we&apos;ll help.</p>
           <div className={styles.row}>{ticket}</div>
           <details className={styles.disclosure}>
             <summary>Have its API documentation, or its API description file?</summary>
@@ -301,7 +301,7 @@ function BatchItem({ batch, item }: { batch: Batch; item: Item }) {
           </div>
           {giving && item.connectionId === null ? <>
             {item.failure?.code.startsWith('model.') === true
-              ? <p className={styles.muted}>An API description (OpenAPI or Swagger, WSDL, OData or GraphQL), as a file or at its address, is written into a connector without Silo&apos;s AI, so it can be connected now.</p> : null}
+              ? <p className={styles.muted}>An API description file can be connected right away.</p> : null}
             {giveDocs}{giveDescription}
           </> : null}
         </div>
@@ -342,7 +342,7 @@ export function BatchPage({ batchId }: { batchId: string }) {
   const read = useQuery('getConnectorBatch', { params: { batchId } });
   const testAll = useAction('testConnectorBatch', {
     failures: 'toast', invalidates: ['getConnectorBatch', 'listConnectorBatches'],
-    said: (_d, input) => `Testing ${plural(input.body.itemIds.length, 'system')}: each reads a little of every object`,
+    said: (_d, input) => `Testing ${plural(input.body.itemIds.length, 'system')}`,
   });
   const b = read.data;
   useRefreshWhile(b === undefined || b.working, read.refetch, 2500);
@@ -368,7 +368,7 @@ export function BatchPage({ batchId }: { batchId: string }) {
 
   return (
     <Page title={`Connecting ${plural(live.length, 'system')}`} crumbs={crumbs}
-      description={b.finish ? 'Each one that passes its tests is confirmed and made live.' : 'Each one that passes its tests waits for you to check what it read and confirm it.'}
+      description={b.finish ? 'Each one that passes goes live.' : 'Each one that passes waits for you to confirm.'}
       actions={<>
         {waiting.length > 1 ? (
           <Button icon="play" pending={testAll.pending} blocked={testAll.blocked} onClick={() => void testAll.run({ params: { batchId }, body: { itemIds: waiting.map((i) => i.id) } })}>
@@ -401,7 +401,7 @@ export function BatchPage({ batchId }: { batchId: string }) {
             </Panel>
           ) : null}
           {flagged.length > 0 ? (
-            <Section title="Needs your input" description="Silo could not connect these alone. It connects everything else first; each of these says what it needs from you.">
+            <Section title="Needs your input" description="Each says what it needs from you.">
               <Panel padded={false}>
                 <ul className={own.items} aria-label="The systems that need your input">
                   {flagged.map((i) => <BatchItem key={i.id} batch={b} item={i} />)}

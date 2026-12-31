@@ -68,7 +68,7 @@ export function ConnectDatabaseDialog({ open, onClose }: { open: boolean; onClos
     : host.trim() === '' ? 'Give its host' : !portOk ? 'Its port is a number from 1 to 65535' : database.trim() === '' ? 'Give the database\'s name' : undefined;
   return (
     <Dialog open={open} onClose={onClose} title="Connect a database" size="lg" busy={connect.pending}
-      description="Silo reads your database where it is, through a Silo Agent on your network, and never copies it. Next you give it a read-only login, and Silo reads the tables, columns and keys the database declares.">
+      description="Silo reads it through an agent on your network, without copying it.">
       <form onSubmit={submit} className={styles.form}>
         <div className={styles.split}>
           <SelectField label="Database" value={engine} onChange={(e) => setEngine(e.target.value as Engine)}
@@ -83,7 +83,7 @@ export function ConnectDatabaseDialog({ open, onClose }: { open: boolean; onClos
           </Banner>
         ) : (
           <SelectField label="Silo Agent" required value={poolId} onChange={(e) => setPoolId(e.target.value)} placeholder="The agent on the database's network"
-            options={live.map((p) => ({ value: p.id, label: p.name }))} hint="Its host must reach the database's address and port." />
+            options={live.map((p) => ({ value: p.id, label: p.name }))} hint="It must be able to reach the database." />
         )}
         <div className={styles.split}>
           <TextField label="Host" required value={host} onChange={(e) => setHost(e.target.value)} placeholder="db.internal or 10.0.0.12" autoCapitalize="none" spellCheck={false}
@@ -102,7 +102,7 @@ export function ConnectDatabaseDialog({ open, onClose }: { open: boolean; onClos
         {owning.field}
         <details className={styles.disclosure}>
           <summary>Which login should Silo use?</summary>
-          <p className={styles.muted}>One that may only read. Your database administrator can make one like this, then you give it on the next page:</p>
+          <p className={styles.muted}>A read-only login. Your database admin can make one like this:</p>
           <pre className={styles.code}>{ENGINES[engine].login}</pre>
         </details>
         {connect.error !== undefined && ['name', 'host', 'port', 'database', 'owningScopeId'].every((f) => fieldError(connect.error, f) === undefined) ? <ErrorMessage error={connect.error} /> : null}
