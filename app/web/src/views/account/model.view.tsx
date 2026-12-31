@@ -279,7 +279,7 @@ function Learned() {
   const [resetting, setResetting] = useState(false);
   const on = learning.data?.on ?? true;
   return (
-    <Section title="What Silo has learned" description="Silo counts what you open, ask about, show and sort by, never what it held or what you typed, and puts what you use most first: in Explore, Ask's suggestions, findings and Home. Nothing is ever hidden: everything else stays where it was, a little further down. Counts are kept 180 days."
+    <Section title="What Silo has learned" description="Silo puts what you use most first. Nothing is hidden. Counts are kept 180 days."
       actions={<Button size="sm" variant="ghost" icon="refresh" disabled={learning.data === undefined || learning.data.uses.length === 0} onClick={() => setResetting(true)}>Reset</Button>}>
       <Switch label="Learn from how I work" checked={on} disabled={learning.data === undefined || turn.pending}
         hint={on ? 'On: what you use most comes first for you.' : 'Off: nothing is counted, and nothing is put first. What was learned is kept until you reset it.'}
@@ -295,7 +295,7 @@ function Learned() {
       </QueryView>
       {learning.data?.resetAt != null ? <p className={styles.muted}>Last reset <Time value={learning.data.resetAt} />.</p> : null}
       <Dialog open={resetting} onClose={() => setResetting(false)} title="Forget what Silo has learned?" size="sm" busy={reset.pending}
-        description="Every count of what you used is deleted, and nothing is put first for you until you have used things again."
+        description="What Silo learned about how you work is deleted."
         footer={(
           <FormActions>
             <Button variant="ghost" onClick={() => setResetting(false)}>Keep it</Button>
@@ -333,10 +333,10 @@ export function YourModel() {
   usePageContext({});
   return (
     <Page title="Your model" width="narrow"
-      description="Your own words for what Silo shows, and your own calculations and metrics. Silo uses them for you alone, in Ask, Explore and Home. Everyone else, and the organisation's model, keep the organisation's."
+      description="Your own names, calculations and metrics, for you alone."
       actions={<Button variant="primary" icon="edit" onClick={() => setNaming('new')}>Name something</Button>}>
       <Banner title="Your administrators can see your model">
-        That includes what Silo has learned from how you work. Each time one of them looks, Silo records it in the audit log and lists it here, under Who has looked.
+        Each time one of them looks, it is listed here under Who has looked.
       </Banner>
       <Section title="Your names" description="Ask understands your words, and Explore and Home show them. A name changes what you see things called, never what you may see.">
         <QueryView query={model} what="Your names" isEmpty={(d) => d.names.length === 0}
@@ -367,10 +367,10 @@ export function YourModel() {
         </QueryView>
         {remove.error !== undefined ? <ErrorMessage error={remove.error} /> : null}
       </Section>
-      <Section title="Your calculations" description="Worked out for each one from what it records: a column of yours in Explore, and words Ask understands. Each reads only what you see in full."
+      <Section title="Your calculations" description="Your own columns in Explore, which Ask understands by name."
         actions={<Button size="sm" icon="plus" onClick={() => setCalculating({})}>Add a calculation</Button>}>
         <QueryView query={model} what="Your calculations" isEmpty={(d) => d.calculations.length === 0}
-          empty={<EmptyNote>No calculations yet. Add one here, or choose Add a column of your own on any kind of thing in Explore: days late, a difference, whether something is over budget.</EmptyNote>}>
+          empty={<EmptyNote>No calculations yet. Add one here, or from any list in Explore.</EmptyNote>}>
           {(d) => (
             <DataTable label="Your calculations" rows={d.calculations} rowKey={(c) => c.id} columns={[
               { id: 'name', header: 'Name', primary: true, cell: (c: OwnCalculation) => c.name },
@@ -396,7 +396,7 @@ export function YourModel() {
       <Section title="Your metrics" description="Figures you follow, defined once: Home and Metrics show them to you, and Ask works each out the same way every time."
         actions={<Button size="sm" icon="plus" onClick={() => setMeasuring('new')}>Make a metric</Button>}>
         <QueryView query={model} what="Your metrics" isEmpty={(d) => d.metrics.length === 0}
-          empty={<EmptyNote>No metrics of your own yet. A metric can count, total or average what you see, or take the share of it meeting a condition, your own calculations included.</EmptyNote>}>
+          empty={<EmptyNote>No metrics of your own yet.</EmptyNote>}>
           {(d) => (
             <DataTable label="Your metrics" rows={d.metrics} rowKey={(m) => m.id} columns={[
               { id: 'name', header: 'Name', primary: true, cell: (m: OwnMetric) => m.name },

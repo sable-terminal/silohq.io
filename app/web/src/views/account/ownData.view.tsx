@@ -74,13 +74,13 @@ function AddFileDialog({ onClose }: { onClose: () => void }) {
   };
   return (
     <Dialog open onClose={onClose} title="Add your own data" busy={add.pending}
-      description="A spreadsheet or a document becomes a kind of thing you alone see: ask about it, explore it and add your own calculations to it. Kept in your organisation's store, seen by nobody else, administrators included, until you share it.">
+      description="Add a spreadsheet or document only you can see, to ask about and explore.">
       <form onSubmit={(event) => void submit(event)} aria-label="Add your own data">
         <TextField label="What is one row?" required maxLength={200} value={name} onChange={(e) => setName(e.target.value)}
           hint="Your name for it, one of them: Budget line, Customer visit, Supplier invoice. Ask understands it by this name." />
         <FileField label="Spreadsheet or document" required accept={ACCEPT} inputRef={input}
           onFiles={(files) => setDocument(DOCUMENT.test(files[0]?.name ?? ''))}
-          hint={`A spreadsheet (.csv, .tsv, .xlsx or .xls: its first row names the columns) or a document (.pdf, Word's .docx, .txt, or a scan as .png or .jpg), up to ${sizeText(ONE_REQUEST)}.`} />
+          hint={`A spreadsheet (.csv, .tsv, .xlsx, .xls) or a document (.pdf, .docx, .txt, .png, .jpg), up to ${sizeText(ONE_REQUEST)}.`} />
         {document ? (
           <Checkbox label="Silo's AI may read it" hint={AI_READS} checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
         ) : null}
@@ -174,7 +174,7 @@ function MakeSystemMineDialog({ onClose }: { onClose: () => void }) {
   };
   return (
     <Dialog open onClose={onClose} title="Make a system yours" busy={make.pending}
-      description="A system you connected becomes yours alone: nobody else reads it, administrators included, and its records become kinds of thing you ask about. Only a kind of system your administrators allow, and only while it feeds nothing of your organisation's.">
+      description="A system only you can read, to ask about and explore.">
       <QueryView query={ownable} what="Your connections" isEmpty={(d) => d.connections.length === 0}
         empty={<EmptyNote>You have connected no system yet. Connect one (Connect, then Connections), then make it yours here.</EmptyNote>}>
         {(d) => (
@@ -203,7 +203,7 @@ function GiveDialog({ source, onClose }: { source: Source; onClose: () => void }
   const [reason, setReason] = useState('');
   return (
     <Dialog open onClose={onClose} title={`Give ${source.name} to your organisation?`} size="sm" busy={give.pending}
-      description={`It stops being yours alone: your marking comes off it, and it becomes your organisation's data, read by whoever may read ${source.kind === 'file' ? 'the store it is kept in' : 'the system it is in'}, and looked after by your administrators. Someone you shared it with decides, never you; until they do, it stays yours. Share it first with whoever should decide.`}
+      description={`It becomes your organisation's data, read by whoever may read ${source.kind === 'file' ? 'the store it is kept in' : 'the system it is in'}. Someone you shared it with decides.`}
       footer={(
         <FormActions>
           <Button variant="ghost" onClick={onClose}>Keep it mine</Button>
@@ -239,10 +239,10 @@ export function OwnData({ onShare }: { onShare: (element: { kind: 'source'; id: 
   const [removing, setRemoving] = useState<Source | undefined>();
   const [giving, setGiving] = useState<Source | undefined>();
   return (
-    <Section title="Your own data" description="Spreadsheets, documents and systems of yours, each a kind of thing you alone see in Ask, Explore and Home. Administrators see that each exists, its size and when it was last read, never its rows."
+    <Section title="Your own data" description="Spreadsheets, documents and systems only you can see. Administrators see only that each exists."
       actions={<><Button size="sm" variant="ghost" icon="connect" onClick={() => setOwning(true)}>Make a system yours</Button><Button size="sm" icon="plus" onClick={() => setAdding(true)}>Add a file</Button></>}>
       <QueryView query={sources} what="Your own data" isEmpty={(d) => d.sources.length === 0}
-        empty={<EmptyNote>None yet. Add a spreadsheet or a document of your own (a budget, a list you keep, invoices you were sent) and ask about it beside your organisation's data.</EmptyNote>}>
+        empty={<EmptyNote>None yet. Add a spreadsheet or document of your own to ask about.</EmptyNote>}>
         {(d) => (
           <DataTable label="Your own data" rows={d.sources} rowKey={(x) => x.id} columns={[
             { id: 'name', header: 'Kind of thing', primary: true, cell: (x: Source) => {

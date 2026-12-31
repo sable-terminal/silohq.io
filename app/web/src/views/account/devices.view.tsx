@@ -28,9 +28,9 @@ export function Devices() {
   const [removing, setRemoving] = useState<string | undefined>(undefined);
   usePageContext({});
   return (
-    <Page title="Notifications and devices" description="Silo tells you what needs you in the bell at the top of every page. It can also send them to this browser, or to your phone through the Silo mobile app." width="narrow">
+    <Page title="Notifications and devices" description="Get notifications in this browser, or on your phone through the Silo app." width="narrow">
       <ThisBrowser />
-      <Section title="Devices that receive notifications" description="A browser is added here when you turn notifications on in it; a phone, when you sign in to the Silo mobile app on it and allow them.">
+      <Section title="Devices that receive notifications" description="A browser or phone appears here once you turn notifications on in it.">
         <QueryView query={devices} what="Your devices" isEmpty={(d) => d.devices.length === 0}
           empty={<EmptyState icon="bell" title="No devices">Notifications reach you in Silo only.</EmptyState>}>
           {(d) => (
@@ -51,7 +51,7 @@ export function Devices() {
           if (outcome.ok) say('Device removed');
           return outcome;
         }}>
-        <p>It will no longer receive push notifications. Signing in to the app on it again registers it again.</p>
+        <p>It will no longer get notifications.</p>
       </ConfirmDialog>
     </Page>
   );
@@ -98,7 +98,7 @@ function ThisBrowser() {
 
   const state = push.state;
   return (
-    <Section title="This browser" description="Notifications here show even when Silo is closed: a title, how many are new and a link. Never what they are about.">
+    <Section title="This browser" description="Shown even when Silo is closed, without saying what they are about.">
       <QueryView query={key} what="Whether this Silo sends to browsers">
         {() => publicKey === null ? (
           <Banner tone="info" title="Not available here">
@@ -107,7 +107,7 @@ function ThisBrowser() {
         ) : state === undefined ? null : state.kind === 'unsupported' ? (
           <Banner tone="info" title="Not available in this browser">This browser cannot receive notifications. Try a current Chrome, Edge, Firefox or Safari.</Banner>
         ) : state.kind === 'install_first' ? (
-          <Banner tone="info" title="Add Silo to your Home Screen first">On iPhone and iPad, Silo receives notifications once it is on your Home Screen: tap Share, then Add to Home Screen, and open Silo from there.</Banner>
+          <Banner tone="info" title="Add Silo to your Home Screen first">On iPhone and iPad, tap Share, then Add to Home Screen, and open Silo from there.</Banner>
         ) : state.kind === 'blocked' ? (
           <Banner tone="warn" title="Notifications are blocked">This browser blocks notifications from Silo. Allow them in its site settings, then come back.</Banner>
         ) : state.kind === 'on' ? (

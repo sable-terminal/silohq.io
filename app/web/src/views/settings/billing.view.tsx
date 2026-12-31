@@ -67,8 +67,7 @@ export function Billing() {
                 ? <Banner tone="warn" urgent title="Pay for your pilot to start">Nothing can be changed until it's paid.</Banner>
                 : (
                   <Banner tone="warn" urgent title="Pay for your plan to start" action={<Button variant="primary" onClick={() => setChanging(true)}>Choose a plan and pay</Button>}>
-                    Nothing can be added or changed in your organisation until its plan is paid for. Choose the plan and its users, then pay at the checkout:
-                    Silo opens as soon as the payment arrives.
+                    Choose a plan and pay at checkout to start using Silo.
                   </Banner>
                 )
             ) : null}

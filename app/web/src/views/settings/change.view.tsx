@@ -201,7 +201,7 @@ export function ChangePolicy() {
         {(c) => !c.applies ? (
           // On a shared Silo there is nothing here to set: say so, and how to get it, rather than offer forms that would do nothing.
           <Banner tone="info" title="Releases arrive as Silo ships them">
-            Change windows and freezes apply to a dedicated Silo, which runs for your organisation alone. Yours shares Silo with others, so releases arrive as Silo ships them, each tested before it reaches you. To have a dedicated Silo, with releases only inside your own windows, contact Silo support.
+            Change windows apply to a dedicated Silo only. Contact Silo support to have one.
           </Banner>
         ) : (
           <div className={styles.stack} data-grow-host="">

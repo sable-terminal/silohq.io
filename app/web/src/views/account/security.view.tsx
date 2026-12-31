@@ -99,7 +99,7 @@ export function Security() {
 
   return (
     <Page title="Security" description="How you sign in: your second factors and the identities linked to your account." width="narrow">
-      <Section title="Second factors" description="A code from an authenticator app, or a passkey, after your password. A passkey (your fingerprint, face, screen lock or a security key) also signs you in with no password."
+      <Section title="Second factors" description="A code from an authenticator app, or a passkey, after your password."
         actions={<>
           <Button icon="plus" onClick={() => void addAuthenticator()} pending={startTotp.pending} blocked={startTotp.blocked}>Authenticator app</Button>
           {keys ? <Button icon="key" onClick={() => void addKey()} pending={startKey.pending || confirmKey.pending} blocked={startKey.blocked}>Passkey or security key</Button> : null}

@@ -56,12 +56,11 @@ export function DeveloperUse({ client, onClose }: { client: { id: string; name: 
 
   return (
     <Dialog open onClose={onClose} title={`Use ${client.name} from code or an AI agent`} size="lg"
-      description="Code and AI agents reach Silo as this API client, with the roles it holds: they see only what it may, and an Action they propose waits for people to approve it.">
+      description="Code and AI agents use Silo as this client, seeing only what it may. Their Actions wait for approval.">
       <div className={styles.stack}>
         <section aria-labelledby="sdk-title">
           <h3 id="sdk-title">1. Download the TypeScript SDK</h3>
-          <p>One file, silo.ts, typed to your model: its object types and properties, links, Actions and metrics. It signs in as the client and
-            keeps its session going. Download it again when the model changes.</p>
+          <p>One file, silo.ts, typed to your model. Download it again when the model changes.</p>
           <Button variant="primary" icon="download" pending={downloading} onClick={() => void download()}>Download silo.ts</Button>
           {failed !== undefined ? <ErrorMessage error={failed} /> : null}
           <pre className={styles.codeBlock}>{`import { Silo } from './silo.ts';
@@ -70,8 +69,7 @@ const suppliers = await silo.objects('supplier', { select: ['name'] });`}</pre>
         </section>
         <section aria-labelledby="agent-title">
           <h3 id="agent-title">2. Connect an AI agent</h3>
-          <p>For Claude Desktop or Claude Code, add Silo as an MCP server with this configuration: it runs silo.ts (Node.js 22.18 or later) and asks Silo
-            for each answer as the client. Paste the client&apos;s secret where it says so.</p>
+          <p>For Claude Desktop or Claude Code, add Silo as an MCP server with this configuration (Node.js 22.18 or later). Paste the client&apos;s secret where shown.</p>
           <pre className={styles.codeBlock} aria-label="MCP configuration">{config}</pre>
           <CopyButton value={config} label="Copy the configuration" />
           <p className={styles.muted}>An agent that holds its own session can connect directly instead: POST to {origin}/api/mcp with a bearer access session from

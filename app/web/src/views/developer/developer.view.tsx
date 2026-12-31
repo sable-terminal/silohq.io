@@ -283,8 +283,7 @@ function ApplicationShown({ application, secret, onClose }: { application: Appli
           <p key={label} className={styles.note}>{label} <span className={styles.mono}>{address}</span> <CopyButton value={address} label={`Copy the ${label.toLowerCase()}`} /></p>
         ))}
         <p className={styles.note}>
-          A person signing in sees its name and what it asks for, and allows it as themselves. Each sign-in can be ended from
-          their Developer page; revoking the application ends them all.
+          People sign in to it as themselves. Revoking it signs everyone out.
         </p>
         <FormActions><Button variant="primary" onClick={onClose}>Done</Button></FormActions>
       </div>
@@ -443,12 +442,12 @@ function Reference() {
       <ul className={styles.references}>
         <li>
           <a href="/api/v1/openapi.json" className={styles.mono}>/api/v1/openapi.json</a>
-          <span>The OpenAPI 3.1 specification: every route a credential can call, with its scope, inputs and outputs. Generate a client from it, or load it into an API tool.</span>
+          <span>The OpenAPI 3.1 specification of every route, to load into an API tool.</span>
           <CopyButton value={`${origin}/api/v1/openapi.json`} label="Copy its address" />
         </li>
         <li>
           <a href="/api/v1/error-codes.json" className={styles.mono}>/api/v1/error-codes.json</a>
-          <span>Every code Silo answers with, and the HTTP status each kind of error has. Each answer also says how many requests you have left (RateLimit headers).</span>
+          <span>Every error code and its HTTP status.</span>
         </li>
       </ul>
     </Section>
@@ -496,7 +495,7 @@ function Cli() {
   const mine = thisPlatform();
   const ordered = [...(builds ?? [])].sort((a, b) => Number(b.platform === mine) - Number(a.platform === mine));
   return (
-    <Section id="tools" title="Silo CLI" description="Silo from the command line, as you: sign in once in your browser, then call any route above, or use its commands for what people do most. It does only what you can do here.">
+    <Section id="tools" title="Silo CLI" description="Silo from the command line, as you. Sign in once in your browser.">
       {failed ? <ErrorMessage error={new Error('The list of downloads could not be read. Try again in a moment.')} /> : null}
       {builds !== undefined && builds.length === 0 ? (
         <Banner tone="info" title="The CLI has not been built on this Silo">Ask whoever runs this Silo to build it; until then, every route is in the SDKs above.</Banner>
@@ -533,7 +532,7 @@ function Cli() {
 
 function Sdks() {
   return (
-    <Section title="SDKs" description="A client for every route, typed, that signs in, renews its token, waits and tries again when Silo is busy, and pages for you. Made by this Silo from its own specification: download again after Silo is updated.">
+    <Section title="SDKs" description="A typed client for every route. Download it again after Silo is updated.">
       <ul className={styles.references}>
         {SDKS.map((sdk) => (
           <li key={sdk.language}>
@@ -568,7 +567,7 @@ function GettingStarted({ live, onMake, blocked }: { live: number; onMake: () =>
     },
     {
       id: 'tools', title: 'Get an SDK or the CLI', state: 'optional',
-      detail: 'In Credentials and tools: the Silo CLI and an SDK for TypeScript, Python, Go or Rust, already pointed at this Silo. The code examples show the common tasks in each.',
+      detail: 'The Silo CLI and SDKs for TypeScript, Python, Go and Rust are under Credentials and tools.',
       action: <><LinkButton size="sm" href="/developer/credentials/#tools" icon="download">Get the CLI or an SDK</LinkButton>{' '}<LinkButton size="sm" href="/developer/code-examples/" icon="code">See the code examples</LinkButton></>,
     },
     {
@@ -622,7 +621,7 @@ export function DeveloperCredentials() {
   const make = <Button icon="plus" blocked={permit.blocked} onClick={() => setMaking(true)}>Make a credential</Button>;
   return (
     <Page title="Credentials and tools" width="full"
-      description="Credentials, applications and signed-in tools act as you: each does only what you can do, in the parts of Silo you choose, and every call is checked, approved where it must be and recorded, as in Silo itself.">
+      description="Credentials and tools act as you, and can do only what you can.">
       <Section title="Credentials" actions={make} description="A client id and secret for a script, notebook or pipeline that runs without you.">
         <div className={styles.enrol}>
           {rotate.error !== undefined ? <ErrorMessage error={rotate.error} /> : null}

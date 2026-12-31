@@ -129,7 +129,7 @@ export function CalculationDialog({ onClose, preset }: { onClose: () => void; pr
   };
   return (
     <Dialog open onClose={onClose} title={existing === undefined ? 'Add a calculation of your own' : `Change ${existing.name}`} busy={save.pending}
-      description="Worked out for each one from what it records, for you alone: Explore shows it as a column and Ask understands it by name. It reads only what you see in full.">
+      description="Your own column in Explore, which Ask understands by name.">
       <form className={styles.enrol} onSubmit={(e) => void submit(e)} aria-label="Your calculation">
         <SelectField label="On" value={typeId} placeholder="Choose a kind of thing" disabled={existing !== undefined}
           onChange={(e) => { setTypeId(e.target.value); setParts({ ...partsOf(undefined), way: parts.way }); }}

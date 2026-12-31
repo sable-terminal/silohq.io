@@ -332,10 +332,11 @@ export const AREAS: readonly Area[] = [
       {
         id: 'resolution', label: 'Resolution', href: '/ontology/resolution/', icon: 'link', more: true,
         purpose: 'Which records in different systems are the same thing, and which system wins each field.',
-        does: ['Run resolution; confirm or reject pairs and splits', 'Declare field authorities'],
+        does: ['Run resolution; confirm or reject pairs and splits', 'Declare field authorities', 'Have Silo recommend which system wins'],
         keywords: ['entity resolution', 'matching', 'deduplication', 'golden record', 'authority'],
         routes: ['startResolutionRun', 'readResolutionRun', 'listResolutionProposals', 'readResolutionProposal', 'previewResolutionProposal', 'proposeResolutionPairs',
-          'proposeResolutionSplit', 'confirmResolutionProposal', 'rejectResolutionProposal', 'declareFieldAuthority', 'listFieldAuthorities', 'revokeFieldAuthority'],
+          'proposeResolutionSplit', 'confirmResolutionProposal', 'rejectResolutionProposal', 'declareFieldAuthority', 'listFieldAuthorities', 'revokeFieldAuthority',
+          'suggestFieldAuthorities'],
       },
       {
         id: 'derive', label: 'From a system', href: '/ontology/derive/', icon: 'sparkle', more: true,

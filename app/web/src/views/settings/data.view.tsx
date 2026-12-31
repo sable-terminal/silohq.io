@@ -56,7 +56,7 @@ export function SiloesSetting() {
           if (r.ok) say('Siloes are off');
           return r;
         }}>
-        No new Silo can be made and none takes anything more in. What each one holds stays until it is wiped from its own page.
+        No new Silo can be made, and none takes in more. What each holds stays.
       </ConfirmDialog>
     </Page>
   );

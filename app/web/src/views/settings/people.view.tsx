@@ -392,8 +392,7 @@ function SeatNote() {
     ? <p className={styles.muted}>{free === 1 ? 'They take your last free seat' : `They take one of your ${free} free seats`} when they join ({total} in all).</p>
     : (
       <Banner tone="warn" title="Every seat you pay for is taken">
-        {total === 1 ? 'Your one seat is' : `All ${total} seats are`} taken{pending > 0 ? ', counting invitations still waiting' : ''}. They can still join, but without a seat
-        they have no tokens for Ask and Silo&apos;s other AI work until one is free. <Link href="/settings/seats/">Seats</Link> says how to add one.
+        {total === 1 ? 'Your one seat is' : `All ${total} seats are`} taken{pending > 0 ? ', counting invitations still waiting' : ''}. They can join, but can&apos;t use Ask until a seat is free. <Link href="/settings/seats/">Seats</Link> says how to add one.
       </Banner>
     );
 }

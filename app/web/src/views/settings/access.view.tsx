@@ -511,8 +511,7 @@ export function Scim() {
       <div className={styles.stack} data-grow-host="">
         {tokens.data?.privateOnly === true ? (
           <Banner tone="info" title="Your identity provider must reach Silo over your private link">
-            This Silo is reached only over your organisation&apos;s private link. A provider that provisions from the internet cannot reach it,
-            so use one that runs on your network (such as an on-premises provisioning agent), or let people join when they first sign in.
+            This Silo can&apos;t be reached from the internet. Use a provisioning agent on your network, or let people join when they first sign in.
           </Banner>
         ) : null}
         <Section title="Tokens" actions={<Button icon="plus" pending={issue.pending} blocked={issue.blocked} onClick={() => void issue.run({}).then((r) => r.ok && say('Issued: copy it into your identity provider now'))}>Issue a token</Button>}>
