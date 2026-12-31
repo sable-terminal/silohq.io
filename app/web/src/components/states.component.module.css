@@ -108,7 +108,7 @@
 /* ENG-856: Silo's "nothing here yet" farm, where a place is not yet set up. */
 .blockArt {
   display: block;
-  width: 168px;
+  width: 220px;
   max-width: 100%;
   margin-bottom: 6px;
 }
