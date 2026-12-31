@@ -147,7 +147,7 @@ export const AREAS: readonly Area[] = [
           'restageSimulationAction', 'compareSimulationBranch', 'compareSimulationResponses', 'resolveSimulationConflicts', 'promoteSimulationBranch'],
       },
       {
-        id: 'graph', label: 'Dependency graph', href: '/simulations/graph/', icon: 'ontology',
+        id: 'graph', label: 'Dependency graph', href: '/simulations/graph/', icon: 'graph',
         purpose: 'What depends on what, observed and stated.',
         does: ['Derive edges from history', 'Propose, revise, confirm and retire edges'],
         keywords: ['dependencies', 'edges', 'impact'],

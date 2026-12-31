@@ -14,7 +14,8 @@ const PATHS = {
   scenarios: <><path d="M6 3v6a6 6 0 0 0 12 0V3" /><path d="M12 15v6M8 21h8" /></>,
   governance: <><path d="M12 3 4 6v6c0 4.5 3.4 8 8 9 4.6-1 8-4.5 8-9V6z" /><path d="m8.5 12 2.5 2.5 4.5-5" /></>,
   connect: <><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z" /><path d="M12 16v5" /></>,
-  ontology: <><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8.2 7.3 10.8 16M15.8 7.3 13.2 16M8.5 6h7" /></>,
+  // The organisation model: two objects and the link between them (ENG-864).
+  ontology: <><path d="M7.5 2.5 12 5v5l-4.5 2.5L3 10V5z" /><path d="M3 5l4.5 2.5L12 5M7.5 7.5v5" /><path d="M16.5 11.5 21 14v5l-4.5 2.5L12 19v-5z" /><path d="M12 14l4.5 2.5L21 14M16.5 16.5v5" /><path d="M12 7.5h4.5v4" /></>,
   files: <><path d="M6 3h8l5 5v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z" /><path d="M14 3v5h5" /></>,
   siloes: <><ellipse cx="12" cy="5.5" rx="7" ry="2.5" /><path d="M5 5.5v13c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5v-13M5 12c0 1.4 3.1 2.5 7 2.5s7-1.1 7-2.5" /></>,
   // The header.
@@ -100,6 +101,8 @@ const PATHS = {
   moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" /></>,
   building: <><path d="M4 21V4a1 1 0 0 1 1-1h9a1 1 0 0 1 1 1v17M15 9h4a1 1 0 0 1 1 1v11M2 21h20" /><path d="M8 7h3M8 11h3M8 15h3" /></>,
+  graph: <><circle cx="6" cy="6" r="2.5" /><circle cx="18" cy="6" r="2.5" /><circle cx="12" cy="18" r="2.5" /><path d="M8.2 7.3 10.8 16M15.8 7.3 13.2 16M8.5 6h7" /></>,
+  teams: <><circle cx="12" cy="5" r="2.5" /><circle cx="5.5" cy="19" r="2.5" /><circle cx="18.5" cy="19" r="2.5" /><path d="M12 7.5V12M5.5 16.5V12h13v4.5" /></>,
   grip: <><circle cx="9" cy="6" r="1" /><circle cx="15" cy="6" r="1" /><circle cx="9" cy="12" r="1" /><circle cx="15" cy="12" r="1" /><circle cx="9" cy="18" r="1" /><circle cx="15" cy="18" r="1" /></>,
 } satisfies Record<string, ReactElement>;
 

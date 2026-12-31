@@ -75,8 +75,8 @@ export function Graph() {
         <TabPanel id={status}>
           <QueryView query={edges} what="The graph" isEmpty={(d) => d.edges.length === 0}
             empty={status === 'proposed'
-              ? <Tutorial of="scenarios.graph" icon="ontology" title="No proposed dependencies">Propose dependencies from the model&apos;s links, or state one.</Tutorial>
-              : <EmptyState icon="ontology" title={`No ${status} dependencies`}>{status === 'confirmed' ? 'Confirm a proposed dependency for a simulation to walk it.' : 'Retired dependencies stay here, with why.'}</EmptyState>}>
+              ? <Tutorial of="scenarios.graph" icon="graph" title="No proposed dependencies">Propose dependencies from the model&apos;s links, or state one.</Tutorial>
+              : <EmptyState icon="graph" title={`No ${status} dependencies`}>{status === 'confirmed' ? 'Confirm a proposed dependency for a simulation to walk it.' : 'Retired dependencies stay here, with why.'}</EmptyState>}>
             {(d) => (
               <ul className={styles.stack} data-grow-host="" aria-label="Dependencies">
                 {d.edges.map((e) => (

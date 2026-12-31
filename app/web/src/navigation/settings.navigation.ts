@@ -47,7 +47,7 @@ export const SETTINGS: readonly SettingsGroup[] = [
         routes: ['listRoles', 'createRole', 'setRolePermissions', 'retireRole', 'grantRole', 'revokeRole', 'listRoleAssignments', 'listOrphanedGrants'],
       },
       {
-        id: 'scopes', label: 'Teams', href: '/settings/scopes/', icon: 'ontology', purpose: 'Departments, sites and teams.',
+        id: 'scopes', label: 'Teams', href: '/settings/scopes/', icon: 'teams', purpose: 'Departments, sites and teams.',
         does: ['Create teams and kinds of team', 'Add and remove members', 'Delegated administration', 'Set who can add connections'],
         keywords: ['teams', 'departments', 'sites', 'hierarchy', 'scopes', 'connections', 'who can connect'],
         routes: ['listScopes', 'createScope', 'updateScope', 'archiveScope', 'listScopeTypes', 'createScopeType', 'listScopeMembers', 'addScopeMember', 'removeScopeMember',

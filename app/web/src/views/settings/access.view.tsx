@@ -234,7 +234,7 @@ export function Scopes() {
     <Page title="Teams" description="Departments, sites and teams. A role in a team covers the teams below it." crumbs={crumbs}>
       <div className={styles.stack} data-grow-host="">
         <ConnectionCreators />
-        <QueryView query={scopes} what="Teams" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="ontology" title="No teams yet">Teams give roles a place: a department, a site, a team.</Tutorial>}>
+        <QueryView query={scopes} what="Teams" isEmpty={() => all.length === 0} empty={<Tutorial of="settings.scopes" icon="teams" title="No teams yet">Teams give roles a place: a department, a site, a team.</Tutorial>}>
           {() => tree(null)}
         </QueryView>
         <Section title="New team">
