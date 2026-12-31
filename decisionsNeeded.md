@@ -6,7 +6,23 @@ here is removed.
 
 ## Open
 
-None.
+Raised 31 December 2026, while Tommy was out ("work around them and log"). Each is worked around as recommended.
+
+**D-61. The durable bus in the first Google Cloud cell (ENG-754).**
+- (a) NATS JetStream in the cluster, as every local run and test uses.
+- (b) Google Pub/Sub. The code publishes to topics that must already exist and reads subscriptions named
+  `<topic>.<consumer>`, so every topic and subscription would first have to be listed and created by Terraform.
+- **Recommended: (a)** for the first cell: it is the path that is tested, and it keeps the bus inside the cell. Move to
+  (b) later only if running NATS becomes a burden.
+- **Until decided:** `deploy/gcp/cell` defaults to `durable_bus = "jetstream"`.
+
+**D-62. The product's hostname (ENG-754, ENG-757).**
+- (a) One host per cell: `app.uk-lon-1.silohq.io`, with the cell's own DNS zone `uk-lon-1.silohq.io` delegated from
+  silohq.io. A second cell gets its own (`app.eu-fra-1.silohq.io`), and the directory sends each person to theirs.
+- (b) One host for every cell: `app.silohq.io`, with the global tier routing each organisation to its cell.
+- **Recommended: (a).** It is what the code expects (one `GATEWAY_PUBLIC_ORIGIN` per cell, cells never calling each
+  other), and the sign-up redirect already used this form in the checkout fix.
+- **Until decided:** the Terraform's defaults are (a).
 
 **Needed from Tommy, not decisions.** Accounts, hardware or spending only he can provide:
 - ENG-439: a mailbox, a write-back sandbox and a hosted test cell.
@@ -17,6 +33,10 @@ None.
 - ENG-574: real or vendor-supplied plant for OPC UA and MQTT.
 - ENG-740: Silo's Apple Developer ID and a Windows code-signing certificate.
 - Parked until deployment, as agreed: ENG-576, ENG-577 and ENG-713.
+- ENG-754: `gcloud auth application-default login` on silo-507520, so `terraform plan` can run; then approval of the
+  cell's monthly cost in docs/siloGoogleCloudCell.doc.md (proposed ceiling $4,500 a month at launch).
+- ENG-754: a small Cloud SQL test instance for about an hour (under £1) to check that BYPASSRLS can be granted there.
+  It is paid cloud, so it waits for a yes.
 
 Answered on 22 December 2026: D-1 and D-9 to D-13, D-15 to D-20, and D-23 (the REST catalog: Apache Polaris). They are
 recorded in section 8 of docs/siloDataSilo.doc.md.
