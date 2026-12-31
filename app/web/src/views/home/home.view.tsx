@@ -4,9 +4,9 @@
 // where the organisation stands and what waits on the person, in this order:
 // - the greeting, with one sentence that sums up what waits on them, and how the systems stand;
 // - a box to ask Silo a question, with questions to try drawn from what Silo's scan found (or the organisation's model);
+// - Pick up where you left off (resume.view.tsx), above the cards (ENG-854: Tommy, 31 Dec 2026);
 // - Needs you (attention.view.tsx), beside the organisation's measures and its systems (operation.view.tsx); until the
-//   organisation is set up, the steps that set it up take the measures' place, or the list's where nothing waits;
-// - Pick up where you left off (resume.view.tsx).
+//   organisation is set up, the steps that set it up take the measures' place, or the list's where nothing waits.
 // On a wide, tall enough window it is the window's height and the lists scroll inside their cards; smaller, it flows.
 // Reading the briefing moves "since last visit" on; within this tab the briefing keeps the marker it opened with, so
 // reloading the page does not empty it.
@@ -167,6 +167,7 @@ export function Home() {
         <Live estate={estate} />
       </header>
       <HomeAsk />
+      <Resume briefing={b} />
       {!known ? (
         <div className={styles.main} aria-busy="true" aria-label="Reading what needs you">
           <div className={[styles.card, styles.placeholder].join(' ')} />
@@ -184,7 +185,6 @@ export function Home() {
           </div>
         </div>
       )}
-      <Resume briefing={b} />
     </div>
   );
 }

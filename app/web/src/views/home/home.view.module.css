@@ -6,7 +6,8 @@
   isolation: isolate;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  /* The greeting, Ask, Pick up where you left off (ENG-854), then the cards, which fill the rest of a tall window. */
+  grid-template-rows: auto auto auto minmax(0, 1fr);
   gap: 18px;
   min-height: 100%;
   padding: 22px 28px 24px;
