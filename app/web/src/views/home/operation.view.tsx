@@ -16,6 +16,7 @@ import { useUnseenTypes } from '../../hooks/vocabulary.hook.ts';
 import { connectionHref } from '../../navigation/links.navigation.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { metricValue, targetWords } from '../ontology/metricWords.view.ts';
+import { NothingConnected } from './nothingConnected.view.tsx';
 import styles from './home.view.module.css';
 
 type Connection = Output<'listConnections'>['connections'][number];
@@ -241,42 +242,6 @@ const STANDING: Record<string, { words: string; tone: 'ok' | 'warn' | 'danger' |
   probing: { words: 'Being tested', tone: 'warn' }, verified: { words: 'Tested, not yet live', tone: 'warn' },
 };
 const ORDER: Record<string, number> = { halted: 0, probing: 1, verified: 2, draft: 3, active: 4 };
-
-// ENG-855: where nothing is connected yet, a drawing rather than made-up rows (Silo connects to any system, not a list of
-// kinds): Silo in the middle, empty sockets round it on links that flow towards it, still for people who ask for less
-// motion.
-const SOCKETS = [[30, 40], [58, 100], [190, 34], [168, 102], [124, 12]] as const;
-const HUB = [110, 60] as const;
-
-function NothingConnected() {
-  return (
-    <div className={styles.nothing}>
-      <svg className={styles.nothingArt} viewBox="0 0 220 120" aria-hidden="true" focusable="false">
-        {SOCKETS.map(([x, y], i) => {
-          // From the socket's edge to the hub's, so the dashes run in the gap between them.
-          const [dx, dy] = [HUB[0] - x, HUB[1] - y];
-          const length = Math.hypot(dx, dy);
-          const [ux, uy] = [dx / length, dy / length];
-          return (
-            <line key={`l${i}`} className={styles.nothingLink} style={{ animationDelay: `${-i * 0.37}s` }}
-              x1={x + ux * 11} y1={y + uy * 11} x2={HUB[0] - ux * 19} y2={HUB[1] - uy * 19} />
-          );
-        })}
-        <circle className={styles.nothingHalo} cx={HUB[0]} cy={HUB[1]} r={24} />
-        <circle className={styles.nothingHub} cx={HUB[0]} cy={HUB[1]} r={14} />
-        <circle className={styles.nothingHubCore} cx={HUB[0]} cy={HUB[1]} r={4.5} />
-        {SOCKETS.map(([x, y], i) => (
-          <g key={`s${i}`} className={styles.nothingSocket} style={{ animationDelay: `${i * 0.6}s` }}>
-            <circle cx={x} cy={y} r={9} />
-            <path d={`M${x - 3} ${y}h6M${x} ${y - 3}v6`} />
-          </g>
-        ))}
-      </svg>
-      <p className={styles.nothingTitle}>Nothing connected yet</p>
-      <p className={styles.nothingText}>Silo connects to any system: an app with an API, a database, or files. Each one appears here with how it stands.</p>
-    </div>
-  );
-}
 
 export function Systems({ estate }: { estate: Estate }) {
   const read = estate.connections;
