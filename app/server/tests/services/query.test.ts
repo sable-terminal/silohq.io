@@ -1114,6 +1114,25 @@ describe('a question through the model (spec 26.2 to 26.5, 26.9, 26.10)', () => 
     assert.ok(calculations.includes('"origin":"question"'), 'the calculation is marked as the question\'s own');
   });
 
+  test('ENG-847: the model\'s "none of these" alternative is kept as one: suppliers with an open invoice, or none at all', async () => {
+    modelReplies.length = 0;
+    modelReplies.push({
+      outcome: 'plan',
+      plan: {
+        nodes: [{ objectType: 'supplier' }, { objectType: 'invoice', anyOf: 1, filters: [{ property: 'status', op: 'eq', value: 'open' }] }, { objectType: 'invoice', anyOf: 1, excluded: true }],
+        hops: [{ from: 0, to: 1, link: 'supplier_invoices' }, { from: 0, to: 2, link: 'supplier_invoices' }],
+        select: [{ node: 0, property: 'name' }],
+      },
+    });
+    const out = await gateway.call(compileQuestion, { body: { question: 'Which suppliers have an open invoice, or no invoice at all?' } }, keyed(root));
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 800));
+    if (out.outcome !== 'answer') return;
+    const got = out.result.page.objects.map((o) => String(o.values['name'])).sort();
+    // Acme and Cobalt have an open invoice, Echo and the ledger's Zulu none; Delta only a paid one (Brill's name is disputed).
+    assert.ok(['Acme Ltd', 'Cobalt', 'Echo', 'Zulu'].every((n) => got.includes(n)) && !got.includes('Delta'), JSON.stringify(got));
+    modelReplies.length = 0;
+  });
+
   test('ENG-828: a calculation reads a value of the record a link reaches, and another builds on it', async () => {
     // Each invoice's total divided by its supplier's rating (the ledger's), then whether that is more than 50: worked out
     // per invoice once its supplier is read; an invoice whose supplier has no rating has no value, so is not kept.

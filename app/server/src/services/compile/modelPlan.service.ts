@@ -731,8 +731,10 @@ export function alternatives(plan: z.infer<typeof modelPlanSchema>): z.infer<typ
     nodes: plan.nodes.map((n, i) => {
       if (n.anyOf === undefined) return n;
       const { anyOf, ...rest } = n;
-      if (i === 0 || !fromRoot.has(i) || n.required === true || n.excluded === true) return rest;
-      return (sizes.get(anyOf) ?? 0) >= 2 ? n : { ...rest, required: true };
+      // ENG-847: a "none of these" alternative (excluded) stays one; alone, it is the excluded node it says.
+      if (i === 0 || !fromRoot.has(i) || n.required === true) return rest;
+      if ((sizes.get(anyOf) ?? 0) >= 2) return n;
+      return n.excluded === true ? rest : { ...rest, required: true };
     }),
   };
 }
@@ -1093,7 +1095,8 @@ export function translate(output: Exclude<ModelOutput, { outcome: 'reply' } | { 
       ...(disagree.length === 0 ? {} : { disagree }),
       ...(iface === undefined ? { objectTypeId: nodes[i]!.type.id } : { interfaceId: iface.type.id }), filters: conditions.filters,
       ...(conditions.period === undefined ? {} : { period: conditions.period }), ...(n.required === true && i > 0 ? { required: true } : {}), ...(n.excluded === true && i > 0 ? { excluded: true } : {}),
-      ...(n.anyOf !== undefined && i > 0 && n.required !== true && n.excluded !== true ? { anyOf: n.anyOf } : {}),
+      // ENG-847: an alternative may be "none of these" (excluded), never required.
+      ...(n.anyOf !== undefined && i > 0 && n.required !== true ? { anyOf: n.anyOf } : {}),
     });
   }
 
