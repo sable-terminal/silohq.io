@@ -83,10 +83,19 @@ resource "random_password" "generated" {
   special  = false
 }
 
+# Each login's whole URL, as PG_CONTROL_URL_FILE and the others read it (deploy/k8s). Straight to Cloud SQL's private
+# address over TLS; PgBouncer in the cluster is added when connection counts call for it.
+locals {
+  db_hosts = {
+    control = google_sql_database_instance.control.private_ip_address
+    report  = google_sql_database_instance.report.private_ip_address
+  }
+}
+
 resource "google_secret_manager_secret_version" "db" {
   for_each    = local.db_logins
   secret      = google_secret_manager_secret.cell["db-${each.key}"].id
-  secret_data = random_password.db[each.key].result
+  secret_data = "postgres://${each.key}:${random_password.db[each.key].result}@${local.db_hosts[each.value.instance]}:5432/${google_sql_database.control.name}?sslmode=require"
 }
 
 resource "google_secret_manager_secret_version" "generated" {

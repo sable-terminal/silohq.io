@@ -1,0 +1,8 @@
+# A shared or dedicated cell on Google Cloud, reached from the internet (docs/siloDeployments.doc.md: shared cloud,
+# dedicated cloud, and VPC-to-VPC, which is a private link per organisation, not a kind of cell).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base, edge.yaml]
+images:
+  - name: silo-server
+    newName: europe-west2-docker.pkg.dev/PH_PROJECT_ID/silo/silo-server

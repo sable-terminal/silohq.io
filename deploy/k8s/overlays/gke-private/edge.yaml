@@ -1,0 +1,60 @@
+# A dedicated cell reached only over its customer's private link (D-25, SILO_PRIVATE_INGRESS=true): the gateway is
+# behind an internal load balancer, published to the customer's VPC through Private Service Connect. No public
+# address exists. Silo Agents reach the agent endpoint the same way.
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: silo
+  namespace: silo
+spec:
+  gatewayClassName: gke-l7-rilb
+  listeners:
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls: { mode: Terminate, certificateRefs: [{ name: silo-gateway-private-tls }] }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-public
+  namespace: silo
+  annotations:
+    cloud.google.com/app-protocols: '{"public":"HTTPS"}'
+spec:
+  selector: { silo.io/service: gateway }
+  ports: [{ name: public, port: 8443, targetPort: public }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: silo
+  namespace: silo
+spec:
+  parentRefs: [{ name: silo }]
+  hostnames: [PH_GATEWAY_HOST]
+  rules: [{ backendRefs: [{ name: gateway-public, port: 8443 }] }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-endpoint
+  namespace: silo
+  annotations:
+    networking.gke.io/load-balancer-type: Internal
+spec:
+  type: LoadBalancer
+  selector: { silo.io/service: connect-runtime }
+  ports: [{ name: agents, port: 443, targetPort: agents }]
+---
+apiVersion: networking.gke.io/v1
+kind: ServiceAttachment
+metadata:
+  name: agent-endpoint
+  namespace: silo
+spec:
+  connectionPreference: ACCEPT_MANUAL
+  natSubnets: [silo-PH_CELL_ID-psc]
+  proxyProtocol: false
+  resourceRef: { kind: Service, name: agent-endpoint }
+  consumerAllowList: [{ project: PH_CUSTOMER_PROJECT, connectionLimit: 4 }]

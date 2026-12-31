@@ -1,0 +1,74 @@
+# People reach the gateway through Google's global HTTPS load balancer: the address, certificate map and Cloud Armor
+# policy are deploy/gcp/cell's (edge.tf). Silo Agents connect to connect-runtime's agent endpoint through a regional
+# TCP load balancer that passes TLS straight through (the agents authenticate by their own certificates).
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: silo
+  namespace: silo
+  annotations:
+    networking.gke.io/certmap: silo-PH_CELL_ID-gateway
+spec:
+  gatewayClassName: gke-l7-global-external-managed
+  addresses: [{ type: NamedAddress, value: silo-PH_CELL_ID-gateway }]
+  listeners: [{ name: https, protocol: HTTPS, port: 443 }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-public
+  namespace: silo
+  annotations:
+    cloud.google.com/app-protocols: '{"public":"HTTPS"}'
+spec:
+  selector: { silo.io/service: gateway }
+  ports: [{ name: public, port: 8443, targetPort: public }]
+---
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: silo
+  namespace: silo
+spec:
+  parentRefs: [{ name: silo }]
+  hostnames: [PH_GATEWAY_HOST]
+  rules: [{ backendRefs: [{ name: gateway-public, port: 8443 }] }]
+---
+apiVersion: networking.gke.io/v1
+kind: GCPBackendPolicy
+metadata:
+  name: gateway-public
+  namespace: silo
+spec:
+  targetRef: { group: "", kind: Service, name: gateway-public }
+  default:
+    securityPolicy: silo-PH_CELL_ID-gateway
+    timeoutSec: 3600
+    connectionDraining: { drainingTimeoutSec: 45 }
+    logging: { enabled: true, sampleRate: 100000 }
+---
+apiVersion: networking.gke.io/v1
+kind: HealthCheckPolicy
+metadata:
+  name: gateway-public
+  namespace: silo
+spec:
+  targetRef: { group: "", kind: Service, name: gateway-public }
+  default:
+    config:
+      type: HTTPS
+      httpsHealthCheck: { port: 8080, requestPath: /readyz }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: agent-endpoint
+  namespace: silo
+  annotations:
+    cloud.google.com/l4-rbs: enabled
+spec:
+  type: LoadBalancer
+  loadBalancerIP: PH_AGENT_ADDRESS
+  externalTrafficPolicy: Local
+  selector: { silo.io/service: connect-runtime }
+  ports: [{ name: agents, port: 443, targetPort: agents }]

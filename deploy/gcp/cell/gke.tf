@@ -71,6 +71,11 @@ resource "google_container_cluster" "cell" {
     channel = "CHANNEL_STANDARD"
   }
 
+  # Pods read their secrets from Secret Manager as files (deploy/k8s, SecretProviderClass per kind of process).
+  secret_manager_config {
+    enabled = true
+  }
+
   enable_shielded_nodes = true
 
   security_posture_config {

@@ -1,0 +1,29 @@
+# Installed by the customer on their own Kubernetes (self_managed; docs/siloDeployments.doc.md and docs/siloOperations.doc.md
+# section 10): secrets are the cluster's own Secrets (silo-secrets-<kind of process>, made by the customer's operators
+# from the install bundle), keys in the customer's HSM or Vault, the bus in the cluster, and people reach the gateway
+# through the customer's own ingress on 443 (gateway-public, ClusterIP). SILO_AIR_GAPPED=true for no internet.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base, ingress.yaml]
+patchesStrategicMerge: [secrets.patch.yaml]
+images:
+  - name: silo-server
+    newName: PH_REGISTRY/silo-server
+patches:
+  - target: { kind: ConfigMap, name: silo-cell }
+    patch: |
+      - { op: replace, path: /data/SILO_HOSTING, value: conformant_kubernetes }
+      - { op: replace, path: /data/KMS_PROVIDER, value: pkcs11_hsm }
+      - { op: remove, path: /data/OBJECT_BUCKET_FILES }
+      - { op: remove, path: /data/OBJECT_BUCKET_SILOES }
+      - { op: remove, path: /data/OBJECT_BUCKET_TILES }
+      - { op: remove, path: /data/OBJECT_BUCKET_BACKUP }
+  - target: { kind: SecretProviderClass }
+    patch: |
+      $patch: delete
+      apiVersion: secrets-store.csi.x-k8s.io/v1
+      kind: SecretProviderClass
+      metadata: { name: ignored }
+  - target: { kind: StatefulSet, name: nats }
+    patch: |
+      - { op: replace, path: /spec/volumeClaimTemplates/0/spec/storageClassName, value: PH_STORAGE_CLASS }

@@ -1,0 +1,31 @@
+# The cell's settings every process reads (envFrom). Placeholders are set by the overlay from Terraform's outputs
+# (deploy/gcp/cell outputs.tf "cell"). Secrets are never here: they are files from Secret Manager.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: silo-cell
+  namespace: silo
+data:
+  SILO_ENV: production
+  SILO_CELL_ID: PH_CELL_ID
+  SILO_CELL_KIND: PH_CELL_KIND
+  SILO_HOSTING: gke
+  SILO_RELEASE: set-by-fleet
+  GATEWAY_PUBLIC_ORIGIN: https://PH_GATEWAY_HOST
+  GATEWAY_PUBLIC_HOST: 0.0.0.0
+  TRUST_PROXY_HOPS: "1"
+  SERVICE_URL_TEMPLATE: https://{service}:8080
+  DURABLE_BUS: jetstream
+  NATS_LIVE_URL: nats://nats.silo.svc:4222
+  NATS_DURABLE_URL: nats://nats.silo.svc:4222
+  KMS_PROVIDER: gcp_kms
+  KMS_IMPORT_KEY_URI: PH_KMS_IMPORT_KEY_URI
+  OBJECT_BUCKET_FILES: silo-PH_CELL_ID-files
+  OBJECT_BUCKET_SILOES: silo-PH_CELL_ID-siloes
+  OBJECT_BUCKET_TILES: silo-PH_CELL_ID-tiles
+  OBJECT_BUCKET_BACKUP: silo-PH_CELL_ID-backup
+  CONNECT_CELL_NETWORKS: PH_CELL_NETWORKS
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.silo.svc:4318
+  SANDBOX_RUNNER_URL: https://sandbox-runner.silo-sandbox.svc:8080
+  FLEET_SANDBOX_NAMESPACE: silo-sandbox
+  LOG_LEVEL: info

@@ -1,0 +1,9 @@
+# Nothing reaches a Silo pod unless a policy says so (each service's own policy opens its mTLS port to Silo's pods).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: silo
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]

@@ -1,0 +1,7 @@
+# Silo's processes. The sandbox's namespace and policy come from src/scripts/sandboxManifests.script.ts (README).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: silo
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

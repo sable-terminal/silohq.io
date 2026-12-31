@@ -1,0 +1,36 @@
+# The cell's private CA for service mTLS (spiffe://<cell>/service/<name>), made and kept by cert-manager.
+# A self-signed issuer signs the CA once; the CA issues every service's certificate, renewed before it expires.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: silo-bootstrap
+  namespace: silo
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: silo-cell-ca
+  namespace: silo
+spec:
+  isCA: true
+  commonName: silo-cell-ca
+  secretName: silo-cell-ca
+  duration: 87600h
+  renewBefore: 8760h
+  privateKey:
+    algorithm: ECDSA
+    size: 384
+  issuerRef:
+    name: silo-bootstrap
+    kind: Issuer
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: silo-cell-ca
+  namespace: silo
+spec:
+  ca:
+    secretName: silo-cell-ca

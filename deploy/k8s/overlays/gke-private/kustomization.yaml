@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base, edge.yaml]
+images:
+  - name: silo-server
+    newName: europe-west2-docker.pkg.dev/PH_PROJECT_ID/silo/silo-server
+patches:
+  - target: { kind: ConfigMap, name: silo-cell }
+    patch: |
+      - op: add
+        path: /data/SILO_PRIVATE_INGRESS
+        value: "true"

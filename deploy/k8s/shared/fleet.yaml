@@ -1,0 +1,65 @@
+# The cell's Fleet agent (fleet-control as cell_agent, app/server/src/services/fleet-control/cellRelease.service.ts):
+# it rolls Deployments labelled silo.io/service (and silo.io/component in the sandbox), keeps silo-fleet-state and the
+# silo-release-* ConfigMaps, runs the migration Job (which alone mounts the Secret silo-migrate) and reads pods for
+# crash loops. Nothing else may change the cell's workloads.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: silo-fleet-agent
+  namespace: silo
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [""]
+    resources: [configmaps]
+    verbs: [get, list, create, update, patch]
+  - apiGroups: [batch]
+    resources: [jobs]
+    verbs: [get, list, create, delete]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: silo-fleet-agent
+  namespace: silo
+subjects:
+  - kind: ServiceAccount
+    name: silo-fleet-agent
+    namespace: silo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: silo-fleet-agent
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: silo-fleet-agent
+  namespace: silo-sandbox
+rules:
+  - apiGroups: [apps]
+    resources: [deployments]
+    verbs: [get, list, watch, patch, update]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: silo-fleet-agent
+  namespace: silo-sandbox
+subjects:
+  - kind: ServiceAccount
+    name: silo-fleet-agent
+    namespace: silo
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: silo-fleet-agent
+# The migration role's URL (CELL_MIGRATE_URL) is the Secret silo-migrate, key url, mounted only by the migration Job
+# the agent makes. It is made at install straight from Secret Manager (README, Install), never kept in these files.
