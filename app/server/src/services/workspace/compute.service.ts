@@ -71,7 +71,19 @@ function stepFailure(doc: PipelineDocument, error: StepError): Failure {
   // Silo's own steps say what is wrong in names: a column, an expression, a plan no assignment meets. The person reads it
   // in plain words (ENG-776: "the CEL expression does not type check" reached a procurement manager); whoever writes it
   // again is told exactly.
-  return { class: 'design', message: plainDesign(message), hint: message, step: error.step };
+  return { class: 'design', message: plainDesign(message), hint: `${message}${columnsHint(doc, error)}`, step: error.step };
+}
+
+/**
+ * ENG-839: a column named that is not at its step: whoever writes it again is told the columns that are. Only where every
+ * step before it is Silo's own, so each name is a property's, an input's or one the computation gave (code, a block or
+ * an AI reading could name a column after a value read).
+ */
+function columnsHint(doc: PipelineDocument, error: StepError): string {
+  if (error.columns === undefined || error.columns.length === 0) return '';
+  if (doc.steps.slice(0, error.step).some((s) => s.op === 'code' || s.op === 'block' || s.op === 'extract')) return '';
+  const names = error.columns.filter((c) => /^[A-Za-z_][\w.]{0,99}$/.test(c));
+  return names.length === 0 ? '' : `; the columns at this step are ${names.slice(0, 60).join(', ')}`;
 }
 
 /** ENG-776: a design fault as a person reads it: no expression language, no internal names. */

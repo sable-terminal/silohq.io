@@ -62,6 +62,8 @@ export const NOTES = [{ id: 'n1', order_id: 'o1' }];
 export const EVENTS = Array.from({ length: 80 }, (_, i) => ({ id: `e${i + 1}`, kind: 'tick' }));
 /** More resources a test adds to the fake API before the cell starts (a list to screen against, D307), by path. */
 export const EXTRA_ROWS: Record<string, unknown[]> = {};
+/** ENG-839: a model reply that never comes: the stand-in drops the connection, as a model not reached would. */
+export const DROP_CONNECTION = Symbol('drop the connection');
 
 export interface RecognitionCell {
   cell: ConnectCell;
@@ -169,6 +171,11 @@ export async function startRecognitionCell(services: {
       modelRequests.push({ body });
       // A reply may be made from the request (D381: values read from the records it was sent).
       const next = modelReplies.shift();
+      // ENG-839: the model not reached (its connection dropped before any reply).
+      if (next === DROP_CONNECTION) {
+        req.socket.destroy();
+        return;
+      }
       const output = typeof next === 'function' ? (next as (request: unknown) => unknown)(body) : next ?? { ranking: [] };
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({

@@ -461,11 +461,12 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   }
   // Where the previous output went wrong (its place in the structure and the kind of mismatch, never a value).
   let wrong: string | undefined;
-  for (const attempt of [1, 2]) {
+  // ENG-839: a call that timed out, or could not reach the model, is asked once more.
+  let retried = false;
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
     try {
       const reply = await deps.services.call(callModel, {
-        body: { ...body, instructions: attempt === 1 ? instructions
-          : `${instructions}\nThe previous output did not match the required structure${wrong === undefined ? '' : ` (at ${wrong})`}. Return only that structure: one JSON object, every name as the vocabulary writes it, every enum value one of those allowed.` },
+        body: { ...body, instructions: wrong === undefined ? instructions : `${instructions}\n${outOfShapeInstruction(wrong)}` },
       }, { ...opts(ctx), timeoutMs: 60_000 });
       const output = parseOutput(schemaOf(), reply.output) as ModelOutput;
       if (planKey !== undefined) await deps.data.put(compilePlanKeys, planKey, reply.output as Record<string, unknown>).catch(() => undefined);
@@ -476,9 +477,13 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
         if (escalation) return { code: 'compile.no_strongest_model', reason: 'this cell has no stronger model to ask' };
         return askModel(deps, ctx, question, access, priorPlans, focusTypeId, intents, aiAgent, chains, talk, correction, 'compile', false, effort);
       }
-      if (error.code === 'model.output_invalid' && attempt === 1) {
-        const first = error.details['first'];
-        wrong = typeof first === 'string' ? first.slice(0, 200) : undefined;
+      if (error.code === 'model.output_invalid' && wrong === undefined) {
+        wrong = wrongAt(error);
+        continue;
+      }
+      if (!retried && worthAskingAgain(error)) {
+        retried = true;
+        await pauseBeforeAgain(error);
         continue;
       }
       // Twice out of structure on the fast model: the strongest is asked before Silo says it could not (not at low effort).
@@ -513,6 +518,22 @@ async function askModel(deps: CompileDeps, ctx: HandlerContext, question: string
   }
   return { code: 'compile.could_not_compile', reason: 'the question could not be compiled into a plan' };
 }
+
+/**
+ * ENG-839: a model call that timed out, or could not reach the model, is worth asking once more before Silo says the model
+ * could not be reached. A busy or failing endpoint is already asked again by the provider (ENG-783), Silo's own bounds
+ * were already waited on (ENG-825), and output out of shape is asked again with where it went wrong instead.
+ */
+const worthAskingAgain = (error: AppError): boolean => error.category === 'timeout' || error.code === 'model.provider_unreachable';
+const pauseBeforeAgain = (error: AppError): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, Math.min(5, Math.max(1, error.retryAfterSeconds ?? 1)) * 1_000));
+/** Where an output went out of structure: its place and the kind of mismatch, never a value ('' where not said). */
+const wrongAt = (error: AppError): string => {
+  const first = error.details['first'];
+  return typeof first === 'string' ? first.slice(0, 200) : '';
+};
+const outOfShapeInstruction = (at: string): string => `The previous output did not match the required structure${at === '' ? '' : ` (at ${at})`}. `
+  + 'Return only that structure: one JSON object, every name as the vocabulary writes it, every enum value one of those allowed.';
 
 /** ENG-625: one of the organisation's registered blocks, as a computation is told of it. */
 export interface ComputeBlock { name: string; purpose: string; takes: string[]; gives: string[]; settings: Record<string, unknown> | null }
@@ -558,12 +579,15 @@ async function writeComputation(deps: CompileDeps, ctx: HandlerContext, input: {
         text: `${input.repair.failure.step === null ? '' : `At step ${input.repair.failure.step}: `}${input.repair.failure.hint}` },
     ]),
   ];
-  const ask = async (correction?: string): Promise<ModelComputation | Refusal> => {
+  // ENG-839: once out of the output's structure, it is asked again, told where (names and structure only); a call that
+  // timed out, or could not reach the model, is asked once more after a pause.
+  const ask = async (correction?: string, outOfShape?: string, retried = false): Promise<ModelComputation | Refusal> => {
     const body = {
       role: input.effort === 'low' ? 'compile' as const : 'compile_advanced' as const, ...(input.effort === 'medium' ? {} : { effort: input.effort }),
       vocabulary: { ...modelVocabulary(input.access, columns), ...(documentation.length === 0 ? {} : { documentation }) },
       question: input.question,
-      instructions: correction === undefined ? COMPUTE_INSTRUCTIONS : `${COMPUTE_INSTRUCTIONS}\nYour previous computation was refused: ${correction}. Write it again, corrected.`,
+      instructions: `${correction === undefined ? COMPUTE_INSTRUCTIONS : `${COMPUTE_INSTRUCTIONS}\nYour previous computation was refused: ${correction}. Write it again, corrected.`}${
+        outOfShape === undefined ? '' : `\n${outOfShapeInstruction(outOfShape)}`}`,
       output: COMPUTATION_OUTPUT,
     };
     for (const role of body.role === 'compile_advanced' ? ['compile_advanced', 'compile'] as const : ['compile'] as const) {
@@ -573,7 +597,12 @@ async function writeComputation(deps: CompileDeps, ctx: HandlerContext, input: {
       } catch (error) {
         if (!isAppError(error)) throw error;
         if (error.code === 'model.role_unavailable' && role === 'compile_advanced') continue;
+        if (error.code === 'model.output_invalid' && outOfShape === undefined) return ask(correction, wrongAt(error), retried);
         if (error.code === 'model.output_invalid') return { code: 'compile.could_not_compile', reason: 'the computation could not be written in the shape Silo runs' };
+        if (!retried && worthAskingAgain(error)) {
+          await pauseBeforeAgain(error);
+          return ask(correction, outOfShape, true);
+        }
         if (error.code === 'model.value_pattern' || error.code === 'model.record_value_field') {
           return { code: 'compile.question_refused', reason: 'the question contains something that looks like a record value, which is never sent to a model', remedy: 'ask it with the names of what you mean' };
         }
@@ -987,10 +1016,13 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
   // ENG-834: a question no plan can hold (the model says it needs values it is never told, or cannot put it into one
   // question though Silo holds what it names; compile cannot apply a condition; the planner's link or calculation limits)
   // is worked out as a computation instead, where the conversation lets Ask work things out. The refusal stands where it
-  // cannot be written either.
+  // cannot be written either. ENG-839: so is a plan the model still named or shaped wrongly once told what was wrong (D386):
+  // the computation's names are resolved over the same vocabulary, so it cannot name what Silo does not hold either. Not a
+  // disagreement asked of what one system holds: that is the answer.
   const workedOutOr = async (refusal: Refusal): Promise<CompileOutcome> => {
     const holds = refusal.code === 'compile.outside_vocabulary' && (refusal.remedy ?? '').startsWith('Silo holds the records');
-    if (!talk.computes || input.repair !== undefined || (!WORK_OUT_ON.has(refusal.code) && !holds)) return refused(refusal);
+    const misnamed = CORRECTABLE.has(refusal.code) && refusal.code !== 'compile.disagree_single_source';
+    if (!talk.computes || input.repair !== undefined || (!WORK_OUT_ON.has(refusal.code) && !holds && !misnamed)) return refused(refusal);
     const out = await computed('calculation');
     await event('compile_corrected', { code: 'compile.worked_out_instead', corrected: out.outcome === 'computation' });
     return out.outcome === 'computation' ? out : refused(refusal);
@@ -1262,6 +1294,27 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const carried = carriedFound(translated.plan, access);
     if (carried !== undefined) translated = { ...translated, plan: { ...translated.plan, found: carried } };
   }
+  // ENG-839: the first model's plan refused even once told why, or giving a value no record holds: the other model's plan,
+  // where it was asked (ENG-836), answers instead where it holds up as a plan must (nothing the question says left out,
+  // every value it gives held by a record), before the question is worked out another way or refused.
+  const secondPlanInstead = async (): Promise<CompileOutcome | undefined> => {
+    if (rival === undefined) return undefined;
+    const used = widened || narrowing === undefined ? access : narrowing.access;
+    const other = await rival;
+    const theirs = other === undefined || isRefusal(other) || other.outcome !== 'plan' ? undefined : translate(other, used, input.chosen, input.question);
+    const holds = theirs !== undefined && 'plan' in theirs && leftOut(input.question, theirs.plan, theirs.parameters) === undefined
+      && await valuesHeld(theirs.plan, theirs.parameters);
+    await event('compile_corrected', { code: 'compile.second_plan_instead', corrected: holds });
+    if (!holds || theirs === undefined || !('plan' in theirs)) return undefined;
+    return answerWith(completeOwn(theirs.plan, access.own?.calculations), theirs.parameters,
+      { replacing: {}, widened, narrowedTo: narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } } });
+  };
+  /** Whether every value a plan gives is held by a record (a plan giving none holds). */
+  const valuesHeld = async (plan: QueryPlan, parameters: PlanParameters): Promise<boolean> => {
+    if (!givesText(plan, parameters)) return true;
+    const probe = await execute(deps, ctx, plan, parameters, uuidv7(), 'authored', input.purposeSessionIds);
+    return !('result' in probe) || (probe.result.unmatched ?? []).length === 0;
+  };
   // ENG-783: a value the question gave that no record holds ("Great Britain" where suppliers hold GB, "gloves" asked of a
   // product's name where its category holds it) is found before the plan is kept: the plan is run (its answer then comes
   // from the cache) and, where it matched nothing, the model is told once where the value is held and, only where the
@@ -1294,12 +1347,12 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
         output = again as typeof output;
         translated = retried;
       } else {
-        return refused(unmatchedRefusal((probe as { result: z.output<typeof queryResult> }).result)!);
+        return (await secondPlanInstead()) ?? refused(unmatchedRefusal((probe as { result: z.output<typeof queryResult> }).result)!);
       }
     }
   }
   const narrowedTo = narrowing === undefined ? {} : { narrowing: { objectTypeIds: narrowing.objectTypeIds, widened } };
-  if ('refusal' in translated) return workedOutOr(translated.refusal);
+  if ('refusal' in translated) return (await secondPlanInstead()) ?? workedOutOr(translated.refusal);
   if ('clarification' in translated) {
     await event('compile_clarification_returned', { about: translated.clarification.about, options: translated.clarification.options.length });
     return { outcome: 'clarification', clarification: translated.clarification };
@@ -1451,7 +1504,7 @@ export async function compileQuestion(deps: CompileDeps, ctx: HandlerContext, in
     const theirs = other === undefined || isRefusal(other) || other.outcome !== 'plan' ? undefined : translate(other, widened || narrowing === undefined ? access : narrowing.access, input.chosen, input.question);
     const same = theirs !== undefined && 'plan' in theirs && samePlan(theirs.plan, theirs.parameters, translated.plan, translated.parameters);
     const better = theirs !== undefined && 'plan' in theirs && !same && rivalRole === 'compile_advanced' && leftOut(input.question, theirs.plan, theirs.parameters) === undefined
-      ? theirs : undefined;
+      && await valuesHeld(theirs.plan, theirs.parameters) ? theirs : undefined;
     await event('compile_corrected', { code: 'compile.second_plan', corrected: same || better !== undefined });
     if (better !== undefined) {
       return answerWith(completeOwn(better.plan, access.own?.calculations), better.parameters, { replacing, widened, narrowedTo });

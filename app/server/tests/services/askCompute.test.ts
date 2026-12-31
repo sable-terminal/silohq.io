@@ -16,7 +16,7 @@ import { service as compileService } from '../../src/routes/compile/index.route.
 import { createWorkspaceService } from '../../src/routes/workspace/index.route.ts';
 import { codeHint } from '../../src/services/workspace/compute.service.ts';
 import { stopSandboxRunner } from '../../src/utils/sandbox.util.ts';
-import { startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
+import { DROP_CONNECTION, startRecognitionCell, type RecognitionCell } from './recognition.helper.ts';
 
 let r: RecognitionCell;
 let threadId = '';
@@ -106,6 +106,60 @@ describe('Ask works out what a plan cannot (ENG-625)', () => {
     assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing]));
     assert.deepEqual(turn.computation!.result!.rows, [['s01', 7], ['s02', 5], ['s03', 2]]);
     assert.equal(r.modelRequests.length - asked, 2, 'the plan refused, then the computation written');
+  });
+
+  test('ENG-839: a computation written out of shape is asked again, told where; a model not reached is asked once more', async () => {
+    const good = draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [], [{ column: 'total_units', unit: 'count' }]);
+    let asked = r.modelRequests.length;
+    // Steps missing: out of the computation's structure.
+    r.modelReplies.push({ outcome: 'unanswerable', reason: 'needs_values' }, { purpose: 'Each supplier\'s units ordered', inputs: [ORDERS_IN] }, good);
+    let { turn } = await ask('All told, how many units has each supplier had from us?');
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing]));
+    assert.deepEqual(turn.computation!.result!.rows, [['s01', 7], ['s02', 5], ['s03', 2]]);
+    assert.equal(r.modelRequests.length - asked, 3, 'the plan refused, the computation out of shape, then written again');
+    assert.match(JSON.stringify(r.modelRequests.at(-1)!.body), /did not match the required structure/, 'told it was out of shape');
+
+    // The model not reached, writing the computation: asked once more, and answered.
+    asked = r.modelRequests.length;
+    r.modelReplies.push({ outcome: 'unanswerable', reason: 'needs_values' }, DROP_CONNECTION, good);
+    ({ turn } = await ask('Over everything ordered, how many units has each supplier had?'));
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing]));
+    assert.equal(r.modelRequests.length - asked, 3, 'the plan refused, the model not reached, then asked again');
+
+    // Planning: the model not reached is asked once more, not said to be unavailable.
+    asked = r.modelRequests.length;
+    r.modelReplies.push(DROP_CONNECTION, { outcome: 'unanswerable', reason: 'needs_values' }, good);
+    ({ turn } = await ask('Each supplier: the total of units they have had, everything ordered?'));
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing]));
+    assert.equal(r.modelRequests.length - asked, 3, 'the plan asked twice, then the computation written');
+  });
+
+  test('ENG-839: a plan still naming what the vocabulary does not have once told is worked out instead', async () => {
+    const misnamed = { outcome: 'plan', plan: { nodes: [{ objectType: 'order' }], select: [{ node: 0, property: 'units_by_supplier' }] } };
+    const asked = r.modelRequests.length;
+    r.modelReplies.push(misnamed, misnamed, draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [], [{ column: 'total_units', unit: 'count' }]));
+    const { turn } = await ask('How many units in all for each supplier we order from?');
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing]));
+    assert.deepEqual(turn.computation!.result!.rows, [['s01', 7], ['s02', 5], ['s03', 2]]);
+    assert.equal(r.modelRequests.length - asked, 3, 'planned, corrected once, then worked out');
+  });
+
+  test('ENG-839: a column named that is not at its step is written again told the columns that are, where Silo made them', async () => {
+    const good = draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [], [{ column: 'total_units', unit: 'count' }]);
+    r.modelReplies.push({ outcome: 'compute', needs: 'calculation' }, draft('Each supplier\'s units ordered', [BY_SUPPLIER, { op: 'select', columns: [{ from: 'supplier_id' }, { from: 'units' }] }]), good);
+    let { turn } = await ask('Which supplier has had how many units, in total?');
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing, turn.computation?.attempts]));
+    assert.match(turn.computation!.attempts[0]!.failure!.message, /there is no column units at this step$/, 'the person is told the column, not a list');
+    assert.match(JSON.stringify(r.modelRequests.at(-1)!.body), /there is no column units at this step; the columns at this step are supplier_id, total_units/);
+
+    // After code, whose columns Silo did not name, only the missing column is said.
+    r.modelReplies.push({ outcome: 'compute', needs: 'calculation' },
+      draft('Each supplier\'s share', [BY_SUPPLIER, { op: 'code', language: 'python', source: SHARES, seconds: 10 }, { op: 'select', columns: [{ from: 'portion' }] }]), good);
+    ({ turn } = await ask('What portion of all units has each supplier had?'));
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing, turn.computation?.attempts]));
+    const repair = JSON.stringify(r.modelRequests.at(-1)!.body);
+    assert.match(repair, /there is no column portion at this step/);
+    assert.doesNotMatch(repair, /the columns at this step are/);
   });
 
   test('an optimised allocation: ten units to the best-rated suppliers, at most four each, proven optimal', async () => {

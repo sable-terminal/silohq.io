@@ -488,6 +488,7 @@ export const ERROR_CODES: readonly ErrorCodeReference[] = [
   { code: 'compile.replay_expired', categories: ['conflict'], message: 'this request already ran and its reply has expired; ask again with a new key' },
   { code: 'compile.schedule_invalid', categories: [], message: 'days of the week are for a weekly schedule' },
   { code: 'compile.second_plan', categories: [] },
+  { code: 'compile.second_plan_instead', categories: [] },
   { code: 'compile.set_unknown', categories: ['not_found'], message: 'that set is not one you can use' },
   { code: 'compile.set_unreadable', categories: ['conflict'], message: 'the set is no longer there for you' },
   { code: 'compile.share_forbidden_by_policy', categories: ['forbidden'], message: 'your organisation\'s sharing policy does not let you share with <whom>' },

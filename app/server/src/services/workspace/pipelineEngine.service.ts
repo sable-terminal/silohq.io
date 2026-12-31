@@ -116,7 +116,9 @@ export type Compile = (expression: string, columns: readonly string[]) => (row: 
 
 export class StepError extends Error {
   readonly step: number;
-  constructor(step: number, message: string) { super(message); this.step = step; this.name = 'StepError'; }
+  /** ENG-839: where a column named is not there, the columns that are (for whoever writes the step again). */
+  readonly columns: readonly string[] | undefined;
+  constructor(step: number, message: string, columns?: readonly string[]) { super(message); this.step = step; this.name = 'StepError'; this.columns = columns; }
 }
 
 const MAX_ROWS = 200_000;
@@ -139,7 +141,7 @@ const compare = (a: Cell, b: Cell): number => {
 
 function index(t: Table, column: string, step: number): number {
   const i = t.columns.indexOf(column);
-  if (i < 0) throw new StepError(step, `there is no column ${column} at this step`);
+  if (i < 0) throw new StepError(step, `there is no column ${column} at this step`, t.columns);
   return i;
 }
 

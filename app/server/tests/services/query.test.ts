@@ -187,7 +187,9 @@ before(async () => {
         return;
       }
       modelRequests.push({ body });
-      const output = modelReplies.shift() ?? { outcome: 'unanswerable', reason: 'not_a_question' };
+      // A reply may be made from the request (ENG-839: the correction and the other model's plan, in either order).
+      const next = modelReplies.shift() ?? { outcome: 'unanswerable', reason: 'not_a_question' };
+      const output = typeof next === 'function' ? (next as (request: unknown) => unknown)(body) : next;
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         model: 'open-weights-test', choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify(asSchemaSays(output)) }, finish_reason: 'stop' }],
@@ -2469,6 +2471,22 @@ describe('the same question, the same plan (D413)', () => {
     assert.equal(modelRequests.length, before + 2, 'both models asked');
     assert.deepEqual(out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort(), INVOICES.filter((i) => i.status === 'paid').map((i) => i.id).sort(),
       'the strongest model\'s reading (paid), not the fast model\'s (open)');
+    modelReplies.length = 0;
+  });
+
+  test('ENG-839: a plan still refused once told why is answered by the other model\'s plan, where it holds up', async () => {
+    modelReplies.length = 0;
+    const misnamed = { outcome: 'plan', plan: { nodes: [{ objectType: 'invoice' }], select: [{ node: 0, property: 'settled_flag' }], sort: [] } };
+    const paid = { outcome: 'plan', plan: { nodes: [{ objectType: 'invoice', filters: [{ property: 'status', op: 'eq', value: 'paid' }] }], select: [{ node: 0, property: 'invoice_id' }], sort: [] } };
+    // The other model's request and the correction go in either order: the correction says what was refused.
+    const either = (body: unknown) => (JSON.stringify(body).includes('has no property called') ? misnamed : paid);
+    modelReplies.push(misnamed, either, either);
+    const before = modelRequests.length;
+    const out = await ask('Which invoices have we been paid for already?');
+    assert.equal(out.outcome, 'answer', JSON.stringify(out).slice(0, 300));
+    if (out.outcome !== 'answer') return;
+    assert.equal(modelRequests.length, before + 3, 'planned, corrected once, and the other model');
+    assert.deepEqual(out.result.page.objects.map((o) => String(o.values['invoice_id'])).sort(), INVOICES.filter((i) => i.status === 'paid').map((i) => i.id).sort());
     modelReplies.length = 0;
   });
 
