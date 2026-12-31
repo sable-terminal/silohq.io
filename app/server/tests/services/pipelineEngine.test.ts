@@ -234,6 +234,13 @@ test('code (D323): what main returns as a table: row objects, or { columns, rows
   assert.deepEqual(tableFrom({ columns: ['a', 'b'], rows: [] }, 1), { columns: ['a', 'b'], rows: [] });
   assert.deepEqual(tableFrom({ columns: ['a', 'b'], rows: [[1, 2], { b: 3 }] }, 1), { columns: ['a', 'b'], rows: [[1, 2], [null, 3]] });
   assert.throws(() => tableFrom(3, 4), (e: unknown) => e instanceof StepError && e.step === 4 && /list of rows/.test(e.message));
+  // ENG-844: as code commonly returns them: rows under one name, columns of values, one row; else what came back, by kind.
+  assert.deepEqual(tableFrom({ data: [{ a: 1 }, { a: 2 }] }, 1), { columns: ['a'], rows: [[1], [2]] });
+  assert.deepEqual(tableFrom({ a: [1, 2], b: ['x', 'y'] }, 1), { columns: ['a', 'b'], rows: [[1, 'x'], [2, 'y']] });
+  assert.deepEqual(tableFrom({ a: 1, b: 'x' }, 1), { columns: ['a', 'b'], rows: [[1, 'x']] });
+  assert.throws(() => tableFrom(null, 2), (e: unknown) => e instanceof StepError && /it returned nothing \(main returned None/.test(e.message));
+  assert.throws(() => tableFrom({ a: [1, 2], b: [1] }, 2), (e: unknown) => e instanceof StepError && /it returned an object that is neither/.test(e.message));
+  assert.throws(() => tableFrom('secret value', 2), (e: unknown) => e instanceof StepError && /it returned text$/.test(e.message) && !e.message.includes('secret'));
   assert.throws(() => tableFrom([{ a: 1 }, 2], 1), /row 2/);
   assert.throws(() => tableFrom({ columns: ['a'], rows: [{ z: 1 }] }, 1), /did not name/);
   assert.throws(() => tableFrom({ columns: ['a'], rows: [[1, 2]] }, 1), /2 values for 1 columns/);

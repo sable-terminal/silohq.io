@@ -425,11 +425,33 @@ async function extractStep(t: Table, s: Extract<Step, { op: 'extract' }>, step: 
 
 const isRowObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 
-/** What main returned, as a table: a list of row objects, or { columns, rows } with each row an object or a list in column order. */
+/** ENG-844: the names code commonly keeps its rows under, in an object holding nothing else. */
+const ROWS_UNDER = ['rows', 'data', 'records', 'result', 'results', 'items'] as const;
+const plain = (v: unknown): boolean => v === null || typeof v !== 'object';
+
+/** ENG-844: what main returned, as whoever writes it again is told it: its kind, never a value. */
+function kindOf(value: unknown): string {
+  if (value === null || value === undefined) return 'nothing (main returned None, or did not return)';
+  if (typeof value === 'string') return 'text';
+  if (typeof value === 'number' || typeof value === 'bigint') return 'a number';
+  if (typeof value === 'boolean') return 'true or false';
+  return 'an object that is neither rows, columns of values nor one row';
+}
+
+/**
+ * What main returned, as a table: a list of row objects, or { columns, rows } with each row an object or a list in column
+ * order. ENG-844: also, as code commonly returns them, an object holding its rows under one name (rows, data, records,
+ * result, results, items), columns of values (each a list, all as long), or one row of plain values.
+ */
 export function tableFrom(value: unknown, step: number): Table {
   let named: string[] | undefined;
   let items: unknown[];
+  const keys = isRowObject(value) ? Object.keys(value) : [];
+  const under = isRowObject(value) && keys.length === 1 ? ROWS_UNDER.find((k) => k === keys[0] && Array.isArray(value[k])) : undefined;
+  const lists = isRowObject(value) && keys.length > 0 && keys.every((k) => Array.isArray(value[k]))
+    ? keys.map((k) => value[k] as unknown[]) : undefined;
   if (Array.isArray(value)) items = value;
+  else if (under !== undefined) items = (value as Record<string, unknown[]>)[under]!;
   else if (isRowObject(value) && Array.isArray(value.columns) && Array.isArray(value.rows)) {
     named = value.columns.map((c, i) => {
       if (typeof c !== 'string' || c.trim() === '' || c.length > 100) throw new StepError(step, `column ${i + 1} that main named is not a name of 1 to 100 characters`);
@@ -437,7 +459,14 @@ export function tableFrom(value: unknown, step: number): Table {
     });
     if (new Set(named).size !== named.length) throw new StepError(step, 'main named a column twice');
     items = value.rows;
-  } else throw new StepError(step, 'main must return a list of rows (each an object of column values), or { columns, rows }');
+  } else if (lists !== undefined && lists.every((l) => l.length === lists[0]!.length) && lists.every((l) => l.every(plain))) {
+    // Columns of values (a DataFrame's to_dict('list')): a row for each position.
+    items = lists[0]!.map((_, n) => Object.fromEntries(keys.map((k, c) => [k, lists[c]![n]])));
+  } else if (isRowObject(value) && keys.length > 0 && Object.values(value).every(plain)) {
+    items = [value];
+  } else {
+    throw new StepError(step, `main must return a list of rows (each an object of column values), or { columns, rows }; it returned ${kindOf(value)}`);
+  }
   if (items.length > MAX_ROWS) throw new StepError(step, `the code makes more than ${MAX_ROWS} rows`);
   const columns = named ?? [];
   const at = new Map(columns.map((c, i) => [c, i]));
