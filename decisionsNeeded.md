@@ -24,6 +24,25 @@ Raised 31 December 2026, while Tommy was out ("work around them and log"). Each 
   other), and the sign-up redirect already used this form in the checkout fix.
 - **Until decided:** the Terraform's defaults are (a).
 
+**D-63. What a self-serve customer can connect at launch (ENG-769).** Self-serve plans connect only listed connectors and
+build none (D76). No Silo-certified connector exists yet (they arrive only in a signed catalogue release), so on Starter,
+Professional and Business a customer can connect databases and nothing else.
+- (a) A launch catalogue: the connector builder writes connectors for the systems customers name most (about 20: CRM,
+  finance, ERP, HR, service desk, project tools), each tested against a real sandbox account, signed and shipped in the
+  first release. Model cost is small (about $0.50 to $10 a connector); the sandbox accounts are the company's to open.
+- (b) Let self-serve plans write connectors from documentation at launch, paid from their token allowance (relaxing D76).
+- (c) Both: (b) at launch, and (a) as each sandbox account arrives.
+- **Recommended: (c).** (b) alone makes every first customer wait for a connector to be written; (a) alone cannot be
+  ready by 11 January without the accounts.
+- **Until decided:** nothing changes; self-serve plans connect databases and shared connectors only.
+
+**D-64. The sign-up page's walkthrough video (ENG-771).** The player is built and shows only in a build that holds a video.
+- (a) Recorded from the demo organisation in a browser, with captions, by Silo's own tooling (a few minutes, no voice).
+- (b) Made professionally, with a voice-over.
+- (c) Launch without it.
+- **Recommended: (a) for launch, (b) later.**
+- **Until decided:** the link stays hidden.
+
 **Needed from Tommy, not decisions.** Accounts, hardware or spending only he can provide:
 - ENG-439: a mailbox, a write-back sandbox and a hosted test cell.
 - ENG-560: a test HubSpot account, not Silo's own data.
