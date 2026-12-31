@@ -75,6 +75,7 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
   const kinds = new Map<string, AppVariable['kind']>();
   const variableUsers = new Map<string, Set<string>>();
   const celNames = Object.fromEntries(Object.keys(def.variables).map((name) => [name, 'dyn' as const]));
+  const parameterNames = Object.fromEntries(Object.entries(def.variables).filter(([, v]) => v.kind === 'parameter').map(([name]) => [name, 'dyn' as const]));
   for (const [name, v] of Object.entries(def.variables)) {
     const path = `variables.${name}`;
     kinds.set(name, v.kind);
@@ -89,10 +90,15 @@ export function validate(raw: unknown, manifest: OntologyManifest | undefined, a
           if (!propertyOf(v.objectTypeId, property)) find(`${path}.filter.properties.${i}`, 'property_unknown', 'not a property of the type');
         }
         if (v.filter !== undefined) {
+          // ENG-843: as the runtime evaluates it: the object, the app's parameters and today, never a selection or a set
+          // (a filter naming what a person picked compiled here and failed at every run).
           try {
-            compileCel(v.filter.cel, { object: 'map', now: 'timestamp', today: 'string', ...celNames });
+            compileCel(v.filter.cel, { object: 'map', now: 'timestamp', today: 'string', ...parameterNames });
           } catch {
-            find(`${path}.filter.cel`, 'cel_invalid', 'the filter does not compile');
+            const named = Object.keys(def.variables).filter((n) => def.variables[n]!.kind !== 'parameter' && new RegExp(`\\b${n}\\b`).test(v.filter!.cel));
+            find(`${path}.filter.cel`, 'cel_invalid', named.length > 0
+              ? `the filter reads ${named.join(', ')}, which a filter cannot: it reads the object, the app's parameters and today. To show what relates to a picked record, show that selection in an objectViewEmbed (its links and records) or a propertyList`
+              : 'the filter does not compile');
           }
         }
         for (const [i, hop] of (v.traversal ?? []).entries()) {

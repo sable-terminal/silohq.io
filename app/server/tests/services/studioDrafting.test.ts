@@ -136,6 +136,14 @@ describe('an app from a description', () => {
       actions: [], code: 'function main(data: unknown) { return { html: \'\', css: \'\' }; }' });
     const saved = await r.gateway.call(saveDraft, { params: { appId: made.app.id }, body: { definition: def as never, lockVersion: draft.lockVersion } }, r.cell.as(r.root));
     assert.ok(saved.findings.some((f) => f.code === 'variable_kind' && f.path.endsWith('.sources.0.variable')), JSON.stringify(saved.findings));
+
+    // ENG-843: a filter is checked as it runs: one reading what a person picked is found, saying what to use instead.
+    const def2 = structuredClone(saved.definition) as unknown as { variables: Record<string, Record<string, unknown>> };
+    def2.variables['sameRegion'] = { kind: 'objectSet', objectTypeId: r.type('supplier').id,
+      filter: { cel: 'picked != null && object.region == picked.region', properties: [r.prop('supplier', 'region')] } };
+    const again = await r.gateway.call(saveDraft, { params: { appId: made.app.id }, body: { definition: def2 as never, lockVersion: saved.lockVersion } }, r.cell.as(r.root));
+    const filterFinding = again.findings.find((f) => f.path === 'variables.sameRegion.filter.cel');
+    assert.match(filterFinding?.message ?? '', /reads picked, which a filter cannot.*objectViewEmbed/, JSON.stringify(again.findings));
   });
 
   test('a custom piece is drawn in the sandbox for an editor previewing its draft, said where it fails, and for no one else', async () => {

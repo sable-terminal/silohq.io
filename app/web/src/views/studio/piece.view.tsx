@@ -138,6 +138,23 @@ function rowsOf(rows: Answered) {
   };
 }
 
+/**
+ * ENG-843: what a piece is sent fits the request a Silo accepts (1 MB unless its operator allows more): where its sources'
+ * rows are more, the largest is halved until they fit, each keeping its total, so the piece knows there are more than it
+ * was given (as data.sources[<variable>].total says).
+ */
+const PIECE_ROWS_BYTES = 800_000;
+function fitted<T extends { rows: unknown[] }>(sources: Record<string, T>): Record<string, T> {
+  const out = Object.fromEntries(Object.entries(sources).map(([k, v]) => [k, { ...v, rows: [...v.rows] }])) as Record<string, T>;
+  const size = (v: T) => JSON.stringify(v.rows).length;
+  for (let guard = 0; guard < 40 && Object.values(out).reduce((n, v) => n + size(v), 0) > PIECE_ROWS_BYTES; guard += 1) {
+    const largest = Object.values(out).reduce((a, b) => (size(b) > size(a) ? b : a));
+    if (largest.rows.length <= 1) break;
+    largest.rows = largest.rows.slice(0, Math.floor(largest.rows.length / 2));
+  }
+  return out;
+}
+
 // ----------------------------------------------------------------------------- the piece
 
 export function CustomPiece({ w }: { w: Of<'custom'> }) {
@@ -168,7 +185,7 @@ function Drawing({ w, rows }: { w: Of<'custom'>; rows: Answered[] }) {
   }), [w.actions, actionTypes.data]);
 
   const input = useMemo(() => size === undefined ? undefined : {
-    sources: Object.fromEntries(w.sources.map((s, i) => [s.variable, rowsOf(rows[i]!)])),
+    sources: fitted(Object.fromEntries(w.sources.map((s, i) => [s.variable, rowsOf(rows[i]!)]))),
     selection: Object.fromEntries(w.sources.map((s) => [s.variable, [...(r.selections[s.variable] ?? [])]]).concat(
       w.emits?.selectionChanged === undefined ? [] : [[w.emits.selectionChanged, [...(r.selections[w.emits.selectionChanged] ?? [])]]])),
     actions: actions.map((a) => ({ name: a.name, label: a.label })),
