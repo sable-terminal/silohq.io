@@ -108,3 +108,22 @@ variable "deletion_protection" {
   type        = bool
   default     = true
 }
+
+variable "alert_emails" {
+  description = "Who is told of tickets and, until a paging tool is chosen, of pages (ENG-758)."
+  type        = list(string)
+  default     = []
+}
+
+variable "pagerduty_integration_key" {
+  description = "The paging tool's integration key, if it is PagerDuty (ENG-758: the company chooses the tool)."
+  type        = string
+  default     = ""
+  sensitive   = true
+}
+
+variable "log_retention_days" {
+  description = "How long the cell's logs are kept. 90 days; nothing in the spec or operations doc sets it."
+  type        = number
+  default     = 90
+}

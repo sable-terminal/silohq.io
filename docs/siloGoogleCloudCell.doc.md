@@ -30,6 +30,32 @@ One shared (commercial) cell, `uk-lon-1`, in London (europe-west2), across three
 **Not in this module.** The global tier (directory, status, fleet-control: GC4), the Data Silo's engines (GC5),
 outside services (GC6) and monitoring (GC7). BigQuery datasets and Warehouse keys are made by Silo at run time.
 
+## 1a. Monitoring and alerts (ENG-758, GC7)
+
+`deploy/gcp/cell/monitoring.tf`, as the operations doc sets them.
+
+- **What is measured.** Each process sends OpenTelemetry to the collector in the cell. The collector (GC2) sends
+  metrics to Cloud Monitoring as `workload.googleapis.com/<name>`, and turns spans into a duration metric.
+  - `silo.operations`, counted for every request a route answers, with its outcome: ok, refusal or error. A refusal
+    (a bound, shedding, an unreachable source) is a correct answer, not a failure.
+  - `silo.<gauge>` for each process signal: the same numbers the Fleet agent's release gates read.
+- **Objectives**, each over 28 days, with the operations doc's burn-rate alerts (page at 14.4 times over an hour and
+  five minutes, or 6 times over six hours and thirty minutes; ticket at once over three days):
+  - API availability, the gateway's public routes: 99.9% (99.95% in a dedicated cell);
+  - login availability, sign-in and the OIDC and SAML returns: 99.95%;
+  - Standard compile latency: 95% under 8 seconds.
+
+  The other latency objectives need two spans joined or source time taken out, which the collector cannot do. Until
+  the code reports them as metrics, they are read from traces in the weekly review.
+- **Pages:** the audit backlog (oldest event over 5 minutes, or anything dead-lettered), Redis keys without a TTL in
+  each store, any redaction match, and credential unwraps over three times this hour's median of the previous four
+  weeks. The release-gate page belongs to the global tier, where fleet-control holds the verdicts (GC4).
+- **From outside:** an uptime check on the app every minute, which pages when it fails from two places.
+- **Logs** are kept 90 days in a bucket in the cell's region, not in Google's global default bucket. Nothing in the
+  specification or the operations doc sets the period, so 90 days is a starting point.
+- **Paging.** Pages go to the paging tool when its key is set (`pagerduty_integration_key`), otherwise by email to
+  `alert_emails`. Which tool, and who is on call at launch, is the company's (operations doc, section 11).
+
 ## 2. Monthly cost
 
 Google's list prices for London (europe-west2), read from Google's pricing pages on 31 December 2026 in US dollars,
