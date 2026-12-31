@@ -147,6 +147,11 @@ export function checkResult(c: Computation, out: Table, inputs: ReadonlyMap<stri
   }
   for (const u of c.units) {
     const at = out.columns.indexOf(u.column);
+    // ENG-846: no rows, no figures to check (an empty result often has no columns at all).
+    if (at < 0 && out.rows.length === 0) {
+      checks.push({ name: `${u.column} is ${u.unit}`, must: true, passed: true, detail: 'no rows, so nothing to check', hint: 'no rows, so nothing to check' });
+      continue;
+    }
     if (at < 0) {
       checks.push({ name: `${u.column} is ${u.unit}`, must: true, passed: false, detail: `the result has no column ${u.column}`, hint: `the result has no column ${u.column}` });
       continue;
@@ -165,6 +170,8 @@ function stated(check: ComputeCheck, out: Table, inputs: ReadonlyMap<string, Tab
   const pass = (detail: string): Checked => ({ name: check.name, must: true, passed: true, detail, hint: detail });
   switch (check.kind) {
     case 'every_row': {
+      // ENG-846: met by every one of no rows.
+      if (out.rows.length === 0) return pass('no rows, so nothing to check');
       let compiled: ReturnType<typeof compileCel>;
       try { compiled = compileCel(check.cel, Object.fromEntries(out.columns.map((c) => [c, 'dyn' as const]))); } catch (error) {
         return fail(`its condition does not compile over the result's columns: ${(error as Error).message}`);

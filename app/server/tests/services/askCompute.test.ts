@@ -163,6 +163,16 @@ describe('Ask works out what a plan cannot (ENG-625)', () => {
     assert.match(JSON.stringify(r.modelRequests.at(-1)!.body), /The result's columns are supplier_id, total_units/);
   });
 
+  test('ENG-846: a result with no rows passes the checks it has nothing to apply to, written once', async () => {
+    const NONE = 'def main(rows):\n    return []\n';
+    r.modelReplies.push({ outcome: 'compute', needs: 'calculation' }, draft('Orders for over a thousand units', [{ op: 'code', language: 'python', source: NONE, seconds: 10 }],
+      [{ kind: 'every_row', name: 'Each order is named', cel: 'order_id != ""' }], [{ column: 'order_id', unit: 'text' }]));
+    const { turn } = await ask('Which orders were for more than a thousand units?');
+    assert.equal(turn.outcome, 'answer', JSON.stringify([turn.refusalReason, turn.narrowing, turn.computation?.attempts]));
+    assert.equal(turn.computation!.result!.total, 0);
+    assert.equal(turn.computation!.attempts.length, 1, 'not written again');
+  });
+
   test('ENG-839: a column named that is not at its step is written again told the columns that are, where Silo made them', async () => {
     const good = draft('Each supplier\'s units ordered', [BY_SUPPLIER, SORTED], [], [{ column: 'total_units', unit: 'count' }]);
     r.modelReplies.push({ outcome: 'compute', needs: 'calculation' }, draft('Each supplier\'s units ordered', [BY_SUPPLIER, { op: 'select', columns: [{ from: 'supplier_id' }, { from: 'units' }] }]), good);
