@@ -23,6 +23,7 @@ import { isApiError } from '../../api/client.api.ts';
 import { useData, useMutation, usePermits, useQuery } from '../../data/query.data.ts';
 import { hrefWith } from '../../utils/href.util.ts';
 import { Answer } from './thread.view.tsx';
+import { ASK_EXPORTS, useAskExport } from './askExport.view.ts';
 import { WithReferences } from './references.view.tsx';
 import { Replay, replayPoints } from './replay.view.tsx';
 import {
@@ -59,6 +60,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
   const edit = useMutation('editAskArtifact', { invalidates: ['readAskArtifact', 'listAskArtifacts'] });
   const show = useMutation('showAskArtifactVersion', { invalidates: ['readAskArtifact', 'listAskArtifacts'] });
   const keep = useMutation('keepAskArtifact', { invalidates: ['readAskArtifact', 'listAskArtifacts', 'listReports'] });
+  const exporting = useAskExport();
   const [renaming, setRenaming] = useState(false);
   const [draft, setDraft] = useState<{ style: 'heading' | 'paragraph'; after?: string | undefined } | undefined>();
   const [editing, setEditing] = useState<string | undefined>();
@@ -117,7 +119,7 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
     }
   };
   const handled = (error: unknown) => isApiError(error) && (error.code === 'ask.artifact_moved' || error.code === 'ask.artifact_report_changed');
-  const failure = [edit.error, show.error, keep.error, saveView.error, cron.error, describe.error].find((e) => e !== undefined && !handled(e));
+  const failure = [edit.error, show.error, keep.error, exporting.error, saveView.error, cron.error, describe.error].find((e) => e !== undefined && !handled(e));
   const save = async (e: Edit): Promise<boolean> => {
     const r = await edit.run({ params: { artifactId: a.id }, body: e });
     if (!r.ok) { failed(r.error); return false; }
@@ -178,6 +180,9 @@ function Pane({ threadId, artifact: a, onClose, refetch }: { threadId: string; a
           ) : (
             <Button size="sm" variant="primary" icon="document" pending={keep.pending} blocked={mayKeep.report} onClick={() => void keepIt('report', false)}>Keep as a report</Button>
           )}
+          {/* ENG-861: straight into Files, as a document or a spreadsheet, as Claude exports what it made. */}
+          <Menu label="Export" items={ASK_EXPORTS.map((x) => ({ label: x.label, icon: x.icon, disabled: exporting.pending, onSelect: () => void exporting.exportAs(a.id, x.format) }))}
+            renderTrigger={(props) => <Button {...props} size="sm" variant="ghost" icon="download" pending={exporting.pending}>Export</Button>} />
           <Menu label="More ways to keep it" items={[
             a.keptWorkbookId !== null
               ? { label: 'Update the workbook', icon: 'refresh', blocked: mayKeep.workbook, disabled: keep.pending, onSelect: () => void keepIt('workbook', false) }

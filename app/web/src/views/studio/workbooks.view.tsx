@@ -96,7 +96,8 @@ function overlayOf(doc: Doc, ranges: Ranges | undefined): { values: Map<string, 
   return { values, headers, live };
 }
 
-function WorkbookEditor({ workbookId }: { workbookId: string }) {
+/** ENG-861: also opened inside Ask's workspace (embedded), where Apps and tools' crumbs do not belong. */
+export function WorkbookEditor({ workbookId, embedded = false }: { workbookId: string; embedded?: boolean }) {
   const router = useRouter();
   const say = useToast();
   const read = useQuery('getWorkbook', { params: { workbookId } });
@@ -127,7 +128,7 @@ function WorkbookEditor({ workbookId }: { workbookId: string }) {
     : recalculate(doc.sheets.map((s) => ({ name: s.name, cells: s.cells })), today, overlay.values)), [doc, overlay, today]);
 
   if (w === undefined || doc === undefined || overlay === undefined) {
-    return <Page title="Workbook" crumbs={[{ label: 'Apps and tools' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}><QueryView query={read} what="The workbook">{() => null}</QueryView></Page>;
+    return <Page title="Workbook" crumbs={embedded ? [] : [{ label: 'Apps and tools' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}><QueryView query={read} what="The workbook">{() => null}</QueryView></Page>;
   }
   const owner = w.access === 'owner';
   const archived = w.archivedAt !== null;
@@ -197,7 +198,7 @@ function WorkbookEditor({ workbookId }: { workbookId: string }) {
   const refused = (ranges.data?.ranges ?? []).filter((r) => r.refused !== null);
   const truncated = (ranges.data?.ranges ?? []).filter((r) => r.truncated);
   return (
-    <Page title={w.name} documentTitle={w.name} width="full" crumbs={[{ label: 'Apps and tools' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}
+    <Page title={w.name} documentTitle={w.name} width="full" crumbs={embedded ? [] : [{ label: 'Apps and tools' }, { label: 'Workbooks', href: '/studio/workbooks/' }]}
       meta={<span className={styles.row}>{archived ? <Badge>Archived</Badge> : null}{!owner ? <Badge tone="info">{HELD[w.access]}</Badge> : null}{dirty ? <Badge tone="warn">Unsaved changes</Badge> : null}</span>}
       actions={
         <div className={styles.row}>

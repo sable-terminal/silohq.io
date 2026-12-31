@@ -296,7 +296,7 @@ export async function exportReport(deps: WorkspaceDeps, ctx: Keyed, id: string, 
   const bytes = renderDocument(format, { name: r.name, markings: markings.map((m) => m.name), computedAt, blocks: pdfBlocks });
   const file = await deps.services.call(createExport, {
     body: {
-      name: `${r.name.slice(0, 190)}.${DOCUMENT_FILES[format].extension}`, contentType: DOCUMENT_FILES[format].contentType as 'application/pdf', content: bytes.toString('base64'), source: { kind: 'report', reportId: r.id },
+      name: `${r.name.replace(/[.\s]+$/, '').slice(0, 190)}.${DOCUMENT_FILES[format].extension}`, contentType: DOCUMENT_FILES[format].contentType as 'application/pdf', content: bytes.toString('base64'), source: { kind: 'report', reportId: r.id },
       ...(folderId === undefined ? {} : { folderId }), inputs, printedMarkingIds: markings.map((m) => m.id), fieldPolicies: [], connectionIds: [],
     },
   }, { ...options, idempotencyKey: `report.${ctx.idempotencyKey ?? r.id}` });

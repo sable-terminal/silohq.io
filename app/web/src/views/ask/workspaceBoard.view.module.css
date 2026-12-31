@@ -183,6 +183,13 @@
   background: var(--surface);
 }
 
+/* A tile opened as a spreadsheet: the workbook editor, in the workspace. */
+.sheet {
+  flex: 1;
+  min-height: 0;
+  background: var(--bg);
+}
+
 /* The editor fills the workspace; its own frame is the workspace's. */
 .editor {
   display: flex;

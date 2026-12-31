@@ -16,7 +16,10 @@ import { ErrorMessage } from '../../components/states.component.tsx';
 import { useMutation, useQuery } from '../../data/query.data.ts';
 import { ResultByRef } from '../../results/result.result.tsx';
 import { formatDateTime } from '../../utils/format.util.ts';
+import { Menu } from '../../components/menu.component.tsx';
+import { WorkbookEditor } from '../studio/workbooks.view.tsx';
 import { ArtifactPane } from './artifact.view.tsx';
+import { ASK_EXPORTS, useAskExport } from './askExport.view.ts';
 import { Expired, readAgainOnce } from './thread.view.tsx';
 import styles from './workspaceBoard.view.module.css';
 
@@ -44,6 +47,19 @@ export function AskWorkspace({ threadId, artifactId, onOpen, onBack }: {
   const thread = useQuery('readAskThread', { params: { threadId } });
   const artifacts = useQuery('listAskArtifacts', { params: { threadId } });
   const [enlarged, setEnlarged] = useState<number | undefined>(undefined);
+  // ENG-861: a tile opened as a spreadsheet: the workbook it is kept as, worked on here.
+  const [sheet, setSheet] = useState<string | undefined>(undefined);
+
+  if (sheet !== undefined) {
+    return (
+      <section className={styles.workspace} aria-label="Workspace">
+        <div className={styles.back}>
+          <Button size="sm" variant="ghost" icon="arrowLeft" onClick={() => setSheet(undefined)}>All of this thread</Button>
+        </div>
+        <div className={styles.sheet}><WorkbookEditor workbookId={sheet} embedded /></div>
+      </section>
+    );
+  }
 
   if (artifactId !== undefined) {
     return (
@@ -80,7 +96,7 @@ export function AskWorkspace({ threadId, artifactId, onOpen, onBack }: {
       ) : (
         <div className={styles.tiles} data-enlarged={enlarged !== undefined ? '' : undefined}>
           {shown.map((turn, i) => (
-            <Tile key={turn.id} threadId={threadId} turn={turn} featured={i === 0} madeId={made.get(turn.sequence)} onOpen={onOpen}
+            <Tile key={turn.id} threadId={threadId} turn={turn} featured={i === 0} madeId={made.get(turn.sequence)} onOpen={onOpen} onSheet={setSheet}
               enlarged={enlarged === turn.sequence} onEnlarge={() => setEnlarged(enlarged === turn.sequence ? undefined : turn.sequence)} />
           ))}
         </div>
@@ -90,11 +106,18 @@ export function AskWorkspace({ threadId, artifactId, onOpen, onBack }: {
 }
 
 /** One thing Silo built: its question as its title, the answer as it is best shown, and what can be done with it. */
-function Tile({ threadId, turn, featured, madeId, onOpen, enlarged, onEnlarge }: {
+function Tile({ threadId, turn, featured, madeId, onOpen, onSheet, enlarged, onEnlarge }: {
   threadId: string; turn: Turn; featured: boolean; madeId: string | undefined; onOpen: (artifactId: string) => void;
-  enlarged: boolean; onEnlarge: () => void;
+  onSheet: (workbookId: string) => void; enlarged: boolean; onEnlarge: () => void;
 }) {
   const make = useMutation('makeAskArtifact', { invalidates: ['listAskArtifacts'] });
+  const out = useAskExport();
+  // What Ask made of this answer, made now if it has not been: what is opened, exported and kept.
+  const artifact = async (): Promise<string | undefined> => {
+    if (madeId !== undefined) return madeId;
+    const r = await make.run({ body: { threadId, sequence: turn.sequence } });
+    return r.ok ? r.data.id : undefined;
+  };
   const rerun = useMutation('rerunAskTurn', { refresh: false });
   const [resultRef, setResultRef] = useState(turn.resultRef);
   const [tried, setTried] = useState(false);
@@ -104,9 +127,13 @@ function Tile({ threadId, turn, featured, madeId, onOpen, enlarged, onEnlarge }:
     if (ref !== null) setResultRef(ref);
   });
   const open = async () => {
-    if (madeId !== undefined) return onOpen(madeId);
-    const r = await make.run({ body: { threadId, sequence: turn.sequence } });
-    if (r.ok) onOpen(r.data.id);
+    const id = await artifact();
+    if (id !== undefined) onOpen(id);
+  };
+  const sheet = async () => {
+    const id = await artifact();
+    const workbookId = id === undefined ? undefined : await out.asSheet(id);
+    if (workbookId !== undefined) onSheet(workbookId);
   };
   const title = turn.question ?? `Answer ${turn.sequence}`;
   return (
@@ -118,6 +145,11 @@ function Tile({ threadId, turn, featured, madeId, onOpen, enlarged, onEnlarge }:
         </div>
         <div className={styles.tileActions}>
           <Button size="sm" variant="secondary" icon="edit" pending={make.pending} blocked={make.blocked} onClick={() => void open()}>Open</Button>
+          <Button size="sm" variant="ghost" icon="table" pending={out.pending} onClick={() => void sheet()} title="Open it as a spreadsheet to calculate over">Spreadsheet</Button>
+          <Menu label="Export" items={ASK_EXPORTS.map((x) => ({
+            label: x.label, icon: x.icon, disabled: out.pending,
+            onSelect: () => void artifact().then((id) => (id === undefined ? undefined : out.exportAs(id, x.format))),
+          }))} renderTrigger={(props) => <IconButton {...props} size="sm" icon="download" label="Export" />} />
           <IconButton size="sm" icon={enlarged ? 'close' : 'arrowUpDown'} label={enlarged ? 'Back to every item' : 'Enlarge'} onClick={onEnlarge} />
         </div>
       </header>
@@ -128,6 +160,7 @@ function Tile({ threadId, turn, featured, madeId, onOpen, enlarged, onEnlarge }:
               refusal={rerun.data?.refusalReason ?? null} error={rerun.error} />} />
         )}
         {make.error !== undefined ? <ErrorMessage error={make.error} /> : null}
+        {out.error !== undefined ? <ErrorMessage error={out.error} /> : null}
       </div>
     </article>
   );

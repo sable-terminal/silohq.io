@@ -397,7 +397,7 @@ export async function exportWorkbook(deps: WorkspaceDeps, ctx: Keyed, id: string
     markings.map((m) => m.name), refused === 0 ? [] : [`${refused} live range${refused === 1 ? ' was' : 's were'} not read for you, so ${refused === 1 ? 'it is' : 'they are'} blank`]);
   const file = await deps.services.call(createExport, {
     body: {
-      name: `${w.name.slice(0, 190)}.xlsx`, contentType: XLSX, content: bytes.toString('base64'), source: { kind: 'workbook', workbookId: w.id },
+      name: `${w.name.replace(/[.\s]+$/, '').slice(0, 190)}.xlsx`, contentType: XLSX, content: bytes.toString('base64'), source: { kind: 'workbook', workbookId: w.id },
       ...(folderId === undefined ? {} : { folderId }), inputs, printedMarkingIds: markings.map((m) => m.id), fieldPolicies: [], connectionIds: [],
     },
   }, { ...options, idempotencyKey: `workbook.${ctx.idempotencyKey ?? w.id}` });
