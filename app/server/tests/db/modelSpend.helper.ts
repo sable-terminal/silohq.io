@@ -1,7 +1,8 @@
 // What an organisation's model calls have cost since a moment, read from platform.model_calls on a local Silo's database,
 // for a paid benchmark's ceiling (ENG-654): at Anthropic's list prices in US dollars, by the model each call named, its
 // thinking counted as output and its cached input as full-price input, so the figure errs high, never low. A model this
-// does not know is priced as the dearest, Opus.
+// does not know is priced as the dearest, Opus. Every call carries the 10% Claude costs at a regional or EU endpoint on
+// Vertex AI (ENG-577), where runs go since 1 Jan 2027, so a Vertex run is never under-counted either.
 
 import pg from 'pg';
 
@@ -12,6 +13,7 @@ const PRICES: { match: RegExp; inPerM: number; outPerM: number }[] = [
   { match: /opus/i, inPerM: 4, outPerM: 20 },
 ];
 const DEAREST = { inPerM: 8, outPerM: 40 };
+const REGIONAL_PREMIUM = 1.1;
 
 export async function spentUsd(databaseUrl: string, organisationId: string, since: Date): Promise<{ usd: number; calls: number }> {
   const client = new pg.Client({ connectionString: databaseUrl, connectionTimeoutMillis: 5_000 });
@@ -24,7 +26,7 @@ export async function spentUsd(databaseUrl: string, organisationId: string, sinc
     let calls = 0;
     for (const r of rows) {
       const price = PRICES.find((p) => p.match.test(r.model)) ?? DEAREST;
-      usd += (Number(r.input) * price.inPerM + Number(r.output) * price.outPerM) / 1_000_000;
+      usd += ((Number(r.input) * price.inPerM + Number(r.output) * price.outPerM) / 1_000_000) * REGIONAL_PREMIUM;
       calls += Number(r.calls);
     }
     return { usd, calls };

@@ -223,6 +223,12 @@ const PRICES: Record<string, { inputPerMillion: string; outputPerMillion: string
   'claude-opus-5-5': { inputPerMillion: '3.20', outputPerMillion: '16.00', cacheReadPerMillion: '0.16', cacheWritePerMillion: '4.00' },
 };
 const priced = (model: string) => (PRICES[model] === undefined ? {} : { pricing: PRICES[model] });
+// ENG-577: Claude at a regional or EU endpoint on Vertex AI costs 10% more than at the global one (Anthropic's Vertex
+// documentation), so a run's spend, and the ceilings read from it, count what is charged.
+const pricedRegional = (model: string) => {
+  const p = PRICES[model];
+  return p === undefined ? {} : { pricing: Object.fromEntries(Object.entries(p).map(([k, v]) => [k, (Number(v) * 1.1).toFixed(4)])) };
+};
 // The connector builder's model, and (the UI walkthrough) Ask's: questions compiled by the same model, so Ask can be used here too.
 // ENG-786: questions worked out in steps on Gemini 3.5 Flash, as the UK cell does (SILO_TRY_VERTEX_ADVANCED_MODEL); the rest on 2.5 Flash.
 const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number, model = process.env['SILO_TRY_VERTEX_MODEL'] ?? 'gemini-2.5-flash') => ({
@@ -240,7 +246,7 @@ const claudeRegion = process.env['SILO_TRY_CLAUDE_REGION'] ?? 'europe-west1';
 if (claudeKeyFile !== undefined && !existsSync(claudeKeyFile)) throw new Error(`SILO_TRY_CLAUDE_KEY_FILE: there is no file at ${claudeKeyFile}`);
 const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, effort: string, model = claudeModel) => (claudeOnVertex ? {
   role, provider: 'vertex_claude', endpoint: `https://${claudeRegion}-aiplatform.googleapis.com`, project: vertexProject, region: claudeRegion,
-  model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort, ...priced(model),
+  model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort, ...pricedRegional(model),
 } : {
   // Anthropic's own API on a personal key keeps what it is sent for a time: a route for this machine only (refused in production).
   role, provider: 'anthropic', endpoint: 'https://api.anthropic.com', region: 'global', model, zeroRetention: false, localTesting: true,
