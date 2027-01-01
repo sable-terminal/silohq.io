@@ -66,6 +66,8 @@ spec:
               value: /var/run/silo/secrets/db-svc_app
             - name: REDIS_DATA_URL_FILE
               value: /var/run/silo/secrets/redis-data-url
+            - name: DISCOVERY_SCAN_KEY_FILE
+              value: /var/run/silo/secrets/discovery-scan-key
           envFrom:
             - configMapRef:
                 name: silo-cell

@@ -1,0 +1,13 @@
+[
+  { "role": "connector_generation", "provider": "vertex_ai", "endpoint": "https://europe-west2-aiplatform.googleapis.com", "project": "PH_VERTEX_PROJECT", "region": "europe-west2",
+    "model": "gemini-2.5-flash", "zeroRetention": true, "auth": { "kind": "workload_identity" }, "timeoutMs": 240000, "maxOutputTokens": 65535 },
+  { "role": "compile", "provider": "vertex_ai", "endpoint": "https://europe-west2-aiplatform.googleapis.com", "project": "PH_VERTEX_PROJECT", "region": "europe-west2",
+    "model": "gemini-2.5-flash", "zeroRetention": true, "auth": { "kind": "workload_identity" }, "timeoutMs": 120000, "maxOutputTokens": 16384 },
+  { "role": "compile_advanced", "provider": "vertex_ai", "endpoint": "https://europe-west2-aiplatform.googleapis.com", "project": "PH_VERTEX_PROJECT", "region": "europe-west2",
+    "model": "gemini-3.5-flash", "zeroRetention": true, "auth": { "kind": "workload_identity" }, "timeoutMs": 180000, "maxOutputTokens": 32768 },
+  { "role": "document_extraction", "provider": "vertex_ai", "endpoint": "https://europe-west2-aiplatform.googleapis.com", "project": "PH_VERTEX_PROJECT", "region": "europe-west2",
+    "model": "gemini-2.5-flash", "zeroRetention": true, "auth": { "kind": "workload_identity" }, "timeoutMs": 120000, "maxOutputTokens": 16384,
+    "documentMediaTypes": ["text/plain", "application/pdf", "image/png", "image/jpeg"] },
+  { "role": "embedding", "provider": "vertex_ai", "endpoint": "https://europe-west2-aiplatform.googleapis.com", "project": "PH_VERTEX_PROJECT", "region": "europe-west2",
+    "model": "gemini-embedding-001", "zeroRetention": true, "auth": { "kind": "workload_identity" }, "timeoutMs": 60000, "dimensions": 1536, "embedBatch": 1 }
+]

@@ -42,8 +42,17 @@ locals {
     data-silo-proxy-tls-key    = ["app"]
   }
 
+  # The cell's own signing keys (Ed25519): actions signs every write the Silo Agent makes and discovery every scan it
+  # runs (spec 10.4, 10.5); connect-runtime hands the public halves to agents (deploy/k8s/generate.ts, OWN).
+  signing = {
+    execution-grant = ["app"]
+    discovery-scan  = ["app"]
+  }
+
   secret_readers = merge(
     { for login, l in local.db_logins : "db-${login}" => l.workloads },
+    { for name, ws in local.signing : "${name}-key" => ws },
+    { for name, ws in local.signing : "${name}-public-key" => ws },
     { for name, ws in local.generated : name => ws },
     { for name, ws in local.supplied : name => ws },
     { for name in keys(local.redis) : "redis-${name}-url" => ["app", "credential", "files", "siloes", "model-gateway", "workers", "warehouse-provisioner"] },
@@ -96,6 +105,23 @@ resource "google_secret_manager_secret_version" "db" {
   for_each    = local.db_logins
   secret      = google_secret_manager_secret.cell["db-${each.key}"].id
   secret_data = "postgres://${each.key}:${random_password.db[each.key].result}@${local.db_hosts[each.value.instance]}:5432/${google_sql_database.control.name}?sslmode=require"
+}
+
+resource "tls_private_key" "signing" {
+  for_each  = local.signing
+  algorithm = "ED25519"
+}
+
+resource "google_secret_manager_secret_version" "signing_private" {
+  for_each    = local.signing
+  secret      = google_secret_manager_secret.cell["${each.key}-key"].id
+  secret_data = tls_private_key.signing[each.key].private_key_pem
+}
+
+resource "google_secret_manager_secret_version" "signing_public" {
+  for_each    = local.signing
+  secret      = google_secret_manager_secret.cell["${each.key}-public-key"].id
+  secret_data = tls_private_key.signing[each.key].public_key_pem
 }
 
 resource "google_secret_manager_secret_version" "generated" {

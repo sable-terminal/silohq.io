@@ -1,0 +1,88 @@
+{
+  "comment": "The pilot host's processes (ENG-866): the cell's services grouped so one machine runs them. A group shares one database login, so each service keeps the privileges it has in a cell. Every cell service is in a group or in leftOut, with the reason; deploy/k8s/generate.ts refuses otherwise.",
+  "processes": {
+    "edge": [
+      "gateway",
+      "policy",
+      "oauth",
+      "notify",
+      "render",
+      "files"
+    ],
+    "auth": [
+      "auth"
+    ],
+    "credential": [
+      "credential"
+    ],
+    "audit": [
+      "audit"
+    ],
+    "model-gateway": [
+      "model-gateway"
+    ],
+    "outbox-relay": [
+      "outbox-relay"
+    ],
+    "platform": [
+      "tenant-migrations",
+      "maintenance"
+    ],
+    "billing": [
+      "billing"
+    ],
+    "catalogue": [
+      "catalogue"
+    ],
+    "core": [
+      "ontology",
+      "compile",
+      "planner",
+      "executor",
+      "resolution",
+      "workspace",
+      "ask",
+      "canvas-layout",
+      "studio",
+      "lineage",
+      "search",
+      "recognition",
+      "simulation",
+      "expression-evaluator",
+      "pushdown-compiler",
+      "approvals",
+      "actions",
+      "revert",
+      "visual-builder",
+      "fde-orchestrator",
+      "org-export"
+    ],
+    "connect": [
+      "connect-registry",
+      "connect-runtime",
+      "change-stream",
+      "state-plane",
+      "conformance",
+      "connector-maintenance",
+      "discovery",
+      "connector-builder",
+      "schema-inference",
+      "siloes-capture",
+      "siloes-import",
+      "scheduler",
+      "metering"
+    ]
+  },
+  "leftOut": {
+    "fleet-control": "no global tier yet: releases are applied by deploy/pilot's script",
+    "import-loader": "Silo's own BigQuery, which the pilot host does not have",
+    "index-builder": "Silo's own BigQuery, which the pilot host does not have",
+    "bigquery-metering": "Silo's own BigQuery, which the pilot host does not have",
+    "warehouse-provisioner": "the Warehouse, after revenue with the full cell",
+    "warehouse-schema": "the Warehouse, after revenue with the full cell",
+    "warehouse-sync": "the Warehouse, after revenue with the full cell",
+    "warehouse-reconcile": "the Warehouse, after revenue with the full cell",
+    "warehouse-access": "the Warehouse, after revenue with the full cell",
+    "admin-portal": "the staff console needs the staff Google sign-in (ENG-750), which Tommy sets up; added once it exists"
+  }
+}

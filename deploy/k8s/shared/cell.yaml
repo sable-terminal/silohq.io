@@ -9,6 +9,8 @@ data:
   SILO_ENV: production
   SILO_CELL_ID: PH_CELL_ID
   SILO_CELL_KIND: PH_CELL_KIND
+  SILO_RESIDENCY: PH_RESIDENCY
+  SILO_BUILD_TARGET: commercial
   SILO_HOSTING: gke
   SILO_RELEASE: set-by-fleet
   GATEWAY_PUBLIC_ORIGIN: https://PH_GATEWAY_HOST
@@ -16,8 +18,10 @@ data:
   TRUST_PROXY_HOPS: "1"
   SERVICE_URL_TEMPLATE: https://{service}:8080
   DURABLE_BUS: jetstream
-  NATS_LIVE_URL: nats://nats.silo.svc:4222
-  NATS_DURABLE_URL: nats://nats.silo.svc:4222
+  # Production reaches the bus over TLS (index.config); NATS's certificate is issued by the cell's CA (infra.yaml).
+  NATS_LIVE_URL: tls://nats.silo.svc:4222
+  NATS_DURABLE_URL: tls://nats.silo.svc:4222
+  NATS_CA_FILE: /var/run/silo/tls/ca.crt
   KMS_PROVIDER: gcp_kms
   KMS_IMPORT_KEY_URI: PH_KMS_IMPORT_KEY_URI
   KMS_DIRECTORY_KEY_URI: PH_KMS_DIRECTORY_KEY_URI
@@ -27,6 +31,7 @@ data:
   OBJECT_BUCKET_BACKUP: silo-PH_CELL_ID-backup
   CONNECT_CELL_NETWORKS: PH_CELL_NETWORKS
   OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector.silo.svc:4318
-  SANDBOX_RUNNER_URL: https://sandbox-runner.silo-sandbox.svc:8080
+  # The runner holds nothing and is reached only from Silo's namespace, over HTTP (infra/sandboxPods.infra.ts serviceUrls).
+  SANDBOX_RUNNER_URL: http://sandbox-runner.silo-sandbox.svc:8080
   FLEET_SANDBOX_NAMESPACE: silo-sandbox
   LOG_LEVEL: info

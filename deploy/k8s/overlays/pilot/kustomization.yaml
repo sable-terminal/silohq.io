@@ -1,0 +1,114 @@
+# The pilot host (ENG-866): a commercial cell on one machine, single-node k3s, until revenue pays for the full cell.
+# The cell's own services (processes.yaml, generated from processes.json by deploy/k8s/generate.ts), its stores in the
+# cluster (stores.yaml) and its way in (edge.yaml); what differs from a cell is patched here. Values come from
+# deploy/pilot's install script through render.sh.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../shared, processes.yaml, stores.yaml, edge.yaml]
+configMapGenerator:
+  - name: silo-model-routes
+    namespace: silo
+    files: [routes.json]
+    options: { disableNameSuffixHash: true }
+images:
+  - name: silo-server
+    newName: PH_SERVER_IMAGE_NAME
+    digest: PH_SERVER_IMAGE_DIGEST
+patches:
+  - target: { kind: ConfigMap, name: silo-cell }
+    patch: |
+      - { op: replace, path: /data/SILO_HOSTING, value: conformant_kubernetes }
+      - { op: replace, path: /data/SILO_RELEASE, value: PH_RELEASE }
+      - { op: add, path: /data/SILO_APP_ORIGIN, value: "https://PH_GATEWAY_HOST" }
+      - { op: add, path: /data/PG_SSL, value: verify-full }
+      - { op: add, path: /data/PG_SSL_CA_FILE, value: /var/run/silo/tls/ca.crt }
+      - { op: add, path: /data/REDIS_CA_FILE, value: /var/run/silo/tls/ca.crt }
+      - { op: remove, path: /data/OTEL_EXPORTER_OTLP_ENDPOINT }
+      - { op: add, path: /data/OBJECT_STORE, value: gcs }
+      - { op: replace, path: /data/OBJECT_BUCKET_FILES, value: PH_BUCKET_PREFIX-files }
+      - { op: replace, path: /data/OBJECT_BUCKET_SILOES, value: PH_BUCKET_PREFIX-siloes }
+      - { op: replace, path: /data/OBJECT_BUCKET_TILES, value: PH_BUCKET_PREFIX-tiles }
+      - { op: replace, path: /data/OBJECT_BUCKET_BACKUP, value: PH_BUCKET_PREFIX-backup }
+      # Google's services (Cloud KMS, Cloud Storage, Vertex AI) as the machine's service account, through its metadata
+      # server; a laptop proof names a stand-in that hands out the operator's gcloud token (deploy/pilot/mac.sh).
+      - { op: add, path: /data/GCE_METADATA_HOST, value: PH_METADATA_HOST }
+      - { op: add, path: /data/BREACH_LIST_DIR, value: /var/lib/silo/breach-list }
+      # Connections' OAuth sign-ins come back through the gateway, as on a laptop (a cell has oauth.<cell>.<domain>).
+      - { op: add, path: /data/OAUTH_REDIRECT_URI, value: "https://PH_GATEWAY_HOST/connect/oauth/" }
+      - { op: add, path: /data/NOTIFY_LINK_BASE_URL, value: "https://PH_GATEWAY_HOST" }
+      - { op: add, path: /data/NOTIFY_FROM_ADDRESS, value: PH_MAIL_FROM }
+      # What Silo charges a month for a GiB an organisation's Siloes keep (spec 67, 68), as npm run try sets them.
+      - { op: add, path: /data/SILOES_POSTGRES_PRICE_PER_GIB_MONTH, value: "0.20" }
+      - { op: add, path: /data/SILOES_STORAGE_PRICE_PER_GIB_MONTH, value: "0.02" }
+  # One NATS server, not a cluster of three.
+  - target: { kind: ConfigMap, name: nats }
+    patch: |
+      - op: replace
+        path: /data/nats.conf
+        value: |
+          port: 4222
+          http_port: 8222
+          server_name: nats-0
+          jetstream { store_dir: /data, max_file_store: 10Gi, max_memory_store: 256Mi }
+          tls { cert_file: /etc/nats/tls/tls.crt, key_file: /etc/nats/tls/tls.key, ca_file: /etc/nats/tls/ca.crt }
+  - target: { kind: StatefulSet, name: nats }
+    patch: |
+      - { op: replace, path: /spec/replicas, value: 1 }
+      - { op: remove, path: /spec/template/spec/topologySpreadConstraints }
+      - { op: replace, path: /spec/template/spec/containers/0/resources, value: { requests: { cpu: 50m, memory: 64Mi }, limits: { memory: 512Mi } } }
+      - { op: remove, path: /spec/volumeClaimTemplates/0/spec/storageClassName }
+      - { op: replace, path: /spec/volumeClaimTemplates/0/spec/resources/requests/storage, value: 10Gi }
+  # No collector on one machine: processes log to standard output, which the host keeps.
+  - target: { kind: Deployment, name: otel-collector }
+    patch: |
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: otel-collector, namespace: silo }
+  - target: { kind: Service, name: otel-collector }
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: Service
+      metadata: { name: otel-collector, namespace: silo }
+  - target: { kind: ConfigMap, name: otel-collector }
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: ConfigMap
+      metadata: { name: otel-collector, namespace: silo }
+  - target: { kind: ServiceAccount, name: silo-telemetry }
+    patch: |
+      $patch: delete
+      apiVersion: v1
+      kind: ServiceAccount
+      metadata: { name: silo-telemetry, namespace: silo }
+  - target: { kind: NetworkPolicy, name: otel-collector }
+    patch: |
+      $patch: delete
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: { name: otel-collector, namespace: silo }
+  # The gateway's public certificate (edge.yaml).
+  - target: { kind: Deployment, name: edge }
+    patch: |
+      - { op: add, path: /spec/template/spec/volumes/-, value: { name: public-tls, secret: { secretName: silo-public-tls } } }
+      - { op: add, path: /spec/template/spec/containers/0/volumeMounts/-, value: { name: public-tls, mountPath: /var/run/silo/public-tls, readOnly: true } }
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: GATEWAY_TLS_CERT_FILE, value: /var/run/silo/public-tls/tls.crt } }
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: GATEWAY_TLS_KEY_FILE, value: /var/run/silo/public-tls/tls.key } }
+      # The mail relay, for notify alone (its password is in this process's Secret, smtp-password).
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: SMTP_HOST, value: PH_SMTP_HOST } }
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: SMTP_PORT, value: "587" } }
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: SMTP_USERNAME, value: PH_SMTP_USERNAME } }
+  # The models, from routes.json (Gemini on Vertex AI in London, as the UK cell routes it; Claude on Vertex AI's eu
+  # multi-region once its quota is granted, ENG-577), reached as the machine's own service account.
+  - target: { kind: Deployment, name: model-gateway }
+    patch: |
+      - { op: add, path: /spec/template/spec/volumes/-, value: { name: model-routes, configMap: { name: silo-model-routes } } }
+      - { op: add, path: /spec/template/spec/containers/0/volumeMounts/-, value: { name: model-routes, mountPath: /etc/silo/model-routes, readOnly: true } }
+      - { op: add, path: /spec/template/spec/containers/0/env/-, value: { name: MODEL_ROUTES_FILE, value: /etc/silo/model-routes/routes.json } }
+  # The Pwned Passwords dataset, kept on the machine's disk (deploy/pilot/install.sh fetches it once).
+  - target: { kind: Deployment, name: auth }
+    patch: |
+      - { op: add, path: /spec/template/spec/volumes/-, value: { name: breach-list, persistentVolumeClaim: { claimName: silo-breach-list, readOnly: true } } }
+      - { op: add, path: /spec/template/spec/containers/0/volumeMounts/-, value: { name: breach-list, mountPath: /var/lib/silo/breach-list, readOnly: true } }

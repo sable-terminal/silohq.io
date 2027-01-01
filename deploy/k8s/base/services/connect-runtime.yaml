@@ -68,6 +68,10 @@ spec:
               value: /var/run/silo/secrets/redis-data-url
             - name: AGENT_ENDPOINT_TLS_KEY_FILE
               value: /var/run/silo/secrets/agent-endpoint-tls-key
+            - name: EXECUTION_GRANT_PUBLIC_KEY_FILE
+              value: /var/run/silo/secrets/execution-grant-public-key
+            - name: DISCOVERY_SCAN_PUBLIC_KEY_FILE
+              value: /var/run/silo/secrets/discovery-scan-public-key
           envFrom:
             - configMapRef:
                 name: silo-cell

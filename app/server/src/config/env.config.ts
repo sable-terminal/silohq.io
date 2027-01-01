@@ -35,7 +35,9 @@ export function readSecret(env: Env, name: string, problems: string[]): string |
   }
   if (file === undefined) return direct === '' ? undefined : direct;
   try {
-    return readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+    // An empty file is unset, as an empty variable is: an installer leaves one where a supplier's key is not given yet.
+    const value = readFileSync(file, 'utf8').replace(/\r?\n$/, '');
+    return value === '' ? undefined : value;
   } catch {
     problems.push(`${name}_FILE: cannot read the file`);
     return undefined;

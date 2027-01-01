@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, test } from 'node:test';
 import { ConfigError, loadConfig, type Env } from '../../src/config/index.config.ts';
+import { readSecret } from '../../src/config/env.config.ts';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'silo-config-'));
 const file = (name: string, content: string): string => {
@@ -84,6 +85,15 @@ describe('configuration', () => {
     const config = loadConfig({ ...base, KMS_LOCAL_KEY: undefined, KMS_LOCAL_KEY_FILE: file('kek', `${KEY}\n`) });
     assert.equal(config.kms?.localKey?.length, 32);
     assert.ok(problemsOf({ ...base, KMS_LOCAL_KEY_FILE: file('kek2', KEY) }).some((p) => p.includes('not both')));
+  });
+
+  test('an empty secret file is unset, as an empty variable is (a supplier\'s key not given yet)', () => {
+    const problems: string[] = [];
+    assert.equal(readSecret({ SMTP_PASSWORD_FILE: file('smtp', '\n') }, 'SMTP_PASSWORD', problems), undefined);
+    assert.equal(readSecret({ SMTP_PASSWORD: '' }, 'SMTP_PASSWORD', problems), undefined);
+    assert.equal(readSecret({ SMTP_PASSWORD_FILE: file('smtp2', 'pw\n') }, 'SMTP_PASSWORD', problems), 'pw');
+    assert.deepEqual(problems, []);
+    assert.ok(problemsOf({ ...base, KMS_LOCAL_KEY: undefined, KMS_LOCAL_KEY_FILE: file('kek3', '') }).some((p) => p.startsWith('KMS_LOCAL_KEY')));
   });
 
   test('production refuses a local key, plain-text transport and a missing release', () => {

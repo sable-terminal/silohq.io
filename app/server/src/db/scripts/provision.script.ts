@@ -9,6 +9,8 @@
 //
 // Usage:
 //   CELL_MIGRATE_URL=... npm run provision -- cell --local [--cell uk-lon-1]
+//   CELL_MIGRATE_URL=... SILO_CELL_ID=… SILO_CELL_KIND=… SILO_RESIDENCY=… SILO_HOSTING=… \
+//     npm run provision -- cell --installed --location London --hostname app.uk-lon-1.silohq.io
 //   CELL_MIGRATE_URL=... npm run provision -- key --provider local --key-uri local:dev
 //   CELL_MIGRATE_URL=... PROVISION_PASSWORD=... npm run provision -- organisation \
 //     --slug acme --name "Acme Ltd" --email ada@acme.example --first-name Ada --last-name Lovelace \
@@ -59,6 +61,21 @@ export async function provisionLocalCell(db: Queryable, cellId: string): Promise
     `insert into platform.cells (id, kind, residency, location, hosting, hostname, is_local, status, placement_open)
      values ($1, 'commercial', 'uk', 'Local development', 'gke', $2, true, 'active', true)
      on conflict (id) do nothing`, [cellId, `${cellId}.silohq.io`]);
+}
+
+export interface InstalledCell { cellId: string; kind: string; residency: string; location: string; hosting: string; hostname: string }
+
+/**
+ * A cell that installs itself, with no Fleet to register it (the pilot host, ENG-866; deploy/pilot/install.ts): its own
+ * row, as it is, open to new organisations. Run again, it keeps the row and corrects what changed.
+ */
+export async function provisionInstalledCell(db: Queryable, cell: InstalledCell): Promise<void> {
+  await db.query(
+    `insert into platform.cells (id, kind, residency, location, hosting, hostname, is_local, status, placement_open)
+     values ($1, $2, $3, $4, $5, $6, false, 'active', true)
+     on conflict (id) do update set kind = excluded.kind, residency = excluded.residency, location = excluded.location,
+       hosting = excluded.hosting, hostname = excluded.hostname, is_local = false`,
+    [cell.cellId, cell.kind, cell.residency, cell.location, cell.hosting, cell.hostname]);
 }
 
 /** The local cell in the directory too, so its organisations route (Fleet registers real cells). */
@@ -165,8 +182,16 @@ async function main(): Promise<void> {
   await client.connect();
   try {
     await client.query('set role silo_migrate');
-    if (command === 'cell') {
-      if (!args.includes('--local')) throw new Error('only a local cell is provisioned here (--local); Fleet registers real cells');
+    if (command === 'cell' && args.includes('--installed')) {
+      const need = (name: string) => { const v = process.env[name]; if (!v) throw new Error(`${name} must be set`); return v; };
+      const cell = {
+        cellId: need('SILO_CELL_ID'), kind: need('SILO_CELL_KIND'), residency: need('SILO_RESIDENCY'), hosting: need('SILO_HOSTING'),
+        location: option(args, 'location'), hostname: option(args, 'hostname'),
+      };
+      await withTransaction(client, {}, (db) => provisionInstalledCell(db, cell));
+      console.log(`cell ${cell.cellId} is registered at ${cell.hostname}`);
+    } else if (command === 'cell') {
+      if (!args.includes('--local')) throw new Error('only a local cell (--local) or one installing itself (--installed) is provisioned here; Fleet registers the rest');
       const cellId = option(args, 'cell', process.env['SILO_CELL_ID'] ?? 'uk-lon-1');
       await withTransaction(client, {}, (db) => provisionLocalCell(db, cellId));
       console.log(`cell ${cellId} is registered`);

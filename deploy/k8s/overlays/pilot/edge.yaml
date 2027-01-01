@@ -1,0 +1,43 @@
+# The pilot host's way in (ENG-866): people reach the gateway on 443 of the machine, through k3s's own load balancer,
+# and the gateway terminates TLS itself (spec 7.3). Its certificate comes from cert-manager: Let's Encrypt on the host
+# (HTTP-01 through k3s's Traefik on port 80, no contact email given), or a self-signed one when proven on a laptop.
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: silo-public-self-signed
+  namespace: silo
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: silo-public-letsencrypt
+  namespace: silo
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    privateKeySecretRef: { name: silo-public-letsencrypt-account }
+    solvers:
+      - http01: { ingress: { ingressClassName: traefik } }
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: silo-public-tls
+  namespace: silo
+spec:
+  secretName: silo-public-tls
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  dnsNames: [PH_PUBLIC_NAME]
+  issuerRef: { name: PH_PUBLIC_ISSUER, kind: Issuer }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway-public
+  namespace: silo
+spec:
+  type: LoadBalancer
+  selector: { silo.io/process: edge }
+  ports: [{ name: https, port: 443, targetPort: public }]

@@ -25,7 +25,7 @@ The cell's kind (`commercial` or `dedicated`) is a value in `cell.env`, not an o
 ## Making and installing a cell's manifests
 
 1. **Generate** after any change to the services: `cd app/server && node ../../deploy/k8s/generate.ts`.
-2. **Values:** `cell.env`, one `NAME=value` a line, from `deploy/gcp/cell`'s outputs: `PH_CELL_ID`, `PH_CELL_KIND`,
+2. **Values:** `cell.env`, one `NAME=value` a line, from `deploy/gcp/cell`'s outputs: `PH_CELL_ID`, `PH_CELL_KIND`, `PH_RESIDENCY`,
    `PH_PROJECT_ID`, `PH_GATEWAY_HOST`, `PH_KMS_IMPORT_KEY_URI`, `PH_KMS_DIRECTORY_KEY_URI`, `PH_CELL_NETWORKS`, `PH_AGENT_ADDRESS`. `gke-private`
    adds `PH_CUSTOMER_PROJECT`; `on-site` adds `PH_REGISTRY` and `PH_STORAGE_CLASS`.
 3. **Render:** `deploy/k8s/render.sh gke-public cell.env > cell.yaml`. It refuses while any value is missing.
@@ -38,6 +38,14 @@ The cell's kind (`commercial` or `dedicated`) is a value in `cell.env`, not an o
    5. `kubectl apply -f cell.yaml`.
    6. The first release through fleet-control (GC4): it sets every Deployment's image by digest, runs the migration
       Job and keeps the release ConfigMaps.
+
+## The pilot host
+
+`overlays/pilot` runs the same services on one machine (ENG-866; `deploy/pilot/README.md`), grouped into processes by
+`overlays/pilot/processes.json`, which `generate.ts` turns into `processes.yaml` and `secrets.json`. Making it run found
+what the cell's manifests lacked, now fixed here for every overlay: `SILO_RESIDENCY` and `SILO_BUILD_TARGET`, NATS over
+TLS (production refuses `nats://`), the sandbox runner's address (it serves plain HTTP in its own namespace), and the
+cell's two signing keys (execution grants and discovery scans, also made by `deploy/gcp/cell/secrets.tf`).
 
 ## Checked, and not yet
 

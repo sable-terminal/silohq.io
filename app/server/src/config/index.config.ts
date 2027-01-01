@@ -473,7 +473,8 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
     actions: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
     approvals: [[c.postgres.controlUrl, 'PG_CONTROL_URL']],
     revert: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL']],
-    catalogue: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL'], [c.catalogue?.databaseUrl, 'CATALOGUE_DATABASE_URL']],
+    // The catalogue keeps nothing in Redis (its needs are the control plane only; ENG-866 found the two disagreeing).
+    catalogue: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.catalogue?.databaseUrl, 'CATALOGUE_DATABASE_URL']],
     oauth: [[c.postgres.controlUrl, 'PG_CONTROL_URL'], [c.redis.data, 'REDIS_DATA_URL'], [c.connect.oauthRedirectUri, 'OAUTH_REDIRECT_URI']],
     // The staff console (spec 13): break-glass sessions and operators in the control plane;
     // staff sessions in redis-session; sign-in flows and rate limits in redis-data.

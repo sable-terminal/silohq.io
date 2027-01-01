@@ -1,0 +1,203 @@
+# The pilot host's stores (ENG-866), in the cluster on the machine's own disk, where a cell has Cloud SQL and
+# Memorystore: Postgres (with pgvector) and Redis, each over TLS with a certificate from the cell's CA, so production's
+# rules hold (PG_SSL verify-full, rediss://). Passwords are the cluster's own Secrets, made by deploy/pilot/install.sh.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: silo-tls-postgres
+  namespace: silo
+spec:
+  secretName: silo-tls-postgres
+  duration: 720h
+  renewBefore: 240h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  commonName: postgres
+  dnsNames: [postgres, postgres.silo.svc, postgres.silo.svc.cluster.local]
+  usages: [server auth]
+  issuerRef: { name: silo-cell-ca, kind: Issuer }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: postgres
+  namespace: silo
+data:
+  # Only TLS from the network, with a password; the container's own socket for its administrator.
+  pg_hba.conf: |
+    local     all  all                peer
+    hostnossl all  all  0.0.0.0/0     reject
+    hostnossl all  all  ::/0          reject
+    hostssl   all  all  0.0.0.0/0     scram-sha-256
+    hostssl   all  all  ::/0          scram-sha-256
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: silo
+spec:
+  selector: { app.kubernetes.io/name: postgres }
+  ports: [{ name: postgres, port: 5432 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: silo
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector: { matchLabels: { app.kubernetes.io/name: postgres } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: postgres, app.kubernetes.io/part-of: silo-infra }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 999, fsGroup: 999, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16@sha256:0dd3149a06e4579a0d70d8fef9945636cd514005e7237deb27f9b67886f8dc4f
+          args:
+            - -c
+            - ssl=on
+            - -c
+            - ssl_cert_file=/etc/postgres/tls/tls.crt
+            - -c
+            - ssl_key_file=/etc/postgres/tls/tls.key
+            - -c
+            - ssl_min_protocol_version=TLSv1.2
+            - -c
+            - hba_file=/etc/postgres/config/pg_hba.conf
+            - -c
+            - password_encryption=scram-sha-256
+            - -c
+            - max_connections=300
+            - -c
+            - shared_buffers=PH_PG_SHARED_BUFFERS
+            - -c
+            - effective_cache_size=PH_PG_CACHE_SIZE
+          env:
+            - { name: POSTGRES_USER, value: postgres }
+            - { name: POSTGRES_PASSWORD_FILE, value: /etc/postgres/admin/password }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports: [{ containerPort: 5432 }]
+          readinessProbe: { exec: { command: [pg_isready, -U, postgres, -h, 127.0.0.1] }, periodSeconds: 5 }
+          livenessProbe: { exec: { command: [pg_isready, -U, postgres, -h, 127.0.0.1] }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 100m, memory: 512Mi }, limits: { memory: PH_PG_MEMORY } }
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: config, mountPath: /etc/postgres/config, readOnly: true }
+            - { name: tls, mountPath: /etc/postgres/tls, readOnly: true }
+            - { name: admin, mountPath: /etc/postgres/admin, readOnly: true }
+            - { name: run, mountPath: /var/run/postgresql }
+      volumes:
+        - { name: config, configMap: { name: postgres } }
+        # Root-owned and group-readable (0440): Postgres accepts a key owned by root with no access for others.
+        - { name: tls, secret: { secretName: silo-tls-postgres, defaultMode: 0440 } }
+        - { name: admin, secret: { secretName: silo-postgres-admin, defaultMode: 0440 } }
+        - { name: run, emptyDir: {} }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: PH_PG_DISK } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres
+  namespace: silo
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: postgres } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/part-of: silo } } }, { podSelector: { matchLabels: { app.kubernetes.io/part-of: silo-jobs } } }]
+      ports: [{ port: 5432 }]
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: silo-tls-redis
+  namespace: silo
+spec:
+  secretName: silo-tls-redis
+  duration: 720h
+  renewBefore: 240h
+  privateKey: { algorithm: ECDSA, size: 256 }
+  commonName: redis
+  dnsNames: [redis, redis.silo.svc, redis.silo.svc.cluster.local]
+  usages: [server auth]
+  issuerRef: { name: silo-cell-ca, kind: Issuer }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: silo
+spec:
+  selector: { app.kubernetes.io/name: redis }
+  ports: [{ name: redis, port: 6379 }]
+---
+# One Redis for a cell's three (session, data, state), as databases 0, 1 and 2; appended to disk, never evicting, as
+# sessions and idempotency keys must not vanish under memory pressure.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: redis
+  namespace: silo
+spec:
+  serviceName: redis
+  replicas: 1
+  selector: { matchLabels: { app.kubernetes.io/name: redis } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: redis, app.kubernetes.io/part-of: silo-infra }
+    spec:
+      securityContext: { runAsNonRoot: true, runAsUser: 999, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: redis
+          image: redis:7.4-alpine@sha256:7b1753b4c5ad8458906c272a8132b8c15f5557b000379eb115fb239706a384b7
+          command: [sh, -c]
+          args:
+            - >-
+              exec redis-server --port 0 --tls-port 6379
+              --tls-cert-file /etc/redis/tls/tls.crt --tls-key-file /etc/redis/tls/tls.key --tls-ca-cert-file /etc/redis/tls/ca.crt
+              --tls-auth-clients no --requirepass "$(cat /etc/redis/auth/password)"
+              --appendonly yes --appendfsync everysec --dir /data
+              --maxmemory PH_REDIS_MEMORY --maxmemory-policy noeviction
+          ports: [{ containerPort: 6379 }]
+          readinessProbe:
+            exec: { command: [sh, -c, 'redis-cli --tls --cacert /etc/redis/tls/ca.crt -h 127.0.0.1 -a "$(cat /etc/redis/auth/password)" --no-auth-warning ping | grep -q PONG'] }
+            periodSeconds: 5
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 1Gi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: tls, mountPath: /etc/redis/tls, readOnly: true }
+            - { name: auth, mountPath: /etc/redis/auth, readOnly: true }
+      volumes:
+        - { name: tls, secret: { secretName: silo-tls-redis, defaultMode: 0440 } }
+        - { name: auth, secret: { secretName: silo-redis-auth, defaultMode: 0440 } }
+  volumeClaimTemplates:
+    - metadata: { name: data }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 5Gi } } }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: redis
+  namespace: silo
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: redis } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app.kubernetes.io/part-of: silo } } }]
+      ports: [{ port: 6379 }]
+---
+# The Pwned Passwords dataset auth checks new passwords against (spec 55.3), fetched once by deploy/pilot/install.sh.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: silo-breach-list
+  namespace: silo
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: { requests: { storage: 60Gi } }
