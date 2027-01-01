@@ -1,5 +1,5 @@
 // What an organisation's model calls have cost since a moment, read from platform.model_calls on a local Silo's database,
-// for a paid benchmark's ceiling (ENG-654): at Anthropic's list prices in US dollars, by the model each call named, its
+// for a paid benchmark's ceiling (ENG-654): at Anthropic's (or Google's, for Gemini) list prices in US dollars, by the model each call named, its
 // thinking counted as output and its cached input as full-price input, so the figure errs high, never low. A model this
 // does not know is priced as the dearest, Opus. Every call carries the 10% Claude costs at a regional or EU endpoint on
 // Vertex AI (ENG-577), where runs go since 1 Jan 2027, so a Vertex run is never under-counted either.
@@ -7,6 +7,12 @@
 import pg from 'pg';
 
 const PRICES: { match: RegExp; inPerM: number; outPerM: number }[] = [
+  // Gemini on Vertex AI, as a UK cell routes it (europe-west2), at Google's list prices for a regional endpoint where they
+  // differ (3.5 Flash), so a run on Gemini is counted at what it costs, not as Opus.
+  { match: /gemini-3(\.\d+)?-flash/i, inPerM: 1.65, outPerM: 9.9 },
+  { match: /gemini-2\.5-pro/i, inPerM: 1.25, outPerM: 10 },
+  { match: /gemini-2\.5-flash/i, inPerM: 0.3, outPerM: 2.5 },
+  { match: /gemini-embedding/i, inPerM: 0.15, outPerM: 0 },
   { match: /haiku/i, inPerM: 0.1, outPerM: 0.5 },
   { match: /sonnet/i, inPerM: 2, outPerM: 10 },
   { match: /fable|mythos/i, inPerM: 8, outPerM: 40 },
