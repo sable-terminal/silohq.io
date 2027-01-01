@@ -238,6 +238,10 @@ const vertexRoute = (role: string, timeoutMs: number, maxOutputTokens: number, m
 const vertexAdvancedModel = process.env['SILO_TRY_VERTEX_ADVANCED_MODEL'] ?? 'gemini-3.5-flash';
 const claudeKeyFile = process.env['SILO_TRY_CLAUDE_KEY_FILE'];
 const claudeOnVertex = process.env['SILO_TRY_CLAUDE_VERTEX'] === '1' && vertexProject !== undefined;
+// ENG-868: Claude through Google Cloud, run by Anthropic, billed to SILO_TRY_VERTEX_PROJECT: SILO_TRY_CLAUDE_WORKSPACE_ID names
+// the Claude workspace (wrkspc_…). It is processed globally, not in the EU, so it is a local testing route only.
+const claudeWorkspace = process.env['SILO_TRY_CLAUDE_WORKSPACE_ID'];
+const claudeOnGoogleCloud = claudeWorkspace !== undefined && vertexProject !== undefined;
 const claudeModel = process.env['SILO_TRY_CLAUDE_MODEL'] ?? 'claude-opus-5-5';
 // D399: the fast model for every question first and for values read from text; the strongest (above) for questions worked
 // out in steps, those the fast one could not plan, and writing connectors.
@@ -248,7 +252,10 @@ const claudeRegion = process.env['SILO_TRY_CLAUDE_REGION'] ?? 'eu';
 const claudeEndpoint = claudeRegion === 'eu' || claudeRegion === 'us' ? `https://aiplatform.${claudeRegion}.rep.googleapis.com`
   : claudeRegion === 'global' ? 'https://aiplatform.googleapis.com' : `https://${claudeRegion}-aiplatform.googleapis.com`;
 if (claudeKeyFile !== undefined && !existsSync(claudeKeyFile)) throw new Error(`SILO_TRY_CLAUDE_KEY_FILE: there is no file at ${claudeKeyFile}`);
-const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, effort: string, model = claudeModel) => (claudeOnVertex ? {
+const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, effort: string, model = claudeModel) => (claudeOnGoogleCloud ? {
+  role, provider: 'google_cloud_claude', endpoint: 'https://claude.googleapis.com', project: vertexProject, region: 'global', workspaceId: claudeWorkspace,
+  model, zeroRetention: false, localTesting: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort, ...priced(model),
+} : claudeOnVertex ? {
   role, provider: 'vertex_claude', endpoint: claudeEndpoint, project: vertexProject, region: claudeRegion,
   model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort, ...pricedRegional(model),
 } : {
@@ -256,7 +263,7 @@ const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, e
   role, provider: 'anthropic', endpoint: 'https://api.anthropic.com', region: 'global', model, zeroRetention: false, localTesting: true,
   auth: { kind: 'api_key_file', file: claudeKeyFile }, timeoutMs, maxOutputTokens, effort, ...priced(model),
 });
-const useClaude = claudeKeyFile !== undefined || claudeOnVertex;
+const useClaude = claudeKeyFile !== undefined || claudeOnVertex || claudeOnGoogleCloud;
 /**
  * ENG-621: SILO_TRY_FDE=1 runs the AI FDE as a cell does: its orchestrator's passes on (every 5 seconds here), and, with
  * Claude, its model role on Claude. Off by default: its passes against the stand-in model only add noise to a Silo for
@@ -515,7 +522,7 @@ ${own}
 
 ${builderModel.length === 0 ? '  The connector builder\'s model is a stand-in: set SILO_TRY_VERTEX_PROJECT to write connectors with Vertex AI.\n'
   : selfHostedUrl !== undefined ? `  Every model role uses ${selfHostedModel} on this machine (${selfHostedUrl}): no Claude, nothing sent to a cloud.\n`
-  : useClaude ? `  Ask uses ${claudeFastModel} first and ${claudeModel} for hard questions; the connector builder uses ${claudeModel}; ${claudeOnVertex ? `on Vertex AI (${claudeRegion})` : 'through Anthropic\'s API (for local testing: it keeps what it is sent for a time)'}.\n`
+  : useClaude ? `  Ask uses ${claudeFastModel} first and ${claudeModel} for hard questions; the connector builder uses ${claudeModel}; ${claudeOnGoogleCloud ? 'through Google Cloud, run by Anthropic (for local testing: processed outside the EU)' : claudeOnVertex ? `on Vertex AI (${claudeRegion})` : 'through Anthropic\'s API (for local testing: it keeps what it is sent for a time)'}.\n`
     : `  The connector builder and Ask use ${builderModel[0]!.model} on Vertex AI (${vertexRegion}).\n`}
 Your data is kept (since ${new Date(saved).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}): Ctrl-C stops Silo, and the next
 \`npm run try\` carries on from here. \`npm run try -- --fresh\` sets it aside and starts again, and

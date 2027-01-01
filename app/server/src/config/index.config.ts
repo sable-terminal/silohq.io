@@ -400,6 +400,11 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
       problems.push(`${where}: Anthropic's own API is for local testing until a zero-retention agreement is in place; a cell reaches Claude on Vertex AI`);
     }
     if (route.provider === 'anthropic' && sovereign) problems.push(`${where}: the sovereign cell's models run in the cell (spec 6.5)`);
+    // ENG-868: Anthropic runs it at a global location (or US only), not in the EU, so a cell never uses it (ENG-577).
+    if (route.provider === 'google_cloud_claude' && !route.localTesting) {
+      problems.push(`${where}: Claude through Google Cloud is processed outside the cell's residency; it is for local testing until it offers EU processing`);
+    }
+    if (route.provider === 'google_cloud_claude' && sovereign) problems.push(`${where}: the sovereign cell's models run in the cell (spec 6.5)`);
     if (onVertex && !regionInResidency(route.region, c.cell.residency)) {
       problems.push(`${where}: region ${route.region} is outside the ${c.cell.residency} residency (spec 7.8)`);
     }

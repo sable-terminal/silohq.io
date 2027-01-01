@@ -19,6 +19,7 @@ import { request as tlsRequest } from 'node:https';
 import { z } from 'zod';
 import Anthropic from '@anthropic-ai/sdk';
 import { AnthropicVertex } from '@anthropic-ai/vertex-sdk';
+import { AnthropicGoogleCloud } from '@anthropic-ai/google-cloud-sdk';
 import type { DocumentMediaType, ModelRoute, TranscriptionMediaType } from '../config/model.config.ts';
 import { AppError, isAppError } from '../utils/errors.util.ts';
 
@@ -131,7 +132,7 @@ export const TRANSCRIPTION_CODECS: Readonly<Record<ModelRoute['provider'], reado
   vertex_ai: ['aac', 'opus', 'flac', 'pcm_s16le', 'pcm_mulaw', 'pcm_alaw', 'mp3'],
   self_hosted: ['aac', 'alac', 'opus', 'vorbis', 'flac', 'pcm_s16le', 'pcm_s24le', 'pcm_s32le', 'pcm_f32le', 'pcm_u8', 'pcm_mulaw', 'pcm_alaw', 'mp3'],
   // D387: Claude does not transcribe (config refuses a Claude transcription route).
-  anthropic: [], vertex_claude: [],
+  anthropic: [], vertex_claude: [], google_cloud_claude: [],
 };
 
 /** Vectors as the route promises them: one per text, each of its dimensions; anything else is refused, never padded. */
@@ -170,6 +171,7 @@ export function createModelProvider(route: ModelRoute, options: ModelProviderOpt
       return chatCompletions(route, http, form);
     case 'anthropic':
     case 'vertex_claude':
+    case 'google_cloud_claude':
       return claudeProvider(route, auth);
   }
 }
@@ -421,8 +423,9 @@ function jsonText(text: string): string {
 }
 
 /**
- * Claude, through Anthropic's official SDK (D387): Anthropic's own API with a key read from a file, or Claude on Vertex AI
- * with the cell's workload identity (the same token the Gemini routes use). The task as the system prompt, the vocabulary
+ * Claude, through Anthropic's official SDK (D387): Anthropic's own API with a key read from a file, Claude on Vertex AI
+ * with the cell's workload identity (the same token the Gemini routes use), or Claude through Google Cloud run by
+ * Anthropic with that token and a Claude workspace (ENG-868). The task as the system prompt, the vocabulary
  * and question (and a document, where one is sent) as the message; the caller's schema as structured output where it can
  * be said that way. Thinking is the model's own, at the caller's effort where it gives one, else the route's. On Anthropic's API a refusal is answered by the
  * fallback model Anthropic chooses (server-side fallbacks); a refusal that stands is a filtered reply, as on any route.
@@ -445,6 +448,15 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
     const token = await auth();
     return new AnthropicVertex({ projectId: route.project!, region: route.region, accessToken: token ?? null, ...options });
   };
+  // ENG-868: Claude through Google Cloud, run by Anthropic: the same Google token, asked for on each request.
+  const googleCloudClient = route.provider === 'google_cloud_claude' ? new AnthropicGoogleCloud({
+    project: route.project!, workspaceId: route.workspaceId!, ...options,
+    bearerTokenProvider: async () => {
+      const token = await auth();
+      if (token === undefined) throw new AppError('configuration', `model route ${route.name}: no Google credentials`, { code: 'config.model.token_file' });
+      return token;
+    },
+  }) : undefined;
   // Schemas Anthropic refused as structured output (too many optional or union fields for it to compile): from then on in the instructions.
   const refusedSchemas = new Set<string>();
   const unsupported = (what: string) => async (): Promise<never> => {
@@ -498,7 +510,9 @@ function claudeProvider(route: ModelRoute, auth: Auth): ModelProvider {
         const sig = AbortSignal.any([signal, own.signal]);
         const stream = firstPartyClient !== undefined
           ? firstPartyClient.beta.messages.stream({ ...bodyFor(schema), betas: ['server-side-fallback-2026-07-01'], fallbacks: 'default' }, { signal: sig })
-          : (await vertexClient()).messages.stream(bodyFor(schema), { signal: sig });
+          : googleCloudClient !== undefined
+            ? googleCloudClient.messages.stream(bodyFor(schema), { signal: sig })
+            : (await vertexClient()).messages.stream(bodyFor(schema), { signal: sig });
         // Both stream kinds emit these; typed apart, they are told as one.
         const events = stream as unknown as { once(event: 'streamEvent' | 'error', listener: (value: unknown) => void): unknown; on(event: 'error', listener: (value: unknown) => void): unknown };
         // A stream let go (the other answered first) ends in an error nobody is waiting for: heard, and ignored.

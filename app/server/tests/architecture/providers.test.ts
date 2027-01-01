@@ -38,6 +38,8 @@ const PLATFORM_ADAPTERS = ['local', 'vault_transit', 'gcp_kms', 'pkcs11_hsm', 'u
   'vertex_ai', 'self_hosted',
   // D387: Claude through Anthropic's own API (local testing) and on Vertex AI: model platforms, as Vertex AI's Gemini is.
   'anthropic', 'vertex_claude',
+  // ENG-868: Claude through Google Cloud, run by Anthropic (local testing).
+  'google_cloud_claude',
   // Mobile push and Ask's web search (decision 2026-11-14), and an adapter switched off.
   'fcm', 'apns', 'brave', 'none'];
 const PLATFORM_HOMES = ['config/', 'infra/'];

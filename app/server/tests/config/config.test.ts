@@ -268,6 +268,14 @@ describe('configuration', () => {
     ]));
     assert.deepEqual(problemsOf({ ...base, SILO_SERVICE: 'model-gateway', MODEL_ROUTES_FILE: eu, REDIS_DATA_URL: 'redis://127.0.0.1:6379' }),
       ['MODEL_ROUTES_FILE (recognition): region us is outside the uk residency (spec 7.8)']);
+    // ENG-868: Claude through Google Cloud is processed outside the residency: local testing only, never a cell's route.
+    const googleCloud = (localTesting: boolean) => file(`gc-${localTesting}.json`, JSON.stringify([
+      { role: 'compile', provider: 'google_cloud_claude', endpoint: 'https://claude.googleapis.com', model: 'claude-opus-5-5', region: 'global',
+        project: 'silo-507520', workspaceId: 'wrkspc_01Test', zeroRetention: true, localTesting, auth: { kind: 'workload_identity' } },
+    ]));
+    assert.deepEqual(problemsOf({ ...base, SILO_SERVICE: 'model-gateway', MODEL_ROUTES_FILE: googleCloud(false), REDIS_DATA_URL: 'redis://127.0.0.1:6379' }),
+      ['MODEL_ROUTES_FILE (compile): Claude through Google Cloud is processed outside the cell\'s residency; it is for local testing until it offers EU processing']);
+    assert.deepEqual(problemsOf({ ...base, SILO_SERVICE: 'model-gateway', MODEL_ROUTES_FILE: googleCloud(true), REDIS_DATA_URL: 'redis://127.0.0.1:6379' }), []);
     const sovereignRoutes = file('sov.json', JSON.stringify([
       { role: 'compile', provider: 'vertex_ai', endpoint: 'https://europe-west2-aiplatform.googleapis.com', model: 'm', region: 'europe-west2', zeroRetention: true },
     ]));

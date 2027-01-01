@@ -30,9 +30,11 @@ const routeAuth = z.discriminatedUnion('kind', [
 
 /**
  * D387, where a route's model runs: Gemini on Vertex AI; a self-hosted open-weight model (an OpenAI-compatible server);
- * Claude through Anthropic's own API; Claude on Vertex AI. Claude routes generate only: no embeddings, no transcription.
+ * Claude through Anthropic's own API; Claude on Vertex AI; Claude through Google Cloud, run by Anthropic (ENG-868: billed
+ * to the Google Cloud project, with its Google credentials and a Claude workspace). Claude routes generate only: no
+ * embeddings, no transcription.
  */
-export const MODEL_PROVIDERS = ['vertex_ai', 'self_hosted', 'anthropic', 'vertex_claude'] as const;
+export const MODEL_PROVIDERS = ['vertex_ai', 'self_hosted', 'anthropic', 'vertex_claude', 'google_cloud_claude'] as const;
 export const CLAUDE_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 
 const money = z.string().regex(/^\d{1,6}(\.\d{1,6})?$/);
@@ -55,8 +57,10 @@ const route = z.object({
   effort: z.enum(CLAUDE_EFFORTS).optional(),
   /** The Fleet route name recorded with every call (platform.model_calls.model_route). Default: the role. */
   name: z.string().regex(/^[a-z0-9][a-z0-9_.-]{0,62}$/).optional(),
-  /** Vertex AI: the Google Cloud project that holds the endpoint. */
+  /** Vertex AI: the Google Cloud project that holds the endpoint; Claude through Google Cloud: the project billed. */
   project: z.string().regex(/^[a-z][a-z0-9-]{4,28}[a-z0-9]$/).optional(),
+  /** Claude through Google Cloud (ENG-868): the Claude workspace its calls go to (wrkspc_…, from the Claude Console). */
+  workspaceId: z.string().regex(/^wrkspc_[A-Za-z0-9]{1,80}$/).optional(),
   auth: routeAuth.default({ kind: 'none' }),
   /** A CA bundle for an endpoint signed by the cell's own CA. */
   caFile: z.string().min(1).optional(),
@@ -100,7 +104,7 @@ const route = z.object({
     z.strictObject({ perAudioMinute: money }),
   ]).optional(),
 }).superRefine((r, ctx) => {
-  const claude = r.provider === 'anthropic' || r.provider === 'vertex_claude';
+  const claude = r.provider === 'anthropic' || r.provider === 'vertex_claude' || r.provider === 'google_cloud_claude';
   if (claude && (r.role === 'embedding' || r.role === 'transcription')) {
     ctx.addIssue({ code: 'custom', path: ['provider'], message: 'Claude generates: embedding and transcription are routed to another model' });
   }
@@ -109,6 +113,15 @@ const route = z.object({
   }
   if (r.provider === 'vertex_claude' && r.project === undefined) {
     ctx.addIssue({ code: 'custom', path: ['project'], message: 'a Vertex AI route names its project' });
+  }
+  if (r.provider === 'google_cloud_claude' && (r.project === undefined || r.workspaceId === undefined)) {
+    ctx.addIssue({ code: 'custom', path: ['workspaceId'], message: 'a route to Claude through Google Cloud names its project and Claude workspace' });
+  }
+  if (r.provider === 'google_cloud_claude' && r.auth.kind !== 'workload_identity') {
+    ctx.addIssue({ code: 'custom', path: ['auth'], message: 'Claude through Google Cloud is reached with the Google credentials (workload_identity)' });
+  }
+  if (r.workspaceId !== undefined && r.provider !== 'google_cloud_claude') {
+    ctx.addIssue({ code: 'custom', path: ['workspaceId'], message: 'a Claude workspace is for routes to Claude through Google Cloud' });
   }
   if (r.effort !== undefined && !claude) ctx.addIssue({ code: 'custom', path: ['effort'], message: 'effort is for Claude routes' });
   const audio = r.pricing !== undefined && 'perAudioMinute' in r.pricing;

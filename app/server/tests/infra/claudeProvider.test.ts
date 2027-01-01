@@ -216,11 +216,55 @@ describe('Claude routes (D387)', () => {
     await assert.rejects(provider.embed({ texts: ['x'], task: 'query', signal: AbortSignal.timeout(1000) }), (e: unknown) => isAppError(e) && e.code === 'config.model.role');
   });
 
+  test('ENG-868: Claude through Google Cloud is sent the Google token, never a key, for the project and workspace the route names', async () => {
+    const metadata = createServer((req, res) => {
+      if (req.url !== '/computeMetadata/v1/instance/service-accounts/default/token') {
+        res.writeHead(404).end();
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ access_token: 'google-token-1', expires_in: 3600, token_type: 'Bearer' }));
+    });
+    await new Promise<void>((resolve) => metadata.listen(0, '127.0.0.1', resolve));
+    // The derived address is Google's; the client's own setting points it here.
+    process.env['ANTHROPIC_GOOGLE_CLOUD_BASE_URL'] = url;
+    try {
+      reply = { status: 200, text: '{"answer":"yes"}', stop: 'end_turn' };
+      const out = routes([{
+        role: 'compile', provider: 'google_cloud_claude', endpoint: 'https://claude.googleapis.com', model: 'claude-opus-5-5', region: 'global',
+        project: 'silo-507520', workspaceId: 'wrkspc_01Test', zeroRetention: false, localTesting: true, auth: { kind: 'workload_identity' },
+        effort: 'low', timeoutMs: 20_000, maxOutputTokens: 16_000,
+      }]);
+      assert.deepEqual(out.problems, []);
+      const before = received.length;
+      const provider = createModelProvider(out.routes![0]!, { metadataHost: `127.0.0.1:${(metadata.address() as { port: number }).port}` });
+      const answer = await provider.generate(request({ type: 'object', properties: { answer: { type: 'string' } }, required: ['answer'] }));
+      assert.equal(answer.text, '{"answer":"yes"}');
+      const sent = received[before]!;
+      assert.match(sent.path, /\/v1\/messages$/);
+      assert.equal(sent.headers['authorization'], 'Bearer google-token-1');
+      assert.equal(sent.headers['x-api-key'], undefined, 'never an API key');
+      assert.equal(sent.headers['anthropic-workspace-id'], undefined, 'the workspace is in the address, never a header');
+      assert.equal(sent.body.model, 'claude-opus-5-5');
+      assert.equal(sent.body.output_config.effort, 'low');
+      assert.equal(sent.body.fallbacks, undefined);
+    } finally {
+      delete process.env['ANTHROPIC_GOOGLE_CLOUD_BASE_URL'];
+      metadata.close();
+    }
+  });
+
   test('routes: never embedding or transcription, a key file for Anthropic\'s API, a project for Claude on Vertex AI', () => {
     const base = { provider: 'anthropic', endpoint: url, model: 'claude-opus-5-5', region: 'global', zeroRetention: false, localTesting: true, auth: { kind: 'api_key_file', file: '/k' } };
     assert.ok(routes([{ ...base, role: 'embedding' }]).problems.some((p) => /Claude generates/.test(p)));
     assert.ok(routes([{ ...base, role: 'compile', auth: { kind: 'none' } }]).problems.some((p) => /API key read from a file/.test(p)));
     assert.ok(routes([{ ...base, role: 'compile', provider: 'vertex_claude', auth: { kind: 'workload_identity' } }]).problems.some((p) => /names its project/.test(p)));
     assert.ok(routes([{ ...base, role: 'compile', provider: 'vertex_ai', effort: 'high' }]).problems.some((p) => /effort is for Claude routes/.test(p)));
+    // ENG-868: Claude through Google Cloud names its project and workspace, and is reached with the Google credentials.
+    const google = { ...base, role: 'compile', provider: 'google_cloud_claude', project: 'silo-507520', auth: { kind: 'workload_identity' } };
+    assert.ok(routes([google]).problems.some((p) => /names its project and Claude workspace/.test(p)));
+    assert.ok(routes([{ ...google, workspaceId: 'wrkspc_01Test', auth: base.auth }]).problems.some((p) => /Google credentials/.test(p)));
+    assert.ok(routes([{ ...base, role: 'compile', workspaceId: 'wrkspc_01Test' }]).problems.some((p) => /Claude workspace is for routes/.test(p)));
+    assert.deepEqual(routes([{ ...google, workspaceId: 'wrkspc_01Test' }]).problems, []);
   });
 });
