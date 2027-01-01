@@ -1930,3 +1930,11 @@ Found by ENG-801's public sample databases: `SupportRepId`, `ReportsTo` and `Shi
 - **Chosen by name.** Silo's AI reads which of those kinds, if any, the name refers to. It sees names only, never a value, in one call for a derivation. Only that one is proposed, as a candidate (confidence 0.5, never applied untested), its evidence saying it was chosen so and among how many.
 - **Tested and given meaning as any link.** For the coincidence test, the AI's choice stands for the name (`meaning.chosen`), so its values are tested. Its meaning still rests on the AI's reading, so it waits for a person unless its records check it (ENG-794).
 - **No model, nothing proposed,** as before.
+
+## A UK cell's AI calls may go to the EU (ENG-577), 2027-01-01
+
+Tommy decided on 1 January 2027: AI calls for UK customers go to an EU location, because Claude is not offered in London. This amends spec 7.8's "never leave the residency" for model routes only.
+
+- **Where.** A UK cell's model routes may name London (europe-west2), another European region, or Vertex AI's `eu` multi-region. Claude's models on Vertex AI are offered at `eu`, not in single European regions (checked on 1 January 2027). An EU cell's routes stay in Europe outside London, and a US cell's in the US (`us` or a `us-` region).
+- **Unchanged.** Every route is still zero-retention (spec 62.7), and the sovereign cell's models still run in the cell (spec 6.5).
+- **Cost.** Claude at a regional or multi-region endpoint costs 10% more per call than at Google's global endpoint. Local runs price it so (ENG-577, ENG-653, ENG-654).

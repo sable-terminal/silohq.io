@@ -26,7 +26,7 @@
 // D387: Claude instead, for Ask, the builder and values read from text: SILO_TRY_CLAUDE_KEY_FILE names a file
 // holding an Anthropic API key (Anthropic's own API: for local testing only, as it keeps what it is sent for a time),
 // or SILO_TRY_CLAUDE_VERTEX=1 reaches Claude on Vertex AI in SILO_TRY_VERTEX_PROJECT (SILO_TRY_CLAUDE_REGION, default
-// europe-west1, where the project has been granted Claude in Model Garden). SILO_TRY_CLAUDE_MODEL, default
+// eu, the multi-region where Claude's models are offered in Europe). SILO_TRY_CLAUDE_MODEL, default
 // claude-opus-5-5. Embeddings stay with Vertex AI's Gemini routes or the stand-in.
 //
 // Not here: a language model for Ask unless a Vertex project is named (without one, Ask and typed
@@ -242,10 +242,14 @@ const claudeModel = process.env['SILO_TRY_CLAUDE_MODEL'] ?? 'claude-opus-5-5';
 // D399: the fast model for every question first and for values read from text; the strongest (above) for questions worked
 // out in steps, those the fast one could not plan, and writing connectors.
 const claudeFastModel = process.env['SILO_TRY_CLAUDE_FAST_MODEL'] ?? 'claude-sonnet-5-5';
-const claudeRegion = process.env['SILO_TRY_CLAUDE_REGION'] ?? 'europe-west1';
+// ENG-577: Claude's models on Vertex AI are offered at the eu multi-region (not in single European regions), where a UK
+// cell's AI calls may go since 1 Jan 2027.
+const claudeRegion = process.env['SILO_TRY_CLAUDE_REGION'] ?? 'eu';
+const claudeEndpoint = claudeRegion === 'eu' || claudeRegion === 'us' ? `https://aiplatform.${claudeRegion}.rep.googleapis.com`
+  : claudeRegion === 'global' ? 'https://aiplatform.googleapis.com' : `https://${claudeRegion}-aiplatform.googleapis.com`;
 if (claudeKeyFile !== undefined && !existsSync(claudeKeyFile)) throw new Error(`SILO_TRY_CLAUDE_KEY_FILE: there is no file at ${claudeKeyFile}`);
 const claudeRoute = (role: string, timeoutMs: number, maxOutputTokens: number, effort: string, model = claudeModel) => (claudeOnVertex ? {
-  role, provider: 'vertex_claude', endpoint: `https://${claudeRegion}-aiplatform.googleapis.com`, project: vertexProject, region: claudeRegion,
+  role, provider: 'vertex_claude', endpoint: claudeEndpoint, project: vertexProject, region: claudeRegion,
   model, zeroRetention: true, auth: { kind: 'workload_identity' }, timeoutMs, maxOutputTokens, effort, ...pricedRegional(model),
 } : {
   // Anthropic's own API on a personal key keeps what it is sent for a time: a route for this machine only (refused in production).

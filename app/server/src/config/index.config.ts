@@ -522,11 +522,14 @@ function crossChecks(c: Config, problems: string[], emulators: Env): void {
   }
 }
 
-// Vertex AI regions per residency. europe-west2 is London.
+// Vertex AI locations per residency. europe-west2 is London; eu and us are Vertex AI's multi-regions (Claude's models are
+// offered there, not in single regions). ENG-577, Tommy, 1 Jan 2027: a UK cell's AI calls may go to the EU, since Claude
+// is not offered in London; they stay zero-retention.
 function regionInResidency(region: string, residency: CellConfig['residency']): boolean {
-  if (residency === 'uk') return region === 'europe-west2';
-  if (residency === 'eu') return region.startsWith('europe-') && region !== 'europe-west2';
-  return region.startsWith('us-');
+  const europe = region === 'eu' || region.startsWith('europe-');
+  if (residency === 'uk') return europe;
+  if (residency === 'eu') return europe && region !== 'europe-west2';
+  return region === 'us' || region.startsWith('us-');
 }
 
 // For a section a code path cannot run without: a configuration error naming the variable.

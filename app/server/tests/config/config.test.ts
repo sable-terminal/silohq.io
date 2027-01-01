@@ -258,6 +258,16 @@ describe('configuration', () => {
       'MODEL_ROUTES_FILE (resolution): region us-east4 is outside the uk residency (spec 7.8)',
       'MODEL_ROUTES_FILE (recognition): only zero-retention endpoints are permitted (spec 62.7)',
     ]);
+    // ENG-577: a UK cell's AI calls may go to the EU, where Claude is offered (the eu multi-region, or a European region).
+    const eu = file('eu.json', JSON.stringify([
+      { role: 'compile', provider: 'vertex_claude', endpoint: 'https://aiplatform.eu.rep.googleapis.com', model: 'claude-sonnet-5-5', region: 'eu',
+        project: 'silo-507520', zeroRetention: true },
+      { role: 'resolution', provider: 'vertex_ai', endpoint: 'https://europe-west1-aiplatform.googleapis.com', model: 'm', region: 'europe-west1', zeroRetention: true },
+      { role: 'recognition', provider: 'vertex_claude', endpoint: 'https://aiplatform.us.rep.googleapis.com', model: 'claude-sonnet-5-5', region: 'us',
+        project: 'silo-507520', zeroRetention: true },
+    ]));
+    assert.deepEqual(problemsOf({ ...base, SILO_SERVICE: 'model-gateway', MODEL_ROUTES_FILE: eu, REDIS_DATA_URL: 'redis://127.0.0.1:6379' }),
+      ['MODEL_ROUTES_FILE (recognition): region us is outside the uk residency (spec 7.8)']);
     const sovereignRoutes = file('sov.json', JSON.stringify([
       { role: 'compile', provider: 'vertex_ai', endpoint: 'https://europe-west2-aiplatform.googleapis.com', model: 'm', region: 'europe-west2', zeroRetention: true },
     ]));
