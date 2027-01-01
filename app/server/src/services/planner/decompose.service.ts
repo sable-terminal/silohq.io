@@ -241,9 +241,15 @@ async function splitAnswer(deps: PlannerDeps, call: PlanCall, node: NodeProgram,
   };
 }
 
-/** What the plan uses of a node: its reads less the match keys merging adds, unless asked for, and every filtered property. */
-function usedProperties(plan: QueryPlan, node: NodeProgram, filters: readonly NodeFilter[]): string[] {
+/**
+ * What the plan uses of a node: its reads less the match keys merging adds, unless asked for, and every filtered property.
+ * With `namingKey` false, less the record's key too, unless asked for: a list reads it to name each record (ENG-850), and
+ * the past is answered without it where the Warehouse does not hold it, never refused for it.
+ */
+function usedProperties(plan: QueryPlan, node: NodeProgram, filters: readonly NodeFilter[], namingKey = true): string[] {
   const keys = new Set(node.access.type.matchKeys.map((k) => k.propertyIdentityId));
+  const primary = node.access.type.primaryKeyPropertyIdentityId;
+  if (!namingKey && primary !== null && primary !== node.access.type.titlePropertyIdentityId) keys.add(primary);
   const asked = new Set<string>([...plan.select.filter((s) => s.node === 0).map((s) => s.property),
     ...plan.sort.flatMap((s) => (s.property === undefined ? [] : [s.property])), ...filters.map((f) => f.property.property.identityId)]);
   return [...new Set([...[...node.reads].filter((id) => !keys.has(id) || asked.has(id)), ...filters.map((f) => f.property.property.identityId)])];
@@ -274,7 +280,7 @@ async function warehouseAnswer(deps: PlannerDeps, call: PlanCall, plan: QueryPla
       element, remedy: 'nominate the object type to the Warehouse; its history starts then',
     });
   }
-  const properties = usedProperties(plan, node, filters);
+  const properties = usedProperties(plan, node, filters, false);
   const choice = chooseSource({ shape: filters.length > 0 ? 'filter' : 'lookup', properties, timeRange: null, asOf: at, largeSet: false }, [
     { kind: 'live', holds: new Set(properties), history: null, watermark: null, estimatedCost: node.sources.length * 100 },
     { kind: 'warehouse', holds: new Set(held.held), history: { from: held.historyFrom, to: null }, watermark: held.watermark, estimatedCost: 10 },
@@ -292,8 +298,10 @@ async function warehouseAnswer(deps: PlannerDeps, call: PlanCall, plan: QueryPla
       ? `the Warehouse holds ${type.apiName}'s history from ${held.historyFrom}, after the instant asked about`
       : `the Warehouse holds ${type.apiName} up to ${held.watermark}, before the instant asked about`, { element });
   }
+  // The record's key, read to name it, where the Warehouse holds it.
+  const naming = [...node.reads].filter((id) => id === type.primaryKeyPropertyIdentityId && held.held.includes(id) && !properties.includes(id));
   return {
-    at, watermark: held.watermark, reason: choice.reason, properties: properties.filter((id) => node.reads.has(id)),
+    at, watermark: held.watermark, reason: choice.reason, properties: [...properties.filter((id) => node.reads.has(id)), ...naming],
     filters: filters.map((f) => ({ property: f.property.property.identityId, op: INDEX_OPS[f.op]!, value: f.value })),
   };
 }

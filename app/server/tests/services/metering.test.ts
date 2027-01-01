@@ -251,6 +251,8 @@ describe('allowances (spec 72.5, 73.3, 73.4)', () => {
 describe('charges (spec 73.1 to 73.6)', () => {
   test('consumption order: grant, then allowance, and every charge is one ledger row', async () => {
     await asOrg(() => app.query('update billing.token_balances set onboarding_grant_remaining = 2 where membership_id = $1', [root.membershipId]));
+    // The full allowance, whatever the date: prorated late on a period's last day it is a token or two (31 Dec 2026).
+    await asOrg(() => app.query('update billing.token_allowances set tokens_granted = 1000 where membership_id = $1', [root.membershipId]));
     const a = await compileCharge(root.membershipId, 'compile');
     assert.ok(a.charged);
     assert.equal(a.source, 'grant');
