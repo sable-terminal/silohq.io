@@ -1,6 +1,6 @@
 # The pilot host's stores (ENG-866), in the cluster on the machine's own disk, where a cell has Cloud SQL and
 # Memorystore: Postgres (with pgvector) and Redis, each over TLS with a certificate from the cell's CA, so production's
-# rules hold (PG_SSL verify-full, rediss://). Passwords are the cluster's own Secrets, made by deploy/pilot/install.sh.
+# rules hold (PG_SSL verify-full, rediss://). Passwords are the cluster's own Secrets, made by deploy/pilot/install.ts.
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
@@ -136,8 +136,9 @@ spec:
   selector: { app.kubernetes.io/name: redis }
   ports: [{ name: redis, port: 6379 }]
 ---
-# One Redis for a cell's three (session, data, state), as databases 0, 1 and 2; appended to disk, never evicting, as
-# sessions and idempotency keys must not vanish under memory pressure.
+# One Redis for a cell's three (session, data, state), as databases 0, 1 and 2. Nothing is kept on disk (spec 8.3: RDB
+# and AOF off, which every process checks at start), and nothing is evicted, as sessions and idempotency keys must not
+# vanish under memory pressure; a restart signs people out, as a Memorystore failover would.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -161,7 +162,7 @@ spec:
               exec redis-server --port 0 --tls-port 6379
               --tls-cert-file /etc/redis/tls/tls.crt --tls-key-file /etc/redis/tls/tls.key --tls-ca-cert-file /etc/redis/tls/ca.crt
               --tls-auth-clients no --requirepass "$(cat /etc/redis/auth/password)"
-              --appendonly yes --appendfsync everysec --dir /data
+              --appendonly no --save '' --dir /data
               --maxmemory PH_REDIS_MEMORY --maxmemory-policy noeviction
           ports: [{ containerPort: 6379 }]
           readinessProbe:
@@ -176,9 +177,7 @@ spec:
       volumes:
         - { name: tls, secret: { secretName: silo-tls-redis, defaultMode: 0440 } }
         - { name: auth, secret: { secretName: silo-redis-auth, defaultMode: 0440 } }
-  volumeClaimTemplates:
-    - metadata: { name: data }
-      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 5Gi } } }
+        - { name: data, emptyDir: { sizeLimit: 64Mi } }
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -192,7 +191,7 @@ spec:
     - from: [{ podSelector: { matchLabels: { app.kubernetes.io/part-of: silo } } }]
       ports: [{ port: 6379 }]
 ---
-# The Pwned Passwords dataset auth checks new passwords against (spec 55.3), fetched once by deploy/pilot/install.sh.
+# The Pwned Passwords dataset auth checks new passwords against (spec 55.3), fetched once by deploy/pilot/install.ts.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

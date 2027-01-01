@@ -1,7 +1,8 @@
 #!/bin/sh
 # Proves the pilot host on this laptop (ENG-866): the same k3s, manifests and installer as the host, in k3d (k3s in
 # Docker), with a local registry for the server image (pinned by digest, as the host's is) and the metadata stand-in
-# handing the cluster this machine's gcloud token. People reach it at https://localhost:8443 (a self-signed certificate).
+# handing the cluster this machine's gcloud token, and Mailpit (macMail.yaml) keeping the mail it sends. People reach it at
+# https://localhost:8443 (a self-signed certificate).
 #
 #   deploy/pilot/mac.sh up <values file>     make the cluster if missing, push the image built by npm run image:server, install
 #   deploy/pilot/mac.sh down                 delete the cluster (its data goes with it)
@@ -47,4 +48,13 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 grep -v '^SERVER_IMAGE=' "$values" > "$tmp"
 echo "SERVER_IMAGE=$image" >> "$tmp"
-node "$here/install.ts" "$tmp" ${3:+--supplied "$3"}
+status=0
+node "$here/install.ts" "$tmp" ${3:+--supplied "$3"} || status=$?
+# The proof's mail relay (its values name it): Mailpit, which keeps what notify sends. It needs only the cell's CA, so it
+# comes up even when a process has not (billing, until its keys are supplied).
+if kubectl --context k3d-silo-pilot -n silo get issuer silo-cell-ca >/dev/null 2>&1; then
+  kubectl --context k3d-silo-pilot apply -f "$here/macMail.yaml"
+  kubectl --context k3d-silo-pilot -n silo rollout status deployment/mail --timeout=180s
+fi
+echo "Silo: https://localhost:8443   mail it sent: kubectl --context k3d-silo-pilot -n silo port-forward svc/mail 8025"
+exit "$status"

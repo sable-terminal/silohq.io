@@ -32,6 +32,20 @@ spec:
   dnsNames: [PH_PUBLIC_NAME]
   issuerRef: { name: PH_PUBLIC_ISSUER, kind: Issuer }
 ---
+# k3s's Traefik takes 80 and 443 of the machine for itself; it keeps 80 (the HTTP-01 challenges above) and leaves 443 to
+# the gateway, which would otherwise never get its load balancer.
+apiVersion: helm.cattle.io/v1
+kind: HelmChartConfig
+metadata:
+  name: traefik
+  namespace: kube-system
+spec:
+  valuesContent: |-
+    ports:
+      websecure:
+        expose:
+          default: false
+---
 apiVersion: v1
 kind: Service
 metadata:

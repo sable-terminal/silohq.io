@@ -13,14 +13,18 @@ PH_GATEWAY_HOST=localhost:8443
 PH_PUBLIC_NAME=localhost
 PH_PUBLIC_ISSUER=silo-public-self-signed
 PH_METADATA_HOST=host.k3d.internal:8089
-PH_KMS_IMPORT_KEY_URI=projects/silo-507520/locations/europe-west2/keyRings/silo-pilot/cryptoKeys/import
+PH_KMS_IMPORT_KEY_URI=projects/silo-507520/locations/europe-west2/keyRings/silo-pilot/cryptoKeys/import/cryptoKeyVersions/1
+# Used only with a directory, which the pilot does not run (registration is skipped): no key is made for it.
 PH_KMS_DIRECTORY_KEY_URI=projects/silo-507520/locations/europe-west2/keyRings/silo-pilot/cryptoKeys/directory
 PH_CELL_NETWORKS=10.42.0.0/16,10.43.0.0/16
 PH_BUCKET_PREFIX=silo-pilot-proof
 PH_VERTEX_PROJECT=silo-507520
 PH_MAIL_FROM=no-reply@silohq.io
-PH_SMTP_HOST=smtp.gmail.com
-PH_SMTP_USERNAME=no-reply@silohq.io
+# The proof's relay is Mailpit in the cluster (deploy/pilot/macMail.yaml): no sign-in, STARTTLS on the cell CA's certificate.
+# The host names its real relay, its PH_SMTP_USERNAME here and smtp-password in the supplied file,, and leaves PH_SMTP_CA_FILE empty.
+PH_SMTP_HOST=mail.silo.svc
+PH_SMTP_USERNAME=
+PH_SMTP_CA_FILE=/var/run/silo/tls/ca.crt
 PH_PG_SHARED_BUFFERS=256MB
 PH_PG_CACHE_SIZE=1GB
 PH_PG_MEMORY=1536Mi

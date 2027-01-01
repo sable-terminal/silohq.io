@@ -1,0 +1,73 @@
+# The laptop proof's mail relay (deploy/pilot/mac.sh), in place of the host's until its relay is chosen: Mailpit keeps
+# every message notify sends and delivers none. Production sends mail over TLS alone, so it takes STARTTLS on a
+# certificate from the cell's CA, which notify trusts through SMTP_CA_FILE. Read what it caught with
+#   kubectl --context k3d-silo-pilot -n silo port-forward svc/mail 8025   (then http://localhost:8025)
+# Never on the host: the host's values name its real relay.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: silo-proof-mail
+  namespace: silo
+spec:
+  secretName: silo-proof-mail-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  dnsNames: [mail, mail.silo.svc, mail.silo.svc.cluster.local]
+  issuerRef: { name: silo-cell-ca, kind: Issuer }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mail
+  namespace: silo
+  labels: { app.kubernetes.io/name: mail, app.kubernetes.io/part-of: silo-proof }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app.kubernetes.io/name: mail } }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: mail, app.kubernetes.io/part-of: silo-proof }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: mailpit
+          image: axllent/mailpit@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
+          args: [--smtp-tls-cert, /tls/tls.crt, --smtp-tls-key, /tls/tls.key, --smtp-require-starttls, --database, /data/mailpit.db]
+          ports:
+            - { name: smtp, containerPort: 1025 }
+            - { name: http, containerPort: 8025 }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 128Mi } }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: tls, mountPath: /tls, readOnly: true }
+            - { name: data, mountPath: /data }
+      volumes:
+        - { name: tls, secret: { secretName: silo-proof-mail-tls } }
+        - { name: data, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mail
+  namespace: silo
+spec:
+  selector: { app.kubernetes.io/name: mail }
+  ports:
+    - { name: smtp, port: 587, targetPort: smtp }
+    - { name: http, port: 8025, targetPort: http }
+---
+# Only notify's process sends mail.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: mail
+  namespace: silo
+spec:
+  podSelector: { matchLabels: { app.kubernetes.io/name: mail } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { silo.io/process: edge } } }]
+      ports: [{ port: 1025 }]

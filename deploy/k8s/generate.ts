@@ -149,6 +149,9 @@ async function build(p: Process, shape: Shape): Promise<Built> {
         spec: {
           serviceAccountName: shape.serviceAccount(p, workload),
           automountServiceAccountToken: p.services.includes('fleet-control'),
+          // No <SERVICE>_PORT, <SERVICE>_SERVICE_HOST… for every Service in the namespace: a Service named
+          // gateway-public would set GATEWAY_PUBLIC_PORT=tcp://… over the cell's own (ENG-866). Services are reached by name.
+          enableServiceLinks: false,
           terminationGracePeriodSeconds: 45,
           securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
           ...(shape.spread ? { topologySpreadConstraints: [

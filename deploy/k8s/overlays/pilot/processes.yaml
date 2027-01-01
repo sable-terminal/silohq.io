@@ -32,6 +32,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -353,6 +354,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -554,6 +556,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -753,6 +756,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -950,6 +954,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -1151,6 +1156,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -1348,6 +1354,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -1571,6 +1578,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -1778,6 +1786,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -1977,6 +1986,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true
@@ -2603,6 +2613,7 @@ spec:
     spec:
       serviceAccountName: silo-app
       automountServiceAccountToken: false
+      enableServiceLinks: false
       terminationGracePeriodSeconds: 45
       securityContext:
         runAsNonRoot: true

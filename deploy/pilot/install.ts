@@ -155,6 +155,10 @@ for (const s of ['postgres', 'redis', 'nats']) kubectl(['-n', NS, 'rollout', 'st
 // ----------------------------------------------------------------------------- Jobs from the release's image
 
 const PG_TLS = `sslmode=verify-full&sslrootcert=/run/silo/pg/ca.crt`;
+// A new pod's address reaches the cluster's network policy a moment after it starts (k3s's policy controller), so a
+// Job's first connection to Postgres can be refused: each waits, up to 90 seconds, until Postgres answers it.
+const WAIT_FOR_POSTGRES = `node -e "const net=require('net');let n=0;(function go(){const s=net.connect(5432,'postgres.${NS}.svc');`
+  + `s.on('connect',()=>{s.end();process.exit(0)});s.on('error',()=>{if(++n>=45){console.error('postgres did not answer');process.exit(1)}setTimeout(go,2000)})})()" && `;
 async function job(name: string, script: string, env: Record<string, string> = {}, timeoutSeconds = 600, extra: { volumes?: unknown[]; mounts?: unknown[] } = {}): Promise<void> {
   tryKubectl(['-n', NS, 'delete', 'job', name, '--wait=true']);
   apply([{
@@ -167,7 +171,7 @@ async function job(name: string, script: string, env: Record<string, string> = {
           restartPolicy: 'Never', automountServiceAccountToken: false, enableServiceLinks: false,
           securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
           containers: [{
-            name: 'job', image, command: ['sh', '-c', script],
+            name: 'job', image, command: ['sh', '-c', WAIT_FOR_POSTGRES + script],
             env: Object.entries(env).map(([k, v]) => ({ name: k, value: v })),
             securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
             volumeMounts: [

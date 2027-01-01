@@ -35,7 +35,28 @@ holds `payments-api-key=…`, `payments-webhook-secret=…`, `smtp-password=…`
 
 `deploy/pilot/mac.sh up <values>` (from `mac.values.example`): k3d with a local registry, the same installer, the
 gateway at https://localhost:8443. `metadataStandIn.mjs` stands in for the host's metadata server, handing the cluster
-the operator's gcloud token, on the laptop's loopback only. `mac.sh down` deletes it.
+the operator's gcloud token, on the laptop's loopback only. Mail goes to Mailpit in the cluster (`macMail.yaml`), which
+keeps it and delivers none: `kubectl --context k3d-silo-pilot -n silo port-forward svc/mail 8025`. `mac.sh down`
+deletes it all. It needs the Cloud KMS key ring `silo-pilot` (keys `kek`, `import`) and the `silo-pilot-proof-*`
+buckets in silo-507520, made for it on 1 Jan 2027.
+
+Proven on 1 Jan 2027: every process but billing starts (billing needs the payment provider's keys, test or live); a
+sign-up's verification mail reaches the relay over STARTTLS with a link to the gateway's address; the sign-up completes
+(the organisation awaits payment, its checkout started again once billing runs); sign-in, the session and a wrong
+password behave; the credential service's Cloud KMS round trip passes at start. Idle, the containers hold about 1.8 GiB
+and the k3s node about 4.4 GiB, so the host needs 8 GB, not 4.
+
+What the first bring-up found, now fixed for every install:
+
+- Kubernetes gives a pod `<SERVICE>_PORT=tcp://…` for every Service in its namespace; `gateway-public` set
+  `GATEWAY_PUBLIC_PORT` over the cell's own. Every Deployment now has `enableServiceLinks: false`, and the manifests test
+  adds those variables wherever a pod does not turn them off.
+- Redis must keep nothing on disk (spec 8.3, checked by every process at start): no AOF, no RDB, no volume.
+- k3s's Traefik holds 443 unless told not to (`HelmChartConfig` in `edge.yaml`); it keeps 80 for Let's Encrypt.
+- A model route's timeout must be below `HTTP_REQUEST_TIMEOUT_MS`: 300 s for model-gateway and connect, as a local Silo
+  runs them; the manifests test checks every route.
+- The Fleet agent's rights are not made (fleet-control is left out); the import key's URI names its version.
+- Installer Jobs wait for Postgres to answer: a new pod's address reaches k3s's network policy a moment after it starts.
 
 ## Checked
 
