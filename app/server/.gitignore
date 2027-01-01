@@ -4,3 +4,5 @@ node_modules/
 !.env.example
 *.log
 compute-images.tar
+# Local walk-through helpers, kept on the machine that runs them.
+tests/walk.local/
